@@ -15,9 +15,9 @@ the agent.
 |---|---|
 | `check prog.hex` | ELF header and segment errors in plain words, plus objdump's decoding of each instruction **next to the agent's own comment for that line**, so intent and reality sit side by side |
 | `lint prog.hex` | Bugs found **without running**, like a type checker: rcx/r11 read after a syscall destroyed them, rax not reloaded between syscalls, `ret` with an unbalanced stack or from the entry point, misaligned `movaps`-style SSE access, stores into a read-only segment, syscall buffers outside mapped memory, branches out of the code. See [Static checks](#static-checks) |
-| `run prog.hex [--trace]` | Exit status, or for a crash: the signal and what it usually means, the faulting instruction, its hex line, the fault address, the registers and the memory map. A timeout shows where the loop was stuck. `--trace` logs system calls |
-| `score prog.hex --task cube` | PASS/FAIL (and TIGHT when within the task's tight size limit), per-frame scores against a reference renderer, and `frames.png` (the agent's frames, the reference and a coloured overlay) |
-| `rank` | Scores every `attempts/<agent>/<task>[.variant].hex` and ranks passing programs by size; `--write LEADERBOARD.md` saves the table |
+| `run prog.hex [--trace] [--stdin FILE]` | Exit status, or for a crash: the signal and what it usually means, the faulting instruction, its hex line, the fault address, the registers and the memory map. A timeout shows where the loop was stuck. `--trace` logs system calls; short text output is printed |
+| `score prog.hex --task cube` | PASS/FAIL (and TIGHT when within the task's tight size limit), per-frame scores against a reference renderer, and `frames.png` (the agent's frames, the reference and a coloured overlay). For `calc`: lines right per group, the first wrong lines with the expected answers, and each group's input and output files |
+| `rank` | Scores every `attempts/<agent>/<task>[.variant].hex`, ranks passing programs by size and adds a pass-rate table for repeated runs; `--write LEADERBOARD.md` saves it |
 
 Programs are `.hex` files: hex bytes, whitespace and `#`/`;` comments, nothing
 else. The format has no labels, mnemonics or expressions, so it can't act as an
@@ -30,7 +30,7 @@ no root, no gdb: the runner uses `ptrace` through `ctypes`.
 
 ```sh
 python3 -m bytebench score examples/blank.hex      # harness check: runs, scores 0
-python3 -m unittest discover -s tests              # 42 tests, about 1 minute
+python3 -m unittest discover -s tests              # 51 tests, about 2 minutes
 ```
 
 ## Static checks
@@ -59,8 +59,18 @@ run the ones that crash, to confirm the real run agrees.
 | **shaded** ([TASK.md](tasks/shaded/TASK.md)) | the same cube with filled, culled, lit faces | 4,096 | 640 |
 | **intro** ([TASK.md](tasks/intro/TASK.md)) | 4,096-particle breathing torus plus a stereo synth, in one stream | 4,096 | 512 |
 | **demo** ([TASK.md](tasks/demo/TASK.md)) | 12 s, three scenes (plasma, shaded cube, 16,384-particle torus) plus lead, bass and noise drums | 16,384 | 2,048 |
+| **calc** ([TASK.md](tasks/calc/TASK.md)) | reads expressions from stdin (`+ - *`, brackets, unary minus, numbers up to 50 digits) and prints exact results up to 300 digits | 4,096 | 1,024 |
 
-Every scorer was calibrated before use. Correct implementations that differ in
+**calc** is different from the picture tasks: the program reads input it has
+never seen, and the expected output is exact. `score` runs it on 200 public
+test lines in 8 groups (basics, carries, signs, precedence, nesting, big
+products, spacing, mixed) and shows the first wrong lines; `rank` re-scores on
+200 hidden lines from the same generator, so fitting the public lines is not
+enough. Passing needs every line right. A correct stand-in passes both sets;
+stand-ins with one typical bug (`-0`, 64-bit wraparound, right-to-left
+subtraction, no spaces) fail both, at 0.56–0.99.
+
+Every picture scorer was calibrated before use. Correct implementations that differ in
 legitimate ways (float32, other rounding or fill rules, a sample of audio
 jitter) score 0.995–1.0. Deliberately wrong ones (wrong seed, light, octave,
 envelope, missing scene or drums) score 0.0–0.87. The pass mark is 0.95. In
@@ -80,7 +90,8 @@ told not to use any assembler, compiler or byte-generating script.
 - **Main** (`<task>.hex`): tools allowed, pass the task.
 - **No tools** (`<task>.notools-N.hex`, [experiments/notools.py](experiments/notools.py)): one blind
   `claude -p` call with every tool disabled, so nothing can be checked, run or
-  scored. Three tries per model per task.
+  scored. Three tries per model per picture task, ten for calc.
+- **Repeated agent runs** (`calc.agent-N.hex`): like main, five separate agents per model.
 - **Golf** (`<task>.golf.hex`): tools allowed, starting from the model's main
   solution, aiming for the smallest passing file. At most 15 score runs.
 
@@ -120,8 +131,37 @@ demo (a jump shifted by an omitted block) needed the debugging feedback.
 `check` was the tool every agent used. `lint` found a real bug in one blind
 Haiku cube: a value kept in `r11` across a syscall, which the kernel destroys.
 
-Caveats: this is one to three runs per cell, and the agents reported their own
-tool use. The demo task is far smaller in scope than the Astra demo that
+### calc: repeated runs
+
+calc was added to separate the models on correctness, with enough runs to
+give pass rates. It did not: every model writes a correct big-integer
+calculator in raw machine code nearly every time. All results below are on
+the hidden test lines.
+
+| | Agent runs (tools) | Blind runs (no tools) | Agent sizes, bytes | Blind passing sizes, bytes |
+|---|---|---|---|---|
+| Opus | 5/5 | **10/10** | 612–664 | 612–713 |
+| Sonnet | 5/5 | 7/10 | **586**–756 | 719–814 |
+| Haiku | 5/5 | 9/10 | 783–1,166 | 828–1,201 |
+
+- 13 of the 15 agent runs passed on their **first** score run. Sonnet run 1
+  fixed one multiply-pointer bug; Haiku run 5 fixed one jump offset off by 2.
+- Of the 4 blind failures, three crash on most groups (SIGSEGV, SIGILL,
+  SIGFPE) and one runs cleanly but gets 63 of 200 lines wrong.
+- Blind Haiku did better than blind Sonnet here (9/10 against 7/10) but
+  thought far longer: 6–17 minutes per reply against about 3.
+- Size still ranks the models: Opus and Sonnet cluster around 600–750
+  bytes, Haiku around 800–1,200, and two Haiku agent files missed the 1,024
+  tight limit.
+- Every model chose a fixed-width two's or ten's complement number (1,024 bits
+  or 304–320 digits), so signs, subtraction and `-0` come for free. That
+  design is why the sign edge cases never failed.
+- `lint` was of little use on calc: on recursive parsers it stops early
+  ("calls nest too deeply to follow"), and it raised one false error on a
+  loop that pushes a number word by word.
+
+Caveats: the picture tasks have one to three runs per cell, and the agents
+reported their own tool use. The demo task is far smaller in scope than the Astra demo that
 inspired it: 12 seconds instead of a minute, and 16,384 particles instead of 524,288.
 
 ## Safety

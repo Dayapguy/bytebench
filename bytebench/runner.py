@@ -108,13 +108,22 @@ def _reader(fd, cap, sink):
     sink["data"], sink["total"] = b"".join(chunks), total
 
 
-def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged=60):
-    """Execute bytes as a program. Returns a dict describing the outcome."""
+def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged=60, stdin=None):
+    """Execute bytes as a program. Returns a dict describing the outcome.
+
+    stdin: bytes to give the program on file descriptor 0 (a regular file), or
+    None for /dev/null.
+    """
     workdir = tempfile.mkdtemp(prefix="bytebench-")
     path = os.path.join(workdir, "prog")
     with open(path, "wb") as handle:
         handle.write(data)
     os.chmod(path, 0o700)
+    stdin_path = os.devnull
+    if stdin is not None:
+        stdin_path = os.path.join(workdir, "stdin")
+        with open(stdin_path, "wb") as handle:
+            handle.write(stdin)
 
     out_r, out_w = os.pipe()
     err_r, err_w = os.pipe()
@@ -123,7 +132,7 @@ def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged
         try:
             os.dup2(out_w, 1)
             os.dup2(err_w, 2)
-            null = os.open(os.devnull, os.O_RDONLY)
+            null = os.open(stdin_path, os.O_RDONLY)
             os.dup2(null, 0)
             for fd in (out_r, out_w, err_r, err_w, null):
                 os.close(fd)
@@ -233,6 +242,8 @@ def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged
     result["stderr"] = err.get("data", b"").decode("utf-8", "replace")
     try:
         os.unlink(path)
+        if stdin is not None:
+            os.unlink(stdin_path)
         os.rmdir(workdir)
     except OSError:
         pass

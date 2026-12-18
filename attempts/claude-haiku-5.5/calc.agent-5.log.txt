@@ -1,0 +1,2 @@
+run 1: FAIL, 0/200 lines right, 1166 bytes, first full draft: crashed (SIGSEGV) on line "1+1"
+run 2: PASS, 200/200 lines right, 1166 bytes, fixed madd loop back-jump displacement (eb d6 -> eb d4)

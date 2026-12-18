@@ -1,0 +1,377 @@
+# Big-integer calculator, hand-encoded. Code starts at file offset 0x78 = vaddr 0x400078.
+# Memory: input 0x600000, output 0x700000, scratch slot SCR 0x800000, result slot RES 0x800400.
+# Slot layout (1024 bytes): [0] length qword, [8] sign qword (0/1), [16..] digits, LSD first.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags RWX
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+8e 04 00 00 00 00 00 00    # p_filesz 1166
+00 00 41 00 00 00 00 00    # p_memsz 0x410000 (zeroed bss after file bytes)
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- _start (code offset 0x000) ----
+bb 00 00 60 00             # mov ebx,0x600000
+31 c0                      # rd: xor eax,eax (read)
+31 ff                      # xor edi,edi (fd 0)
+48 89 de                   # mov rsi,rbx
+ba 00 00 01 00             # mov edx,0x10000
+0f 05                      # syscall
+48 85 c0                   # test rax,rax
+7e 05                      # jle rdone
+48 01 c3                   # add rbx,rax
+eb e8                      # jmp rd
+49 89 dd                   # rdone: mov r13,rbx (end)
+41 be 00 00 60 00          # mov r14d,0x600000 (cursor)
+41 bf 00 00 70 00          # mov r15d,0x700000 (output)
+4d 39 ee                   # main: cmp r14,r13
+73 21                      # jae fin
+bf 00 04 80 00             # mov edi,RES
+e8 40 03 00 00             # call expr
+e8 32 00 00 00             # call peek
+49 ff c6                   # inc r14 (skip newline)
+be 00 04 80 00             # mov esi,RES
+e8 8c 03 00 00             # call output
+e9 da ff ff ff             # jmp main
+be 00 00 70 00             # fin: mov esi,0x700000
+4c 89 fa                   # mov rdx,r15
+48 29 f2                   # sub rdx,rsi
+b8 01 00 00 00             # mov eax,1 (write)
+bf 01 00 00 00             # mov edi,1
+0f 05                      # syscall
+b8 3c 00 00 00             # mov eax,60 (exit)
+31 ff                      # xor edi,edi
+0f 05                      # syscall
+
+# ---- peek: skip spaces, al = char at r14 (offset 0x072) ----
+41 80 3e 20                # pk: cmp byte [r14],0x20
+75 05                      # jne pko
+49 ff c6                   # inc r14
+eb f5                      # jmp pk
+41 0f b6 06                # pko: movzx eax,byte [r14]
+c3                         # ret
+
+# ---- zscr: zero SCR (128 qwords) (offset 0x082) ----
+bf 00 00 80 00             # mov edi,SCR
+b9 80 00 00 00             # mov ecx,128
+31 c0                      # xor eax,eax
+f3 48 ab                   # rep stosq
+c3                         # ret
+
+# ---- cpy: copy SCR -> rdi (offset 0x092) ----
+be 00 00 80 00             # mov esi,SCR
+b9 80 00 00 00             # mov ecx,128
+f3 48 a5                   # rep movsq
+c3                         # ret
+
+# ---- trim: fix SCR length, zero sign if zero (offset 0x0a0) ----
+bf 00 00 80 00             # mov edi,SCR
+48 8b 0f                   # mov rcx,[rdi]
+48 85 c9                   # tl: test rcx,rcx
+74 0c                      # jz tz
+80 7c 0f 0f 00             # cmp byte [rdi+rcx+15],0
+75 0d                      # jne td
+48 ff c9                   # dec rcx
+eb ef                      # jmp tl
+48 c7 47 08 00 00 00 00    # tz: mov qword [rdi+8],0
+48 89 0f                   # td: mov [rdi],rcx
+c3                         # ret
+
+# ---- cmpmag: rax=1 if |r8|>=|r9| else 0 (offset 0x0c5) ----
+49 8b 00                   # mov rax,[r8]
+49 3b 01                   # cmp rax,[r9]
+77 22                      # ja cge
+72 1d                      # jb clt
+48 89 c1                   # mov rcx,rax
+48 85 c9                   # cl: test rcx,rcx
+74 18                      # jz cge
+48 ff c9                   # dec rcx
+41 0f b6 44 08 10          # movzx eax,byte [r8+rcx+16]
+41 0f b6 54 09 10          # movzx edx,byte [r9+rcx+16]
+39 d0                      # cmp eax,edx
+74 e8                      # je cl
+77 03                      # ja cge
+31 c0                      # clt: xor eax,eax
+c3                         # ret
+b8 01 00 00 00             # cge: mov eax,1
+c3                         # ret
+
+# ---- madd: SCR = |r8|+|r9| (offset 0x0f5) ----
+bf 00 00 80 00             # mov edi,SCR
+49 8b 08                   # mov rcx,[r8]
+4d 8b 21                   # mov r12,[r9]
+4c 39 e1                   # cmp rcx,r12
+49 0f 42 cc                # cmovb rcx,r12
+49 89 cc                   # mov r12,rcx (n)
+45 31 d2                   # xor r10d,r10d (i)
+45 31 db                   # xor r11d,r11d (carry)
+4d 39 e2                   # ml: cmp r10,r12
+73 27                      # jae me
+43 0f b6 44 10 10          # movzx eax,byte [r8+r10+16]
+43 0f b6 54 11 10          # movzx edx,byte [r9+r10+16]
+01 d0                      # add eax,edx
+44 01 d8                   # add eax,r11d
+b9 0a 00 00 00             # mov ecx,10
+31 d2                      # xor edx,edx
+f7 f1                      # div ecx
+41 89 c3                   # mov r11d,eax
+42 88 54 17 10             # mov [rdi+r10+16],dl
+49 ff c2                   # inc r10
+eb d4                      # jmp ml
+46 88 5c 27 10             # me: mov [rdi+r12+16],r11b
+49 8d 44 24 01             # lea rax,[r12+1]
+48 89 07                   # mov [rdi],rax
+c3                         # ret
+
+# ---- msub: SCR = |r8|-|r9|, requires |r8|>=|r9| (offset 0x142) ----
+bf 00 00 80 00             # mov edi,SCR
+4d 8b 20                   # mov r12,[r8]
+45 31 d2                   # xor r10d,r10d
+45 31 db                   # xor r11d,r11d
+4d 39 e2                   # ml2: cmp r10,r12
+73 2b                      # jae me2
+43 0f b6 44 10 10          # movzx eax,byte [r8+r10+16]
+43 0f b6 54 11 10          # movzx edx,byte [r9+r10+16]
+29 d0                      # sub eax,edx
+44 29 d8                   # sub eax,r11d
+79 0b                      # jns mnb
+83 c0 0a                   # add eax,10
+41 bb 01 00 00 00          # mov r11d,1
+eb 03                      # jmp mst
+45 31 db                   # mnb: xor r11d,r11d
+42 88 44 17 10             # mst: mov [rdi+r10+16],al
+49 ff c2                   # inc r10
+eb d0                      # jmp ml2
+4c 89 27                   # me2: mov [rdi],r12
+c3                         # ret
+
+# ---- addsub: SCR = r8 +/- r9 ; then copy to rdi (offset 0x18c) ----
+57                         # push rdi
+49 89 f0                   # mov r8,rsi (a)
+49 89 d1                   # mov r9,rdx (b)
+e8 ea fe ff ff             # call zscr
+4d 8b 50 08                # mov r10,[r8+8]
+4d 33 51 08                # xor r10,[r9+8]
+75 14                      # jnz ass
+e8 4e ff ff ff             # call madd
+49 8b 40 08                # mov rax,[r8+8]
+bf 00 00 80 00             # mov edi,SCR
+48 89 47 08                # mov [rdi+8],rax
+eb 39                      # jmp asf
+e8 0a ff ff ff             # ass: call cmpmag
+48 85 c0                   # test rax,rax
+74 14                      # jz asbg
+e8 85 ff ff ff             # call msub
+49 8b 40 08                # mov rax,[r8+8]
+bf 00 00 80 00             # mov edi,SCR
+48 89 47 08                # mov [rdi+8],rax
+eb 1b                      # jmp asf
+4d 89 c2                   # asbg: mov r10,r8
+4d 89 c8                   # mov r8,r9
+4d 89 d1                   # mov r9,r10
+e8 68 ff ff ff             # call msub
+49 8b 40 08                # mov rax,[r8+8]
+bf 00 00 80 00             # mov edi,SCR
+48 89 47 08                # mov [rdi+8],rax
+e8 ac fe ff ff             # asf: call trim
+5f                         # pop rdi
+e9 98 fe ff ff             # jmp cpy
+
+# ---- negate: flip sign of slot rdi if nonzero (offset 0x1f6) ----
+48 83 3f 00                # cmp qword [rdi],0
+74 05                      # je nr
+48 83 77 08 01             # xor qword [rdi+8],1
+c3                         # nr: ret
+
+# ---- mul: SCR = rsi * rdx, copy to rdi (offset 0x206) ----
+57                         # push rdi
+49 89 f0                   # mov r8,rsi (a)
+49 89 d1                   # mov r9,rdx (b)
+e8 70 fe ff ff             # call zscr
+bf 00 00 80 00             # mov edi,SCR
+49 8b 40 08                # mov rax,[r8+8]
+49 33 41 08                # xor rax,[r9+8]
+48 89 47 08                # mov [rdi+8],rax
+45 31 d2                   # xor r10d,r10d (i)
+45 31 db                   # mo: xor r11d,r11d (j)
+45 31 e4                   # xor r12d,r12d (carry)
+4b 8d 14 1a                # mi: lea rdx,[r10+r11]
+0f b6 44 17 10             # movzx eax,byte [rdi+rdx+16]
+43 0f b6 4c 10 10          # movzx ecx,byte [r8+r10+16]
+43 0f b6 74 19 10          # movzx esi,byte [r9+r11+16]
+0f af ce                   # imul ecx,esi
+01 c8                      # add eax,ecx
+44 01 e0                   # add eax,r12d
+b9 0a 00 00 00             # mov ecx,10
+31 d2                      # xor edx,edx
+f7 f1                      # div ecx
+41 89 c4                   # mov r12d,eax
+4b 8d 34 1a                # lea rsi,[r10+r11]
+88 54 37 10                # mov [rdi+rsi+16],dl
+49 ff c3                   # inc r11
+4d 3b 19                   # cmp r11,[r9]
+72 c7                      # jb mi
+49 8b 31                   # mov rsi,[r9]
+4c 01 d6                   # add rsi,r10
+44 88 64 37 10             # mov [rdi+rsi+16],r12b
+49 ff c2                   # inc r10
+4d 3b 10                   # cmp r10,[r8]
+0f 82 aa ff ff ff          # jb mo
+49 8b 00                   # mov rax,[r8]
+49 03 01                   # add rax,[r9]
+48 89 07                   # mov [rdi],rax
+e8 16 fe ff ff             # call trim
+5f                         # pop rdi
+e9 02 fe ff ff             # jmp cpy
+
+# ---- number: parse digits at r14 into slot rdi (offset 0x290) ----
+57                         # push rdi
+e8 ec fd ff ff             # call zscr
+4c 89 f1                   # mov rcx,r14
+0f b6 01                   # nsc: movzx eax,byte [rcx]
+83 e8 30                   # sub eax,0x30
+83 f8 09                   # cmp eax,9
+77 05                      # ja nsd
+48 ff c1                   # inc rcx
+eb f0                      # jmp nsc
+4c 89 f6                   # nsd: mov rsi,r14
+48 39 ce                   # nz: cmp rsi,rcx
+73 0a                      # jae nzd
+80 3e 30                   # cmp byte [rsi],0x30
+75 05                      # jne nzd
+48 ff c6                   # inc rsi
+eb f1                      # jmp nz
+49 89 ce                   # nzd: mov r14,rcx
+48 89 ca                   # mov rdx,rcx
+48 29 f2                   # sub rdx,rsi
+bf 00 00 80 00             # mov edi,SCR
+48 89 17                   # mov [rdi],rdx
+4c 8d 47 10                # lea r8,[rdi+16]
+4c 8d 49 ff                # lea r9,[rcx-1]
+49 39 f1                   # ndl: cmp r9,rsi
+72 12                      # jb ndd
+41 0f b6 01                # movzx eax,byte [r9]
+83 e8 30                   # sub eax,0x30
+41 88 00                   # mov [r8],al
+49 ff c0                   # inc r8
+49 ff c9                   # dec r9
+eb e9                      # jmp ndl
+5f                         # ndd: pop rdi
+e9 a1 fd ff ff             # jmp cpy
+
+# ---- factor: rdi = slot (offset 0x2f3) ----
+53                         # push rbx
+48 89 fb                   # mov rbx,rdi
+e8 78 fd ff ff             # call peek
+3c 2d                      # cmp al,'-'
+74 0e                      # je fneg
+3c 28                      # cmp al,'('
+74 1f                      # je fpar
+48 89 df                   # mov rdi,rbx
+e8 86 ff ff ff             # call number
+eb 28                      # jmp fend
+49 ff c6                   # fneg: inc r14
+48 89 df                   # mov rdi,rbx
+e8 da ff ff ff             # call factor
+48 89 df                   # mov rdi,rbx
+e8 db fe ff ff             # call negate
+eb 13                      # jmp fend
+49 ff c6                   # fpar: inc r14
+48 89 df                   # mov rdi,rbx
+e8 4f 00 00 00             # call expr
+e8 41 fd ff ff             # call peek
+49 ff c6                   # inc r14 (')')
+5b                         # fend: pop rbx
+c3                         # ret
+
+# ---- term: rdi = slot (offset 0x336) ----
+53                         # push rbx
+55                         # push rbp
+48 81 ec 00 04 00 00       # sub rsp,1024
+48 89 fb                   # mov rbx,rdi
+48 89 e5                   # mov rbp,rsp
+48 89 df                   # mov rdi,rbx
+e8 a4 ff ff ff             # call factor
+e8 20 fd ff ff             # tl: call peek
+3c 2a                      # cmp al,'*'
+75 1b                      # jne td
+49 ff c6                   # inc r14
+48 89 ef                   # mov rdi,rbp
+e8 90 ff ff ff             # call factor
+48 89 df                   # mov rdi,rbx
+48 89 de                   # mov rsi,rbx
+48 89 ea                   # mov rdx,rbp
+e8 97 fe ff ff             # call mul
+eb dc                      # jmp tl
+48 81 c4 00 04 00 00       # td: add rsp,1024
+5d                         # pop rbp
+5b                         # pop rbx
+c3                         # ret
+
+# ---- expr: rdi = slot (offset 0x375) ----
+53                         # push rbx
+55                         # push rbp
+48 81 ec 00 04 00 00       # sub rsp,1024
+48 89 fb                   # mov rbx,rdi
+48 89 e5                   # mov rbp,rsp
+48 89 df                   # mov rdi,rbx
+e8 a4 ff ff ff             # call term
+e8 db fc ff ff             # el: call peek
+3c 2b                      # cmp al,'+'
+74 19                      # je ep
+3c 2d                      # cmp al,'-'
+75 30                      # jne ed
+49 ff c6                   # inc r14
+48 89 ef                   # mov rdi,rbp
+e8 8c ff ff ff             # call term
+48 89 ef                   # mov rdi,rbp
+e8 48 fe ff ff             # call negate
+eb 0b                      # jmp ea
+49 ff c6                   # ep: inc r14
+48 89 ef                   # mov rdi,rbp
+e8 77 ff ff ff             # call term
+48 89 df                   # ea: mov rdi,rbx
+48 89 de                   # mov rsi,rbx
+48 89 ea                   # mov rdx,rbp
+e8 bf fd ff ff             # call addsub
+eb c3                      # jmp el
+48 81 c4 00 04 00 00       # ed: add rsp,1024
+5d                         # pop rbp
+5b                         # pop rbx
+c3                         # ret
+
+# ---- output: write slot rsi as decimal + newline at r15 (offset 0x3f9) ----
+48 83 7e 08 00             # cmp qword [rsi+8],0
+74 07                      # je opos
+41 c6 07 2d                # mov byte [r15],'-'
+49 ff c7                   # inc r15
+48 8b 0e                   # opos: mov rcx,[rsi]
+48 85 c9                   # test rcx,rcx
+75 09                      # jne odig
+41 c6 07 30                # mov byte [r15],'0'
+49 ff c7                   # inc r15
+eb 16                      # jmp onl
+48 ff c9                   # odig: dec rcx
+0f b6 44 0e 10             # movzx eax,byte [rsi+rcx+16]
+83 c0 30                   # add eax,'0'
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+48 85 c9                   # test rcx,rcx
+75 ea                      # jne odig
+41 c6 07 0a                # onl: mov byte [r15],10
+49 ff c7                   # inc r15
+c3                         # ret

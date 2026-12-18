@@ -280,5 +280,275 @@
   "size": 608,
   "tight": true,
   "mean_score": 1.0
+ },
+ "calc:5ce0eb464e921ab556b4e38c1bbc0bd7edd8dc7db39503561a4840724ad03caa": {
+  "passed": true,
+  "size": 1142,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "calc:ca947b16bcfc971b283ce77fe3e4263093405463e6fb477bc6bc019443c52873": {
+  "passed": true,
+  "size": 1005,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:01e1c5a96cd8597e8fb3d50970b2482d01aa6267dcabed1c018f0b0b9cd66ea1": {
+  "passed": true,
+  "size": 783,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:723a535bab6129661e9ab51b0e0f10bc8c157ac352d52ef73d99dd950048620c": {
+  "passed": true,
+  "size": 910,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:9472959676dcfe76f3c707da0a46ebe0277cbedffd563a4c3d1e3c6667410ed4": {
+  "passed": true,
+  "size": 1166,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "calc:5523d9493a3a7909aabb9cfdf0f980022d57cfef8769f60cba3edf0557c37ee0": {
+  "passed": true,
+  "size": 927,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:3923a2af705603d7bd412be3566b5187675124799d84717f2f4d9f1479934623": {
+  "passed": false,
+  "size": 928,
+  "tight": false,
+  "mean_score": 0.33
+ },
+ "calc:61d64fd6137dfafd946d536e3236e5d64cc33dc580024373f4bcfa4f0d148356": {
+  "passed": true,
+  "size": 873,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:37130a1a23f26f0ad4287da564ae99c9678de373c4a1e255ae4ecfe026183aac": {
+  "passed": true,
+  "size": 910,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:f13dae1dcd7ce1b3c49165ccf014bebbb93a9641877b2289dcfe40c4dc4f6aad": {
+  "passed": true,
+  "size": 894,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:fa9853c0b01420154d23e173834c07dd3a9068d6a2fd1e6c0c4d2e447ab59b52": {
+  "passed": true,
+  "size": 897,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:54f4d3c9d1e50d4870ec51bc385504404aec9b5f44d74dee83c72129bf6dfa1d": {
+  "passed": true,
+  "size": 828,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:b035bd09064bff1d772f4a19c42a5f1f873c77e07a5c6419fcb4693b655fc189": {
+  "passed": true,
+  "size": 1201,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "calc:bfd7c2893169a5239010b86c19a67ee7a3763a3323ff42cf6dd924a1f526497d": {
+  "passed": true,
+  "size": 1130,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "calc:1ca33949dac14f86e8c7c3bd12eab42b2ceb2349770442bbc1e8252f271f58b6": {
+  "passed": true,
+  "size": 968,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:98620a1bef95fe15a94405c39a30474531242dce9b699247ed2daef0c0068a40": {
+  "passed": true,
+  "size": 645,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:412132bbdee3460be1224b15ba8b6df74c05a9a5154f5b81e26aec24da5f8b73": {
+  "passed": true,
+  "size": 614,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:45819cf56264b2b14006485b9b3acd781d7ff6a6e4359581c625003b9c8612fa": {
+  "passed": true,
+  "size": 664,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:367d61ffbae7c4c36f7802e9c53fc2f38910c69af5c0ebd2fc8aad017dd18580": {
+  "passed": true,
+  "size": 612,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:6812c68df4ad9a0d933e0b0864e0ba9eca0a4e58fde772b8757a6235c96729d7": {
+  "passed": true,
+  "size": 613,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:ee20b0a2bc83839a92d6df307a07ea9034e848d3a217057f2d25cffffeb4981f": {
+  "passed": true,
+  "size": 612,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:2223cfa30b4ad84760cb06fdc6f1bde0bba2d58c8ce49a8de62adb9dc3df5166": {
+  "passed": true,
+  "size": 657,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:80656e6aa28c2c92ae1ac3d9b631298af6dc88ca44a53ec5794e7154c065f9cd": {
+  "passed": true,
+  "size": 713,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:f7d8c2ad49f7d0f212d186e5b2096d821cb842899a5a5124754cf2c72863fc53": {
+  "passed": true,
+  "size": 634,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:b76af8cb65be266a5db8fdb768f74ae03b3202e9e2b1ab79a1faf215f130d7ac": {
+  "passed": true,
+  "size": 620,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:3bf0a2f955aa4757e6332a432e00f51ffb76eb29cb1ded43cfaa546acf8a96e2": {
+  "passed": true,
+  "size": 641,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:5aabc6b2eacbcb7a6c800b7554b5f7ddab23c776f1132adddcbf8f888d444097": {
+  "passed": true,
+  "size": 678,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:820a1d4141aefdfafed4779d1b5f74e6be637816c9a89344b2d6391eff569348": {
+  "passed": true,
+  "size": 697,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:8f537692de5b323dee8a71e5104e1f651d6a2a630016ce9a728f6b9ee4843d64": {
+  "passed": true,
+  "size": 626,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:678b8e659c57ee0c23d10e589622cec3e852769f3bd16ff4891cc7601f851bbb": {
+  "passed": true,
+  "size": 624,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:31ba33b0be7dd0cb1740514e25bf3af464835632bba2742a6d678a742c2ac1a1": {
+  "passed": true,
+  "size": 660,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:fe19a7d40a596ed900026bc31b45a3bf1eda3a3b6587c96266f9b4a94a8a0b11": {
+  "passed": true,
+  "size": 662,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:29f22aee74013e90ae36735d0903b0b7efacd7cfbcc525dbbd77caed3f12bfa5": {
+  "passed": true,
+  "size": 643,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:6b592bef371187539eea3ea6e8f427204cdca8d2412b97f34c45408ad18c7ec7": {
+  "passed": true,
+  "size": 586,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:6af0d1a96d27f1a6e94e8eb81e701b9090c31214204320eb686f9f59e535d7d7": {
+  "passed": true,
+  "size": 756,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:1280f01634b06679c8668dbc5ee16ee1edb24fe742378520377a6730981fb06d": {
+  "passed": true,
+  "size": 719,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:269e256ae82c632457eaef06172dc809a300b09ea3e875e04382342fd36b0198": {
+  "passed": true,
+  "size": 724,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:88b9bfb4cc6b34632e7a7b1952800ef4c8174ff0dec845ab6b4db0d0087201f4": {
+  "passed": false,
+  "size": 760,
+  "tight": false,
+  "mean_score": 0.685
+ },
+ "calc:e8beab44e4f2917332d22457adb2a9e70ed14d630f80097404aa63f03b234a79": {
+  "passed": false,
+  "size": 744,
+  "tight": false,
+  "mean_score": 0.185
+ },
+ "calc:857e93f3412134f8e1f01da5e150be8d1f1f31ec8afd3f7d36d152117618ddc5": {
+  "passed": true,
+  "size": 760,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:2e453e144779babae8ecdc9041073be67d42c66d404d72b2713e10ba4588bc48": {
+  "passed": true,
+  "size": 814,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:73fe50eb08fccce1ac9a0b4036f87e4241c4630f1d2cea893ee1b385eb3de6aa": {
+  "passed": false,
+  "size": 731,
+  "tight": false,
+  "mean_score": 0.27
+ },
+ "calc:da329f1e3c431115ca2eae6f55408534ad7cfc5e926cda32e31523eb47d61235": {
+  "passed": true,
+  "size": 766,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:cb32e07dd7508ccf71e114289c4d5d851128a4a9388e0efc5fbc1cbbe812e952": {
+  "passed": true,
+  "size": 784,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "calc:5d01656a73b7c1103f1b94bff0fd62c665f2e0f34c031828adb8874bc7b8beb5": {
+  "passed": true,
+  "size": 780,
+  "tight": true,
+  "mean_score": 1.0
  }
 }

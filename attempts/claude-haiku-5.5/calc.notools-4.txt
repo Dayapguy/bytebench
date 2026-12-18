@@ -1,0 +1,268 @@
+```hex
+# ELF64 header (64 bytes)
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry = 0x400078
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff
+00 00 00 00                # e_flags
+40 00                      # e_ehsize
+38 00                      # e_phentsize
+01 00                      # e_phnum
+00 00 00 00 00 00          # e_shentsize, e_shnum, e_shstrndx
+
+# program header (56 bytes): one PT_LOAD, RWX, filesz 894, memsz 2 MiB (bss)
+01 00 00 00                # PT_LOAD
+07 00 00 00                # R+W+X
+00 00 00 00 00 00 00 00    # p_offset
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+7e 03 00 00 00 00 00 00    # p_filesz 894
+00 00 20 00 00 00 00 00    # p_memsz 0x200000
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- _start (code offset 0) ----
+bb 00 00 50 00             # mov ebx,0x500000 (parse/read pointer)
+31 c0                      # xor eax,eax
+31 ff                      # xor edi,edi
+48 89 de                   # mov rsi,rbx
+ba 00 00 01 00             # mov edx,0x10000
+0f 05                      # syscall (read)
+48 85 c0                   # test rax,rax
+7e 05                      # jle r_done
+48 01 c3                   # add rbx,rax
+eb e8                      # jmp r_loop
+49 89 dd                   # mov r13,rbx (end of input)
+bb 00 00 50 00             # mov ebx,0x500000
+e8 39 00 00 00             # l_loop: call skip
+4c 39 eb                   # cmp rbx,r13
+0f 83 27 00 00 00          # jae exit
+bf 00 00 52 00             # mov edi,RES
+e8 31 00 00 00             # call expr
+e8 2e 02 00 00             # call printnum
+4c 39 eb                   # nl: cmp rbx,r13
+0f 83 da ff ff ff          # jae l_loop
+0f b6 03                   # movzx eax,byte[rbx]
+48 ff c3                   # inc rbx
+3c 0a                      # cmp al,'\n'
+75 ed                      # jne nl
+e9 cb ff ff ff             # jmp l_loop
+31 ff                      # exit: xor edi,edi
+b8 3c 00 00 00             # mov eax,60
+0f 05                      # syscall
+
+# ---- skip: skip spaces at rbx ----
+80 3b 20                   # cmp byte[rbx],' '
+75 05                      # jne ret
+48 ff c3                   # inc rbx
+eb f6                      # jmp skip
+c3                         # ret
+
+# ---- expr(rdi=dst) ----
+55                         # push rbp
+48 89 fd                   # mov rbp,rdi
+48 81 ec 00 05 00 00       # sub rsp,1280
+48 89 ef                   # mov rdi,rbp
+e8 4a 00 00 00             # call term
+0f b6 03                   # e_loop: movzx eax,byte[rbx]
+3c 2b                      # cmp al,'+'
+74 08                      # je e_op
+3c 2d                      # cmp al,'-'
+0f 85 32 00 00 00          # jne e_done
+31 c9                      # e_op: xor ecx,ecx
+3c 2d                      # cmp al,'-'
+75 05                      # jne e_go
+b9 01 00 00 00             # mov ecx,1
+48 ff c3                   # e_go: inc rbx
+e8 c0 ff ff ff             # call skip
+51                         # push rcx
+48 8d 7c 24 08             # lea rdi,[rsp+8]
+e8 1d 00 00 00             # call term
+59                         # pop rcx
+48 89 ef                   # mov rdi,rbp
+48 89 ee                   # mov rsi,rbp
+48 89 e2                   # mov rdx,rsp
+e8 d7 00 00 00             # call addsub
+e9 bf ff ff ff             # jmp e_loop
+48 81 c4 00 05 00 00       # e_done: add rsp,1280
+5d                         # pop rbp
+c3                         # ret
+
+# ---- term(rdi=dst) ----
+55                         # push rbp
+48 89 fd                   # mov rbp,rdi
+48 81 ec 00 05 00 00       # sub rsp,1280
+48 89 ef                   # mov rdi,rbp
+e8 2e 00 00 00             # call factor
+80 3b 2a                   # t_loop: cmp byte[rbx],'*'
+75 20                      # jne t_done
+48 ff c3                   # inc rbx
+e8 78 ff ff ff             # call skip
+48 89 e7                   # mov rdi,rsp
+e8 19 00 00 00             # call factor
+48 89 ef                   # mov rdi,rbp
+48 89 ee                   # mov rsi,rbp
+48 89 e2                   # mov rdx,rsp
+e8 f9 00 00 00             # call mul
+eb db                      # jmp t_loop
+48 81 c4 00 05 00 00       # t_done: add rsp,1280
+5d                         # pop rbp
+c3                         # ret
+
+# ---- factor(rdi=dst) ----
+55                         # push rbp
+48 89 fd                   # mov rbp,rdi
+80 3b 2d                   # cmp byte[rbx],'-'
+75 27                      # jne f_notneg
+48 ff c3                   # inc rbx
+e8 46 ff ff ff             # call skip
+48 89 ef                   # mov rdi,rbp
+e8 e7 ff ff ff             # call factor
+48 89 ef                   # mov rdi,rbp
+be 00 10 52 00             # mov esi,ZER
+48 89 ea                   # mov rdx,rbp
+b9 01 00 00 00             # mov ecx,1
+e8 5a 00 00 00             # call addsub (negate in place)
+eb 56                      # jmp f_out
+80 3b 28                   # f_notneg: cmp byte[rbx],'('
+75 1a                      # jne f_number
+48 ff c3                   # inc rbx
+e8 1a ff ff ff             # call skip
+48 89 ef                   # mov rdi,rbp
+e8 1d ff ff ff             # call expr
+48 ff c3                   # inc rbx (skip ')')
+e8 0a ff ff ff             # call skip
+eb 37                      # jmp f_out
+48 89 ef                   # f_number: mov rdi,rbp
+31 c0                      # xor eax,eax
+b9 40 01 00 00             # mov ecx,320
+f3 ab                      # rep stosd (zero dst)
+0f b6 03                   # f_dig: movzx eax,byte[rbx]
+83 e8 30                   # sub eax,'0'
+83 f8 09                   # cmp eax,9
+77 1b                      # ja f_numdone
+50                         # push rax
+b9 3f 01 00 00             # mov ecx,319
+8b 54 8d fc                # f_sh: mov edx,[rbp+rcx*4-4]
+89 54 8d 00                # mov [rbp+rcx*4],edx
+ff c9                      # dec ecx
+75 f4                      # jnz f_sh
+58                         # pop rax
+89 45 00                   # mov [rbp],eax
+48 ff c3                   # inc rbx
+eb da                      # jmp f_dig
+e8 d1 fe ff ff             # f_numdone: call skip
+5d                         # f_out: pop rbp
+c3                         # ret
+
+# ---- addsub(rdi=dst, rsi=a, rdx=b, ecx=sub_flag), falls into norm ----
+45 31 c9                   # xor r9d,r9d
+42 8b 04 8a                # as_loop: mov eax,[rdx+r9*4]
+85 c9                      # test ecx,ecx
+74 0c                      # jz as_pos
+41 ba 09 00 00 00          # mov r10d,9
+41 29 c2                   # sub r10d,eax
+44 89 d0                   # mov eax,r10d
+42 03 04 8e                # as_pos: add eax,[rsi+r9*4]
+42 89 04 8f                # mov [rdi+r9*4],eax
+41 ff c1                   # inc r9d
+41 81 f9 40 01 00 00       # cmp r9d,320
+0f 82 d4 ff ff ff          # jb as_loop
+85 c9                      # test ecx,ecx
+74 03                      # jz norm
+83 07 01                   # add dword[rdi],1
+
+# ---- norm(rdi=p): carry-normalize 320 cells mod 10 ----
+45 31 c0                   # norm: xor r8d,r8d
+45 31 c9                   # xor r9d,r9d
+41 ba 0a 00 00 00          # mov r10d,10
+42 8b 04 8f                # nloop: mov eax,[rdi+r9*4]
+44 01 c0                   # add eax,r8d
+31 d2                      # xor edx,edx
+41 f7 f2                   # div r10d
+42 89 14 8f                # mov [rdi+r9*4],edx
+41 89 c0                   # mov r8d,eax
+41 ff c1                   # inc r9d
+41 81 f9 40 01 00 00       # cmp r9d,320
+0f 82 dd ff ff ff          # jb nloop
+c3                         # ret
+
+# ---- mul(rdi=dst, rsi=a, rdx=b): schoolbook into scratch, then copy ----
+55                         # push rbp
+48 89 fd                   # mov rbp,rdi
+bf 00 08 52 00             # mov edi,SCR
+31 c0                      # xor eax,eax
+b9 40 01 00 00             # mov ecx,320
+f3 ab                      # rep stosd
+45 31 c0                   # xor r8d,r8d (i)
+46 8b 0c 86                # m_i: mov r9d,[rsi+r8*4]
+45 85 c9                   # test r9d,r9d
+0f 84 29 00 00 00          # jz m_next
+45 31 d2                   # xor r10d,r10d (j)
+45 89 c3                   # mov r11d,r8d (k=i)
+42 8b 04 92                # m_j: mov eax,[rdx+r10*4]
+41 0f af c1                # imul eax,r9d
+42 01 04 9d 00 08 52 00    # add [SCR+r11*4],eax
+41 ff c2                   # inc r10d
+41 ff c3                   # inc r11d
+41 81 fb 40 01 00 00       # cmp r11d,320
+0f 82 dd ff ff ff          # jb m_j
+41 ff c0                   # m_next: inc r8d
+41 81 f8 40 01 00 00       # cmp r8d,320
+0f 82 ba ff ff ff          # jb m_i
+bf 00 08 52 00             # mov edi,SCR
+e8 6b ff ff ff             # call norm
+48 89 ef                   # mov rdi,rbp
+be 00 08 52 00             # mov esi,SCR
+b9 40 01 00 00             # mov ecx,320
+f3 a5                      # rep movsd
+5d                         # pop rbp
+c3                         # ret
+
+# ---- printnum: print RES (signed, mod 10^320) + newline ----
+55                         # push rbp
+31 ed                      # xor ebp,ebp (sign flag)
+83 3c 25 fc 04 52 00 05    # cmp dword[RES+1276],5
+72 1e                      # jb p_pos
+bf 00 00 52 00             # mov edi,RES
+be 00 10 52 00             # mov esi,ZER
+ba 00 00 52 00             # mov edx,RES
+b9 01 00 00 00             # mov ecx,1
+e8 fe fe ff ff             # call addsub (negate RES)
+bd 01 00 00 00             # mov ebp,1
+41 b8 00 20 52 00          # p_pos: mov r8d,OUT
+85 ed                      # test ebp,ebp
+74 07                      # jz p_nosign
+41 c6 00 2d                # mov byte[r8],'-'
+49 ff c0                   # inc r8
+b9 3f 01 00 00             # p_nosign: mov ecx,319
+83 3c 8d 00 00 52 00 00    # p_find: cmp dword[RES+rcx*4],0
+75 11                      # jne p_found
+85 c9                      # test ecx,ecx
+74 04                      # jz p_zero
+ff c9                      # dec ecx
+eb ee                      # jmp p_find
+41 c6 00 30                # p_zero: mov byte[r8],'0'
+49 ff c0                   # inc r8
+eb 17                      # jmp p_end
+8b 04 8d 00 00 52 00       # p_found: mov eax,[RES+rcx*4]
+04 30                      # add al,'0'
+41 88 00                   # mov [r8],al
+49 ff c0                   # inc r8
+85 c9                      # test ecx,ecx
+74 04                      # jz p_end
+ff c9                      # dec ecx
+eb e9                      # jmp p_found
+41 c6 00 0a                # p_end: mov byte[r8],'\n'
+49 ff c0                   # inc r8
+b8 01 00 00 00             # mov eax,1 (write)
+bf 01 00 00 00             # mov edi,1
+be 00 20 52 00             # mov esi,OUT
+44 89 c2                   # mov edx,r8d
+81 ea 00 20 52 00          # sub edx,OUT
+0f 05                      # syscall
+5d                         # pop rbp
+c3                         # ret
+```

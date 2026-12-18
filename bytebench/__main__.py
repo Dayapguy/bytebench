@@ -4,6 +4,7 @@
     python3 -m bytebench lint   prog.hex            static checks, without running
     python3 -m bytebench run    prog.hex [--trace]  run under ptrace, explain crashes
     python3 -m bytebench score  prog.hex --task cube [--out DIR]
+    python3 -m bytebench score  prog.hex --task calc   (stdin task: public test lines)
     python3 -m bytebench build  prog.hex -o prog    write the raw executable
 """
 
@@ -110,17 +111,45 @@ def cmd_run(args):
     if not elf.ok:
         print(elf.report())
         print("(running anyway)")
-    result = runner.run(data, timeout=args.timeout, trace_syscalls=args.trace)
+    stdin = None
+    if args.stdin:
+        with open(args.stdin, "rb") as handle:
+            stdin = handle.read()
+    result = runner.run(data, timeout=args.timeout, trace_syscalls=args.trace, stdin=stdin)
     print(describe_run(result, elf, sources))
+    out = result["stdout"]
+    if out and result["stdout_total"] <= 4096 and all(b in b"\n\t\r" or 32 <= b < 127 for b in out):
+        print("stdout:\n" + out.decode("ascii").rstrip("\n"))
     if args.stdout:
         with open(args.stdout, "wb") as handle:
             handle.write(result["stdout"])
     return 0 if result["exit_code"] == 0 else 1
 
 
-def evaluate(data, task_name, outdir=None, timeout=10.0, trace=False):
+def evaluate_io(data, task_name, outdir=None, timeout=5.0, seed=None):
+    """Score a stdin/stdout task. Returns (report, first bad run or None, marks)."""
+    from . import calc
+    task = TASKS[task_name]
+    elf = elfcheck.Elf(data)
+    marks, bad_run = calc.run_cases(data, calc.PUBLIC_SEED if seed is None else seed, timeout,
+                                    outdir=outdir)
+    fits = len(data) <= task["size_limit"]
+    passed = marks["clean_exit"] and fits and marks["mean_score"] >= task["pass_score"]
+    report = {"task": task_name, "passed": passed, "size": len(data),
+              "size_limit": task["size_limit"], "tight_limit": task["tight_limit"],
+              "tight": passed and len(data) <= task["tight_limit"],
+              "header_problems": elf.problems, **marks}
+    if outdir:
+        with open(os.path.join(outdir, "report.json"), "w") as handle:
+            json.dump(report, handle, indent=1)
+    return report, bad_run, marks
+
+
+def evaluate(data, task_name, outdir=None, timeout=10.0, trace=False, seed=None):
     """Run and score a program. Returns (report, run result, marks)."""
     task = TASKS[task_name]
+    if task.get("kind") == "io":
+        return evaluate_io(data, task_name, outdir, min(timeout, 5.0), seed)
     elf = elfcheck.Elf(data)
     result = runner.run(data, timeout=timeout, trace_syscalls=trace)
     if outdir:
@@ -146,15 +175,44 @@ def evaluate(data, task_name, outdir=None, timeout=10.0, trace=False):
     return report, result, marks
 
 
+def print_io_score(args, task, data, sources, elf, report, bad_run):
+    if bad_run:
+        name, result = bad_run
+        print(f"group '{name}': " + describe_run(result, elf, sources, stdout_hint=False))
+        print(f"(rerun it: python3 -m bytebench run prog.hex --trace --stdin "
+              f"{os.path.join(args.out, name.replace(' ', '-') + '.in')})\n")
+    for level, message in elf.problems:
+        print(f"header {level}: {message}")
+    passed = report["passed"]
+    print(f"TASK {args.task}: {'PASS' if passed else 'FAIL'}"
+          + (f"  (TIGHT: within {task['tight_limit']} bytes)" if report["tight"] else
+             f"  (not tight: the tight limit is {task['tight_limit']} bytes)" if passed else ""))
+    print(f"size {len(data)} / {task['size_limit']} bytes; lines right {report['correct']}/"
+          f"{report['lines']} (score {report['mean_score']}; pass needs all of them)")
+    print("groups: " + "; ".join(f"{g['group']} {g['correct']}/{g['lines']}"
+                                 + ("" if g["status"] == "ok" else f" [{g['status']}]")
+                                 for g in report["groups"]))
+    for group, line, want, have in report["failures"]:
+        print(f"  [{group}] input:    {line[:200]}")
+        print(f"  {' ' * (len(group) + 2)} expected: {want[:200]}")
+        print(f"  {' ' * (len(group) + 2)} got:      {'(no line)' if have is None else have[:200]}")
+    print(f"each group's input, expected answers and your output: {args.out}/<group>.in "
+          f".expected .got")
+    return 0 if passed else 1
+
+
 def cmd_score(args):
     task = TASKS[args.task]
     data, sources = _load(args.program)
     elf = elfcheck.Elf(data)
-    report, result, marks = evaluate(data, args.task, args.out, args.timeout, args.trace)
+    report, result, marks = evaluate(data, args.task, args.out, args.timeout, args.trace,
+                                     getattr(args, "seed", None))
     passed = report["passed"]
     if args.json:
         print(json.dumps(report, indent=1))
         return 0 if passed else 1
+    if task.get("kind") == "io":
+        return print_io_score(args, task, data, sources, elf, report, result)
     print(describe_run(result, elf, sources, stdout_hint=False))
     for level, message in elf.problems:
         print(f"header {level}: {message}")
@@ -206,7 +264,11 @@ def cmd_rank(args):
                 continue
             key = f"{task_name}:{hashlib.sha256(data).hexdigest()}"
             if key not in cache:
-                report, _, _ = evaluate(data, task_name)
+                hidden = None
+                if TASKS[task_name].get("kind") == "io":
+                    from . import calc
+                    hidden = calc.HIDDEN_SEED
+                report, _, _ = evaluate(data, task_name, seed=hidden)
                 cache[key] = {k: report[k] for k in ("passed", "size", "tight", "mean_score")}
             entry = cache[key]
             rows[task_name].append({"agent": agent, "variant": variant, "passed": entry["passed"],
@@ -233,12 +295,39 @@ def cmd_rank(args):
                          f"| {e['size'] if e['size'] is not None else '–'} "
                          f"| {e['score'] if e['score'] is not None else '–'} | {result} |")
         lines.append("")
+    lines += pass_rates(rows)
     text = "\n".join(lines)
     print(text)
     if args.write:
         with open(args.write, "w", encoding="utf-8") as handle:
             handle.write(text)
     return 0
+
+
+def pass_rates(rows):
+    """Markdown table of passes / attempts per agent, task and kind of run.
+
+    The kind is the variant up to its first "-": "notools-3" counts as notools,
+    "agent-2" as agent, no variant as main.
+    """
+    counts = {}
+    for task_name, entries in rows.items():
+        for e in entries:
+            kind = e["variant"].split("-")[0] if e["variant"] else "main"
+            cell = counts.setdefault((task_name, kind), {}).setdefault(e["agent"], [0, 0])
+            cell[0] += bool(e["passed"])
+            cell[1] += 1
+    repeated = {key: per for key, per in counts.items() if any(n > 1 for _, n in per.values())}
+    if not repeated:
+        return []
+    agents = sorted({a for per in repeated.values() for a in per})
+    lines = ["## Pass rates (runs with more than one attempt)", "",
+             "| Task | Kind | " + " | ".join(agents) + " |",
+             "|---|---|" + "---|" * len(agents)]
+    for (task_name, kind), per in sorted(repeated.items()):
+        cells = [f"{per[a][0]}/{per[a][1]}" if a in per else "–" for a in agents]
+        lines.append(f"| {task_name} | {kind} | " + " | ".join(cells) + " |")
+    return lines + [""]
 
 
 def cmd_build(args):
@@ -269,10 +358,13 @@ def main(argv=None):
         p.set_defaults(func=func)
         if name == "run":
             p.add_argument("--stdout", help="save the program's stdout to this file")
+            p.add_argument("--stdin", help="give the program this file on stdin")
         else:
             p.add_argument("--task", default="cube", choices=sorted(TASKS))
             p.add_argument("--out", default="bytebench-out")
             p.add_argument("--json", action="store_true")
+            p.add_argument("--seed", type=int, help="test-line seed for stdin tasks (default: "
+                           "the public seed; rank uses a hidden one)")
     p = sub.add_parser("rank", help="score all attempts and rank passing programs by size")
     p.add_argument("--dir", default="attempts")
     p.add_argument("--write", help="also write the leaderboard to this markdown file")

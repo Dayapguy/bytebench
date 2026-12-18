@@ -1,0 +1,214 @@
+The program is 634 bytes (0x27A), well under the 1,024-byte tight limit. I could not assemble or run it, so the encodings and jump offsets below were checked by hand only.
+
+**Number format:** every value is a fixed 1024-bit two's-complement number, stored as 16 qwords. Addition, negation and multiplication are done mod 2^1024. Results never exceed 300 digits (under 2^997), so the final value is always exact.
+
+**Program flow:**
+1. **Input:** stdin is read into a buffer at 0x410000. The memory after it is zero-filled, so a 0 byte marks the end of the input.
+2. **Parsing:** a recursive-descent parser (`expr` / `term` / `factor`) pushes each value onto a value stack of 128-byte slots pointed to by `rbp`. `rbx` is the input pointer.
+3. **Operators:**
+   * Subtraction negates the top value and then adds.
+   * Unary `-` negates the top value.
+   * Multiplication is a truncated schoolbook product written into the free slot, then copied back.
+4. **Printing:**
+   * If the result is negative, it prints `-` and negates the value.
+   * It then divides the whole number by 10 repeatedly until the quotient is zero, collecting digits backwards.
+   * Zero has no sign bit set, so it prints as `0`, never `-0`.
+
+```hex
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00    # entry 0x400078
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+7a 02 00 00 00 00 00 00    # filesz
+00 00 10 00 00 00 00 00    # memsz 1MB
+00 10 00 00 00 00 00 00
+# ---- main @0x78 ----
+be 00 00 41 00             # mov esi,0x410000
+31 c0                      # rd: xor eax,eax
+31 ff                      # xor edi,edi
+ba 00 00 01 00             # mov edx,0x10000
+0f 05                      # syscall
+85 c0                      # test eax,eax
+7e 04                      # jle rd_done
+01 c6                      # add esi,eax
+eb ed                      # jmp rd
+bb 00 00 41 00             # rd_done: mov ebx,0x410000
+80 3b 00                   # line: cmp byte[rbx],0
+74 14                      # je exit
+bd 00 00 46 00             # mov ebp,0x460000
+e8 3e 01 00 00             # call expr
+48 ff c3                   # inc rbx
+e8 63 01 00 00             # call print
+eb e7                      # jmp line
+31 ff                      # exit: xor edi,edi
+b8 3c 00 00 00             # mov eax,60
+0f 05                      # syscall
+# ---- skipsp @0xb7 ----
+8a 03                      # mov al,[rbx]
+3c 20                      # cmp al,' '
+75 05                      # jne ret
+48 ff c3                   # inc rbx
+eb f5                      # jmp skipsp
+c3
+# ---- neg_top @0xc3 ----
+48 8d 7d 80                # lea rdi,[rbp-128]
+b9 10 00 00 00             # mov ecx,16
+f9                         # stc
+48 8b 07                   # nl: mov rax,[rdi]
+48 f7 d0                   # not rax
+48 83 d0 00                # adc rax,0
+48 ab                      # stosq
+e2 f2                      # loop nl
+c3
+# ---- add_top @0xdc ----
+48 83 c5 80                # add rbp,-128
+48 8d 7d 80                # lea rdi,[rbp-128]
+48 89 ee                   # mov rsi,rbp
+b9 10 00 00 00             # mov ecx,16
+f8                         # clc
+48 ad                      # al: lodsq
+48 11 07                   # adc [rdi],rax
+48 8d 7f 08                # lea rdi,[rdi+8]
+e2 f5                      # loop al
+c3
+# ---- mul_top @0xf9 ----
+48 89 ef                   # mov rdi,rbp
+31 c0                      # xor eax,eax
+b9 10 00 00 00             # mov ecx,16
+f3 48 ab                   # rep stosq
+48 8d b5 00 ff ff ff       # lea rsi,[rbp-256]
+49 89 e8                   # mov r8,rbp
+b1 10                      # mov cl,16
+4c 89 c7                   # outer: mov rdi,r8
+4c 8d 4d 80                # lea r9,[rbp-128]
+45 31 d2                   # xor r10d,r10d
+51                         # push rcx
+48 8b 06                   # inner: mov rax,[rsi]
+49 f7 21                   # mul qword [r9]
+4c 01 d0                   # add rax,r10
+48 83 d2 00                # adc rdx,0
+48 01 07                   # add [rdi],rax
+48 83 d2 00                # adc rdx,0
+49 89 d2                   # mov r10,rdx
+48 83 c7 08                # add rdi,8
+49 83 c1 08                # add r9,8
+e2 df                      # loop inner
+59                         # pop rcx
+48 83 c6 08                # add rsi,8
+49 83 c0 08                # add r8,8
+e2 c9                      # loop outer
+48 8d bd 00 ff ff ff       # lea rdi,[rbp-256]
+48 89 ee                   # mov rsi,rbp
+b1 10                      # mov cl,16
+f3 48 a5                   # rep movsq
+48 83 c5 80                # add rbp,-128
+c3
+# ---- factor @0x15d ----
+e8 55 ff ff ff             # call skipsp
+3c 2d                      # cmp al,'-'
+75 0d                      # jne f1
+48 ff c3                   # inc rbx
+e8 ef ff ff ff             # call factor
+e9 50 ff ff ff             # jmp neg_top
+3c 28                      # f1: cmp al,'('
+75 0c                      # jne number
+48 ff c3                   # inc rbx
+e8 63 00 00 00             # call expr
+48 ff c3                   # inc rbx  (skip ')')
+c3
+48 89 ef                   # number: mov rdi,rbp
+31 c0                      # xor eax,eax
+b9 10 00 00 00             # mov ecx,16
+f3 48 ab                   # rep stosq
+0f b6 03                   # num_loop: movzx eax,byte[rbx]
+2c 30                      # sub al,'0'
+3c 09                      # cmp al,9
+77 26                      # ja num_done
+48 ff c3                   # inc rbx
+91                         # xchg eax,ecx
+48 89 ef                   # mov rdi,rbp
+be 10 00 00 00             # mov esi,16
+b8 0a 00 00 00             # mloop: mov eax,10
+48 f7 27                   # mul qword [rdi]
+48 01 c8                   # add rax,rcx
+48 83 d2 00                # adc rdx,0
+48 ab                      # stosq
+48 89 d1                   # mov rcx,rdx
+ff ce                      # dec esi
+75 e8                      # jnz mloop
+eb d1                      # jmp num_loop
+48 83 ed 80                # num_done: sub rbp,-128
+c3
+# ---- term @0x1c4 ----
+e8 94 ff ff ff             # call factor
+e8 e9 fe ff ff             # t_loop: call skipsp
+3c 2a                      # cmp al,'*'
+75 0f                      # jne t_ret
+48 ff c3                   # inc rbx
+e8 83 ff ff ff             # call factor
+e8 1a ff ff ff             # call mul_top
+eb e8                      # jmp t_loop
+c3                         # t_ret
+# ---- expr @0x1e2 ----
+e8 dd ff ff ff             # call term
+e8 cb fe ff ff             # e_loop: call skipsp
+3c 2b                      # cmp al,'+'
+74 04                      # je ok
+3c 2d                      # cmp al,'-'
+75 1a                      # jne e_ret
+48 ff c3                   # ok: inc rbx
+50                         # push rax
+e8 c7 ff ff ff             # call term
+58                         # pop rax
+3c 2d                      # cmp al,'-'
+75 05                      # jne skipneg
+e8 bc fe ff ff             # call neg_top
+e8 d0 fe ff ff             # skipneg: call add_top
+eb d9                      # jmp e_loop
+c3                         # e_ret
+# ---- print @0x20f ----
+4c 8b 45 f8                # mov r8,[rbp-8]
+4d 85 c0                   # test r8,r8
+79 05                      # jns pos
+e8 a6 fe ff ff             # call neg_top
+bf 00 04 44 00             # pos: mov edi,0x440400
+48 ff cf                   # dec rdi
+c6 07 0a                   # mov byte[rdi],10
+48 8d 75 f8                # digit_loop: lea rsi,[rbp-8]
+b9 10 00 00 00             # mov ecx,16
+31 d2                      # xor edx,edx
+45 31 c9                   # xor r9d,r9d
+41 ba 0a 00 00 00          # mov r10d,10
+48 8b 06                   # dl: mov rax,[rsi]
+49 f7 f2                   # div r10
+48 89 06                   # mov [rsi],rax
+49 09 c1                   # or r9,rax
+48 83 ee 08                # sub rsi,8
+e2 ee                      # loop dl
+80 c2 30                   # add dl,'0'
+48 ff cf                   # dec rdi
+88 17                      # mov [rdi],dl
+4d 85 c9                   # test r9,r9
+75 cd                      # jnz digit_loop
+4d 85 c0                   # test r8,r8
+79 06                      # jns nosign
+48 ff cf                   # dec rdi
+c6 07 2d                   # mov byte[rdi],'-'
+ba 00 04 44 00             # nosign: mov edx,0x440400
+29 fa                      # sub edx,edi
+48 89 fe                   # mov rsi,rdi
+bf 01 00 00 00             # mov edi,1
+89 f8                      # mov eax,edi
+0f 05                      # syscall
+c3
+```

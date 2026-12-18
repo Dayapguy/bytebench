@@ -1,0 +1,221 @@
+# Big-integer calculator. Values: 1024-bit two's complement (16 qwords).
+# rsi = input cursor, rbp = end of top value on value stack (top at [rbp-128..rbp)).
+# BUF 0x410000, VS 0x440000, OUTEND 0x470000.
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00    # entry
+40 00 00 00 00 00 00 00    # phoff
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+66 02 00 00 00 00 00 00    # filesz 0x266
+00 00 07 00 00 00 00 00    # memsz 0x70000
+00 10 00 00 00 00 00 00
+
+# ---- _start 0x78 ----
+be 00 00 41 00             # 78 mov esi,0x410000
+31 c0                      # 7D read: xor eax,eax
+31 ff                      # 7F xor edi,edi
+ba 00 00 02 00             # 81 mov edx,0x20000
+0f 05                      # 86 syscall
+48 01 c6                   # 88 add rsi,rax
+85 c0                      # 8B test eax,eax
+75 ee                      # 8D jnz 7D
+be 00 00 41 00             # 8F mov esi,0x410000
+# main 0x94
+e8 1f 00 00 00             # 94 call peek
+84 c0                      # 99 test al,al
+74 14                      # 9B jz exit (B1)
+bd 00 00 44 00             # 9D mov ebp,0x440000
+e8 1a 00 00 00             # A2 call expr
+48 ff c6                   # A7 inc rsi
+e8 55 01 00 00             # AA call print (204)
+eb e3                      # AF jmp main
+# exit B1
+31 ff                      # B1 xor edi,edi
+6a 3c                      # B3 push 60
+58                         # B5 pop rax
+0f 05                      # B6 syscall
+
+# peek B8: skip spaces, al = next char, rsi points at it
+ac                         # B8 lodsb
+3c 20                      # B9 cmp al,' '
+74 fb                      # BB je B8
+48 ff ce                   # BD dec rsi
+c3                         # C0 ret
+
+# expr C1
+e8 28 00 00 00             # C1 call term (EE)
+e8 ed ff ff ff             # C6 e1: call peek
+48 ff c6                   # CB inc rsi
+3c 2b                      # CE cmp al,'+'
+74 10                      # D0 je E2
+3c 2d                      # D2 cmp al,'-'
+75 e7                      # D4 jne BD (dec rsi; ret)
+e8 13 00 00 00             # D6 call term
+e8 8e 00 00 00             # DB call negate (16E)
+eb 05                      # E0 jmp E7
+e8 07 00 00 00             # E2 call term
+e8 9b 00 00 00             # E7 call addtop (187)
+eb d8                      # EC jmp e1 (C6)
+
+# term EE
+e8 18 00 00 00             # EE call factor (10B)
+e8 c0 ff ff ff             # F3 t1: call peek
+3c 2a                      # F8 cmp al,'*'
+75 c4                      # FA jne C0 (ret)
+48 ff c6                   # FC inc rsi
+e8 07 00 00 00             # FF call factor
+e8 96 00 00 00             # 104 call mult (19F)
+eb e8                      # 109 jmp t1 (F3)
+
+# factor 10B
+e8 a8 ff ff ff             # 10B call peek
+48 ff c6                   # 110 inc rsi
+3c 2d                      # 113 cmp al,'-'
+75 07                      # 115 jne 11E
+e8 ef ff ff ff             # 117 call factor
+eb 50                      # 11C jmp negate (16E)
+3c 28                      # 11E cmp al,'('
+75 09                      # 120 jne num (12B)
+e8 9a ff ff ff             # 122 call expr (C1)
+48 ff c6                   # 127 inc rsi
+c3                         # 12A ret
+# num 12B
+48 ff ce                   # 12B dec rsi
+48 89 ef                   # 12E mov rdi,rbp
+31 c0                      # 131 xor eax,eax
+6a 10                      # 133 push 16
+59                         # 135 pop rcx
+f3 48 ab                   # 136 rep stosq
+48 89 fd                   # 139 mov rbp,rdi
+ac                         # 13C dl: lodsb
+2c 30                      # 13D sub al,'0'
+3c 09                      # 13F cmp al,9
+77 27                      # 141 ja done (16A)
+0f b6 c8                   # 143 movzx ecx,al
+6a f0                      # 146 push -16
+5b                         # 148 pop rbx
+6a 0a                      # 149 push 10
+5f                         # 14B pop rdi
+48 8b 44 dd 00             # 14C m: mov rax,[rbp+rbx*8]
+48 f7 e7                   # 151 mul rdi
+48 01 c8                   # 154 add rax,rcx
+48 83 d2 00                # 157 adc rdx,0
+48 89 44 dd 00             # 15B mov [rbp+rbx*8],rax
+48 89 d1                   # 160 mov rcx,rdx
+48 ff c3                   # 163 inc rbx
+75 e4                      # 166 jnz m (14C)
+eb d2                      # 168 jmp dl (13C)
+48 ff ce                   # 16A done: dec rsi
+c3                         # 16D ret
+
+# negate 16E: top = -top
+6a f0                      # 16E push -16
+5a                         # 170 pop rdx
+f8                         # 171 clc
+b8 00 00 00 00             # 172 n1: mov eax,0
+48 1b 44 d5 00             # 177 sbb rax,[rbp+rdx*8]
+48 89 44 d5 00             # 17C mov [rbp+rdx*8],rax
+48 ff c2                   # 181 inc rdx
+75 ec                      # 184 jnz n1 (172)
+c3                         # 186 ret
+
+# addtop 187: second += top; pop
+6a f0                      # 187 push -16
+5a                         # 189 pop rdx
+f8                         # 18A clc
+48 8b 44 d5 00             # 18B a1: mov rax,[rbp+rdx*8]
+48 11 44 d5 80             # 190 adc [rbp+rdx*8-128],rax
+48 ff c2                   # 195 inc rdx
+75 f1                      # 198 jnz a1 (18B)
+48 83 c5 80                # 19A add rbp,-128
+c3                         # 19E ret
+
+# mult 19F: second = second*top; pop  (P scratch at [rbp..rbp+128))
+48 89 ef                   # 19F mov rdi,rbp
+31 c0                      # 1A2 xor eax,eax
+6a 10                      # 1A4 push 16
+59                         # 1A6 pop rcx
+f3 48 ab                   # 1A7 rep stosq
+4c 8d 85 00 ff ff ff       # 1AA lea r8,[rbp-256]
+48 89 ef                   # 1B1 mov rdi,rbp
+6a 10                      # 1B4 push 16
+59                         # 1B6 pop rcx
+51                         # 1B7 mo: push rcx
+57                         # 1B8 push rdi
+49 8b 18                   # 1B9 mov rbx,[r8]
+4c 8d 55 80                # 1BC lea r10,[rbp-128]
+45 31 c9                   # 1C0 xor r9d,r9d
+48 89 d8                   # 1C3 mi: mov rax,rbx
+49 f7 22                   # 1C6 mul qword [r10]
+4c 01 c8                   # 1C9 add rax,r9
+48 83 d2 00                # 1CC adc rdx,0
+48 01 07                   # 1D0 add [rdi],rax
+48 83 d2 00                # 1D3 adc rdx,0
+49 89 d1                   # 1D7 mov r9,rdx
+49 83 c2 08                # 1DA add r10,8
+48 83 c7 08                # 1DE add rdi,8
+e2 df                      # 1E2 loop mi (1C3)
+5f                         # 1E4 pop rdi
+59                         # 1E5 pop rcx
+48 83 c7 08                # 1E6 add rdi,8
+49 83 c0 08                # 1EA add r8,8
+e2 c7                      # 1EE loop mo (1B7)
+56                         # 1F0 push rsi
+48 89 ee                   # 1F1 mov rsi,rbp
+48 8d bd 00 ff ff ff       # 1F4 lea rdi,[rbp-256]
+6a 10                      # 1FB push 16
+59                         # 1FD pop rcx
+f3 48 a5                   # 1FE rep movsq
+5e                         # 201 pop rsi
+eb 96                      # 202 jmp 19A (add rbp,-128; ret)
+
+# print 204: print top in decimal + newline
+56                         # 204 push rsi
+bf ff ff 46 00             # 205 mov edi,0x46FFFF
+c6 07 0a                   # 20A mov byte [rdi],10
+8a 45 ff                   # 20D mov al,[rbp-1]
+50                         # 210 push rax
+84 c0                      # 211 test al,al
+79 05                      # 213 jns 21A
+e8 54 ff ff ff             # 215 call negate (16E)
+31 d2                      # 21A dloop: xor edx,edx
+45 31 c0                   # 21C xor r8d,r8d
+6a 0a                      # 21F push 10
+59                         # 221 pop rcx
+bb 0f 00 00 00             # 222 mov ebx,15
+48 8b 44 dd 80             # 227 d: mov rax,[rbp+rbx*8-128]
+48 f7 f1                   # 22C div rcx
+48 89 44 dd 80             # 22F mov [rbp+rbx*8-128],rax
+49 09 c0                   # 234 or r8,rax
+ff cb                      # 237 dec ebx
+79 ec                      # 239 jns d (227)
+80 c2 30                   # 23B add dl,'0'
+48 ff cf                   # 23E dec rdi
+88 17                      # 241 mov [rdi],dl
+4d 85 c0                   # 243 test r8,r8
+75 d2                      # 246 jnz dloop (21A)
+58                         # 248 pop rax
+84 c0                      # 249 test al,al
+79 06                      # 24B jns 253
+48 ff cf                   # 24D dec rdi
+c6 07 2d                   # 250 mov byte [rdi],'-'
+48 89 fe                   # 253 mov rsi,rdi
+ba 00 00 47 00             # 256 mov edx,0x470000
+29 f2                      # 25B sub edx,esi
+6a 01                      # 25D push 1
+58                         # 25F pop rax
+89 c7                      # 260 mov edi,eax
+0f 05                      # 262 syscall
+5e                         # 264 pop rsi
+c3                         # 265 ret

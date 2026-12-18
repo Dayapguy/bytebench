@@ -1,0 +1,269 @@
+```hex
+# ELF header (64 bytes)
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00      # e_entry = 0x400078
+40 00 00 00 00 00 00 00      # e_phoff = 64
+00 00 00 00 00 00 00 00      # e_shoff
+00 00 00 00                  # e_flags
+40 00 38 00 01 00 00 00 00 00 00 00
+
+# program header (56 bytes): one PT_LOAD, RWX, filesz 897, memsz 2 MiB (bss)
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+81 03 00 00 00 00 00 00
+00 00 20 00 00 00 00 00
+00 10 00 00 00 00 00 00
+
+# ---- main (0x000) ----
+e8 38 00 00 00               # call adv
+80 3c 25 00 10 50 00 00      # cmp byte [CB], 0
+74 25                        # je exit
+48 81 ec 48 01 00 00         # sub rsp, 328
+48 89 e7                     # mov rdi, rsp
+e8 44 00 00 00               # call pe
+48 89 e7                     # mov rdi, rsp
+e8 7d 02 00 00               # call output
+48 81 c4 48 01 00 00         # add rsp, 328
+e8 0b 00 00 00               # call adv
+eb d1                        # jmp mloop
+31 ff                        # exit: xor edi, edi
+b8 3c 00 00 00               # mov eax, 60
+0f 05                        # syscall
+
+# ---- adv (0x03d): read one byte, skip spaces ----
+c6 04 25 00 10 50 00 00      # mov byte [CB], 0
+31 ff                        # xor edi, edi
+be 00 10 50 00               # mov esi, CB
+ba 01 00 00 00               # mov edx, 1
+31 c0                        # xor eax, eax (read)
+0f 05                        # syscall
+0f b6 04 25 00 10 50 00      # movzx eax, byte [CB]
+3c 20                        # cmp al, ' '
+74 dc                        # je adv
+c3                           # ret
+
+# ---- pe (0x062): expr(dst) ----
+57                           # push rdi
+48 81 ec 50 01 00 00         # sub rsp, 336   (t at 0, op at 328, dst at 336)
+e8 51 00 00 00               # call pt
+0f b6 04 25 00 10 50 00      # pl: movzx eax, byte [CB]
+3c 2b                        # cmp al, '+'
+75 0a                        # jne notplus
+c6 84 24 48 01 00 00 00      # mov byte [rsp+328], 0
+eb 0c                        # jmp consume
+3c 2d                        # notplus: cmp al, '-'
+75 2e                        # jne pdone
+c6 84 24 48 01 00 00 01      # mov byte [rsp+328], 1
+e8 a7 ff ff ff               # consume: call adv
+48 89 e7                     # mov rdi, rsp
+e8 22 00 00 00               # call pt
+48 8b bc 24 50 01 00 00      # mov rdi, [rsp+336]
+48 89 e6                     # mov rsi, rsp
+8a 94 24 48 01 00 00         # mov dl, [rsp+328]
+e8 cf 00 00 00               # call sadd
+eb b8                        # jmp pl
+48 81 c4 50 01 00 00         # pdone: add rsp, 336
+5f                           # pop rdi
+c3                           # ret
+
+# ---- pt (0x0c0): term(dst) ----
+57                           # push rdi
+48 81 ec 48 01 00 00         # sub rsp, 328   (g at 0, dst at 328)
+e8 40 00 00 00               # call pf
+0f b6 04 25 00 10 50 00      # tl: movzx eax, byte [CB]
+3c 2a                        # cmp al, '*'
+75 2b                        # jne tdone
+e8 5f ff ff ff               # call adv
+48 89 e7                     # mov rdi, rsp
+e8 27 00 00 00               # call pf
+48 8b bc 24 48 01 00 00      # mov rdi, [rsp+328]
+48 89 e6                     # mov rsi, rsp
+8a 86 40 01 00 00            # mov al, [rsi+320]
+30 87 40 01 00 00            # xor [rdi+320], al
+e8 29 01 00 00               # call mulm
+eb c9                        # jmp tl
+48 81 c4 48 01 00 00         # tdone: add rsp, 328
+5f                           # pop rdi
+c3                           # ret
+
+# ---- pf (0x10d): factor(dst) ----
+0f b6 04 25 00 10 50 00      # movzx eax, byte [CB]
+3c 2d                        # cmp al, '-'
+74 3d                        # je pfneg
+3c 28                        # cmp al, '('
+74 51                        # je pfpar
+57                           # push rdi        (number path)
+31 c0                        # xor eax, eax
+b9 48 01 00 00               # mov ecx, 328
+f3 aa                        # rep stosb      (zero dst)
+0f b6 04 25 00 10 50 00      # pdl: movzx eax, byte [CB]
+2c 30                        # sub al, '0'
+3c 09                        # cmp al, 9
+77 1f                        # ja pdn
+88 c2                        # mov dl, al
+48 8b 3c 24                  # mov rdi, [rsp]
+b9 3f 01 00 00               # mov ecx, 319
+8a 44 0f ff                  # sh: mov al, [rdi+rcx-1]
+88 04 0f                     # mov [rdi+rcx], al
+ff c9                        # dec ecx
+75 f5                        # jnz sh
+88 17                        # mov [rdi], dl
+e8 eb fe ff ff               # call adv
+eb d3                        # jmp pdl
+5f                           # pdn: pop rdi
+c3                           # ret
+57                           # pfneg: push rdi
+e8 e1 fe ff ff               # call adv
+48 8b 3c 24                  # mov rdi, [rsp]
+e8 a8 ff ff ff               # call pf
+5f                           # pop rdi
+80 b7 40 01 00 00 01         # xor byte [rdi+320], 1
+c3                           # ret
+57                           # pfpar: push rdi
+e8 c9 fe ff ff               # call adv
+48 8b 3c 24                  # mov rdi, [rsp]
+e8 e5 fe ff ff               # call pe
+e8 bb fe ff ff               # call adv
+5f                           # pop rdi
+c3                           # ret
+
+# ---- sadd (0x184): dst = dst + t (dl = op, 1 = subtract) ----
+8a 86 40 01 00 00            # mov al, [rsi+320]
+30 d0                        # xor al, dl
+88 86 40 01 00 00            # mov [rsi+320], al
+3a 87 40 01 00 00            # cmp al, [rdi+320]
+75 05                        # jne sdiff
+e9 25 00 00 00               # jmp addm
+e8 6e 00 00 00               # sdiff: call cmpm
+84 c0                        # test al, al
+74 05                        # jz sswap
+e9 3c 00 00 00               # jmp subm
+48 87 f7                     # sswap: xchg rdi, rsi
+e8 34 00 00 00               # call subm
+48 87 f7                     # xchg rdi, rsi
+b9 40 01 00 00               # mov ecx, 320
+f3 a4                        # rep movsb
+8a 06                        # mov al, [rsi]
+88 07                        # mov [rdi], al
+c3                           # ret
+
+# ---- addm (0x1c4): A += B (digits) ----
+31 c9                        # xor ecx, ecx
+31 d2                        # xor edx, edx
+0f b6 04 0f                  # am: movzx eax, byte [rdi+rcx]
+02 04 0e                     # add al, [rsi+rcx]
+00 d0                        # add al, dl
+31 d2                        # xor edx, edx
+3c 0a                        # cmp al, 10
+72 04                        # jb am2
+2c 0a                        # sub al, 10
+ff c2                        # inc edx
+88 04 0f                     # am2: mov [rdi+rcx], al
+ff c1                        # inc ecx
+81 f9 40 01 00 00            # cmp ecx, 320
+72 e0                        # jb am
+c3                           # ret
+
+# ---- subm (0x1e9): A -= B (digits), A >= B ----
+31 c9                        # xor ecx, ecx
+31 d2                        # xor edx, edx
+0f b6 04 0f                  # sm: movzx eax, byte [rdi+rcx]
+2a 04 0e                     # sub al, [rsi+rcx]
+2a c2                        # sub al, dl
+ba 00 00 00 00               # mov edx, 0
+79 07                        # jns sm2
+04 0a                        # add al, 10
+ba 01 00 00 00               # mov edx, 1
+88 04 0f                     # sm2: mov [rdi+rcx], al
+ff c1                        # inc ecx
+81 f9 40 01 00 00            # cmp ecx, 320
+72 dc                        # jb sm
+c3                           # ret
+
+# ---- cmpm (0x212): al = 1 if |A| >= |B| ----
+b9 3f 01 00 00               # mov ecx, 319
+0f b6 04 0f                  # cm: movzx eax, byte [rdi+rcx]
+3a 04 0e                     # cmp al, [rsi+rcx]
+75 07                        # jne cmd
+ff c9                        # dec ecx
+79 f3                        # jns cm
+b0 01                        # mov al, 1
+c3                           # ret
+0f 97 c0                     # cmd: seta al
+c3                           # ret
+
+# ---- mulm (0x22b): A = A * B (magnitudes), R = dword scratch at 0x500000 ----
+57                           # push rdi
+bf 00 00 50 00               # mov edi, R
+b9 80 02 00 00               # mov ecx, 640
+31 c0                        # xor eax, eax
+f3 ab                        # rep stosd
+5f                           # pop rdi
+41 b8 00 00 50 00            # mov r8d, R     (p = R + 4*i)
+31 c9                        # xor ecx, ecx   (i = 0)
+0f b6 14 0f                  # mo: movzx edx, byte [rdi+rcx]
+84 d2                        # test dl, dl
+74 1b                        # jz mnext
+45 31 c9                     # xor r9d, r9d   (j = 0)
+42 0f b6 04 0e               # mi: movzx eax, byte [rsi+r9]
+0f af c2                     # imul eax, edx
+43 01 04 88                  # add [r8+r9*4], eax
+41 ff c1                     # inc r9d
+41 81 f9 40 01 00 00         # cmp r9d, 320
+72 e8                        # jb mi
+49 83 c0 04                  # mnext: add r8, 4
+ff c1                        # inc ecx
+81 f9 40 01 00 00            # cmp ecx, 320
+72 cf                        # jb mo
+41 b8 00 00 50 00            # mov r8d, R     (normalize)
+45 31 c9                     # xor r9d, r9d   (carry)
+31 c9                        # xor ecx, ecx
+41 8b 00                     # nl: mov eax, [r8]
+44 01 c8                     # add eax, r9d
+be 0a 00 00 00               # mov esi, 10
+31 d2                        # xor edx, edx
+f7 f6                        # div esi
+41 89 c1                     # mov r9d, eax
+88 14 0f                     # mov [rdi+rcx], dl
+49 83 c0 04                  # add r8, 4
+ff c1                        # inc ecx
+81 f9 40 01 00 00            # cmp ecx, 320
+72 dd                        # jb nl
+c3                           # ret
+
+# ---- output (0x2a3): rdi = slot; prints value and newline ----
+48 89 fe                     # mov rsi, rdi
+b9 3f 01 00 00               # mov ecx, 319
+80 3c 0e 00                  # fz: cmp byte [rsi+rcx], 0
+75 15                        # jne fnz
+ff c9                        # dec ecx
+79 f6                        # jns fz
+bf 00 20 50 00               # mov edi, OB
+c6 07 30                     # mov byte [rdi], '0'
+c6 47 01 0a                  # mov byte [rdi+1], 10
+83 c7 02                     # add edi, 2
+eb 29                        # jmp ow
+bf 00 20 50 00               # fnz: mov edi, OB
+80 be 40 01 00 00 00         # cmp byte [rsi+320], 0
+74 06                        # je nos
+c6 07 2d                     # mov byte [rdi], '-'
+48 ff c7                     # inc rdi
+0f b6 04 0e                  # nos: movzx eax, byte [rsi+rcx]
+04 30                        # add al, '0'
+88 07                        # mov [rdi], al
+48 ff c7                     # inc rdi
+ff c9                        # dec ecx
+79 f1                        # jns dl (loop label at nos)
+c6 07 0a                     # mov byte [rdi], 10
+48 ff c7                     # inc rdi
+89 fa                        # ow: mov edx, edi
+81 ea 00 20 50 00            # sub edx, OB
+be 00 20 50 00               # mov esi, OB
+bf 01 00 00 00               # mov edi, 1
+b8 01 00 00 00               # mov eax, 1
+0f 05                        # syscall
+c3                           # ret
+```

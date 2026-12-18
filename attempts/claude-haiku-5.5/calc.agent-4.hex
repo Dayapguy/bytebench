@@ -1,0 +1,260 @@
+# Big-integer calculator, hand-encoded. Digits are bytes 0..9, least significant first.
+# Slot = 512 bytes: digits at +0..+319, sign byte at +320 (0 = plus, 1 = minus).
+# Registers: rbx = input cursor, r14 = input end, r15 = top slot pointer.
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags RWX
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+8e 03 00 00 00 00 00 00    # p_filesz 910
+00 00 10 00 00 00 00 00    # p_memsz 1 MiB (bss for buffers)
+00 10 00 00 00 00 00 00    # p_align
+# ---- MAIN at file 0x78 ----
+be 00 00 41 00             # mov esi, 0x410000 (INBUF)
+31 c0                      # RD: xor eax, eax
+31 ff                      # xor edi, edi
+ba 00 00 02 00             # mov edx, 0x20000
+0f 05                      # syscall read
+48 85 c0                   # test rax, rax
+7e 05                      # jle DONE
+48 01 c6                   # add rsi, rax
+eb eb                      # jmp RD
+49 89 f6                   # DONE: mov r14, rsi
+bb 00 00 41 00             # mov ebx, INBUF
+4c 39 f3                   # LINE: cmp rbx, r14
+73 1a                      # jae FIN
+41 bf 00 00 43 00          # mov r15d, 0x430000 (SLOTS)
+e8 26 00 00 00             # call PEXPR
+e8 13 00 00 00             # call PEEK
+48 ff c3                   # inc rbx (eat newline)
+e8 77 02 00 00             # call PRINT
+eb e1                      # jmp LINE
+b8 3c 00 00 00             # FIN: mov eax, 60
+31 ff                      # xor edi, edi
+0f 05                      # syscall exit
+# ---- PEEK: skip spaces, al = [rbx] ----
+80 3b 20                   # PK1: cmp byte [rbx], 0x20
+75 05                      # jne PK2
+48 ff c3                   # inc rbx
+eb f6                      # jmp PK1
+0f b6 03                   # PK2: movzx eax, byte [rbx]
+c3                         # ret
+# ---- PEXPR ----
+e8 34 00 00 00             # call PTERM
+e8 e8 ff ff ff             # EL: call PEEK
+3c 2b                      # cmp al, '+'
+74 05                      # je EPLUS
+3c 2d                      # cmp al, '-'
+74 10                      # je EMINUS
+c3                         # ret
+48 ff c3                   # EPLUS: inc rbx
+e8 1e 00 00 00             # call PTERM
+e8 c1 00 00 00             # call ADDOP
+eb e3                      # jmp EL
+48 ff c3                   # EMINUS: inc rbx
+e8 0f 00 00 00             # call PTERM
+41 80 b7 40 ff ff ff 01    # xor byte [r15-192], 1  (negate right operand)
+e8 aa 00 00 00             # call ADDOP
+eb cc                      # jmp EL
+# ---- PTERM ----
+e8 19 00 00 00             # call PFACT
+e8 af ff ff ff             # TL: call PEEK
+3c 2a                      # cmp al, '*'
+75 0f                      # jne TRET
+48 ff c3                   # inc rbx
+e8 08 00 00 00             # call PFACT
+e8 71 01 00 00             # call MULOP
+eb e8                      # jmp TL
+c3                         # TRET: ret
+# ---- PFACT ----
+e8 96 ff ff ff             # call PEEK
+3c 2d                      # cmp al, '-'
+75 11                      # jne PF2
+48 ff c3                   # inc rbx
+e8 ef ff ff ff             # call PFACT
+41 80 b7 40 ff ff ff 01    # xor byte [r15-192], 1  (negate)
+c3                         # ret
+3c 28                      # PF2: cmp al, '('
+75 11                      # jne PNUM
+48 ff c3                   # inc rbx
+e8 83 ff ff ff             # call PEXPR
+e8 70 ff ff ff             # call PEEK
+48 ff c3                   # inc rbx (eat ')')
+c3                         # ret
+# ---- PNUM: zero slot, copy digits (LS first) ----
+4c 89 ff                   # PNUM: mov rdi, r15
+31 c0                      # xor eax, eax
+b9 00 02 00 00             # mov ecx, 512
+f3 aa                      # rep stosb
+48 89 da                   # mov rdx, rbx
+0f b6 02                   # PN1: movzx eax, byte [rdx]
+83 e8 30                   # sub eax, '0'
+83 f8 09                   # cmp eax, 9
+77 05                      # ja PN2
+48 ff c2                   # inc rdx
+eb f0                      # jmp PN1
+49 89 d0                   # PN2: mov r8, rdx (end)
+48 89 d6                   # mov rsi, rdx
+48 29 de                   # sub rsi, rbx
+48 81 fe 40 01 00 00       # cmp rsi, 320
+76 05                      # jbe PN3
+be 40 01 00 00             # mov esi, 320
+31 c9                      # PN3: xor ecx, ecx
+48 39 f1                   # PN4: cmp rcx, rsi
+73 13                      # jae PN5
+41 0f b6 40 ff             # movzx eax, byte [r8-1]
+2c 30                      # sub al, '0'
+41 88 04 0f                # mov [r15+rcx], al
+49 ff c8                   # dec r8
+48 ff c1                   # inc rcx
+eb e8                      # jmp PN4
+48 89 d3                   # PN5: mov rbx, rdx
+49 81 c7 00 02 00 00       # add r15, 512
+c3                         # ret
+# ---- ADDOP: A = A +/- B, A = [r15-1024], B = [r15-512], scratch = r15 ----
+4d 8d 87 00 fc ff ff       # lea r8, [r15-1024]
+4d 8d 8f 00 fe ff ff       # lea r9, [r15-512]
+41 8a 80 40 01 00 00       # mov al, [r8+320]
+41 3a 81 40 01 00 00       # cmp al, [r9+320]
+75 10                      # jne ADIFF
+4c 89 c7                   # mov rdi, r8
+4c 89 c6                   # mov rsi, r8
+4c 89 ca                   # mov rdx, r9
+e8 7e 00 00 00             # call ADDLOOP
+eb 3e                      # jmp AEND
+4c 89 ff                   # ADIFF: mov rdi, r15
+4c 89 c6                   # mov rsi, r8
+4c 89 ca                   # mov rdx, r9
+e8 38 00 00 00             # call SUBLOOP (T = A - B)
+4d 85 d2                   # test r10, r10
+75 0f                      # jnz ALESS
+4c 89 c7                   # mov rdi, r8
+4c 89 fe                   # mov rsi, r15
+b9 40 01 00 00             # mov ecx, 320
+f3 a4                      # rep movsb (A = T)
+eb 1c                      # jmp AEND
+4c 89 c7                   # ALESS: mov rdi, r8
+4c 89 ce                   # mov rsi, r9
+4c 89 c2                   # mov rdx, r8
+e8 16 00 00 00             # call SUBLOOP (A = B - A)
+41 8a 81 40 01 00 00       # mov al, [r9+320]
+41 88 80 40 01 00 00       # mov [r8+320], al
+49 81 ef 00 02 00 00       # AEND: sub r15, 512
+c3                         # ret
+# ---- SUBLOOP: dst rdi = x rsi - y rdx, borrow out in r10 ----
+31 c9                      # xor ecx, ecx
+45 31 d2                   # xor r10d, r10d
+0f b6 04 0e                # SL: movzx eax, byte [rsi+rcx]
+44 0f b6 1c 0a             # movzx r11d, byte [rdx+rcx]
+44 29 d8                   # sub eax, r11d
+44 29 d0                   # sub eax, r10d
+41 89 c2                   # mov r10d, eax
+41 c1 fa 1f                # sar r10d, 31   (m = 0 or -1)
+45 89 d3                   # mov r11d, r10d
+41 83 e3 0a                # and r11d, 10
+44 01 d8                   # add eax, r11d
+41 f7 da                   # neg r10d       (borrow = 0 or 1)
+88 04 0f                   # mov [rdi+rcx], al
+ff c1                      # inc ecx
+81 f9 40 01 00 00          # cmp ecx, 320
+75 d0                      # jne SL
+c3                         # ret
+# ---- ADDLOOP: dst rdi = x rsi + y rdx, carry in r10 ----
+31 c9                      # xor ecx, ecx
+45 31 d2                   # xor r10d, r10d
+0f b6 04 0e                # AL: movzx eax, byte [rsi+rcx]
+44 0f b6 1c 0a             # movzx r11d, byte [rdx+rcx]
+44 01 d8                   # add eax, r11d
+44 01 d0                   # add eax, r10d
+44 8d 58 f6                # lea r11d, [rax-10]
+45 89 da                   # mov r10d, r11d
+41 c1 fa 1f                # sar r10d, 31   (m = 0 or -1)
+44 89 d0                   # mov eax, r10d
+83 e0 0a                   # and eax, 10
+44 01 d8                   # add eax, r11d
+88 04 0f                   # mov [rdi+rcx], al
+41 83 c2 01                # add r10d, 1    (carry = m + 1)
+ff c1                      # inc ecx
+81 f9 40 01 00 00          # cmp ecx, 320
+75 cc                      # jne AL
+c3                         # ret
+# ---- MULOP: A = A * B. Scratch SCR = dwords at 0x460000 ----
+4d 8d 87 00 fc ff ff       # lea r8, [r15-1024]
+4d 8d 8f 00 fe ff ff       # lea r9, [r15-512]
+bf 00 00 46 00             # mov edi, 0x460000 (SCR)
+31 c0                      # xor eax, eax
+b9 40 01 00 00             # mov ecx, 320
+f3 ab                      # rep stosd
+ba 00 00 46 00             # mov edx, SCR
+45 31 d2                   # xor r10d, r10d (i = 0)
+47 0f b6 1c 10             # MR: movzx r11d, byte [r8+r10]  (a_i)
+45 31 ed                   # xor r13d, r13d (j = 0)
+43 0f b6 0c 29             # MI: movzx ecx, byte [r9+r13]   (b_j)
+41 0f af cb                # imul ecx, r11d
+42 01 0c aa                # add [rdx+r13*4], ecx
+49 ff c5                   # inc r13
+49 81 fd 40 01 00 00       # cmp r13, 320
+75 e7                      # jne MI
+48 83 c2 04                # add rdx, 4
+49 ff c2                   # inc r10
+49 81 fa 40 01 00 00       # cmp r10, 320
+75 cf                      # jne MR
+45 31 d2                   # xor r10d, r10d
+45 31 db                   # xor r11d, r11d (carry)
+be 00 00 46 00            # mov esi, SCR
+42 8b 04 96                # MN: mov eax, [rsi+r10*4]
+44 01 d8                   # add eax, r11d
+31 d2                      # xor edx, edx
+b9 0a 00 00 00             # mov ecx, 10
+f7 f1                      # div ecx  (eax = q, edx = digit)
+43 88 14 10                # mov [r8+r10], dl
+41 89 c3                   # mov r11d, eax
+49 ff c2                   # inc r10
+49 81 fa 40 01 00 00       # cmp r10, 320
+75 dd                      # jne MN
+41 8a 81 40 01 00 00       # mov al, [r9+320]
+41 30 80 40 01 00 00       # xor [r8+320], al  (sign)
+49 81 ef 00 02 00 00       # sub r15, 512
+c3                         # ret
+# ---- PRINT: slot SLOTS to stdout ----
+be 00 00 43 00             # mov esi, 0x430000 (SLOTS)
+bf 00 00 45 00             # mov edi, 0x450000 (OUT)
+b9 3f 01 00 00             # mov ecx, 319
+80 3c 0e 00                # PF: cmp byte [rsi+rcx], 0
+75 0c                      # jne PFOUND
+ff c9                      # dec ecx
+79 f6                      # jns PF
+c6 07 30                   # mov byte [rdi], '0'   (zero)
+48 ff c7                   # inc rdi
+eb 1e                      # jmp PEMIT
+80 be 40 01 00 00 00       # PFOUND: cmp byte [rsi+320], 0
+74 06                      # je PD
+c6 07 2d                   # mov byte [rdi], '-'
+48 ff c7                   # inc rdi
+0f b6 04 0e                # PD: movzx eax, byte [rsi+rcx]
+04 30                      # add al, '0'
+88 07                      # mov [rdi], al
+48 ff c7                   # inc rdi
+ff c9                      # dec ecx
+79 f1                      # jns PD
+c6 07 0a                   # PEMIT: mov byte [rdi], 10
+48 ff c7                   # inc rdi
+48 89 fa                   # mov rdx, rdi
+81 ea 00 00 45 00          # sub edx, 0x450000
+bf 01 00 00 00             # mov edi, 1
+be 00 00 45 00             # mov esi, 0x450000
+b8 01 00 00 00             # mov eax, 1 (write)
+0f 05                      # syscall
+c3                         # ret

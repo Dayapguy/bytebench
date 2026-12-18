@@ -156,6 +156,10 @@ TASKS = {
         "metric": "the lowest of the plasma, cube and torus scene scores and the audio score",
         "legend": "grey = right, red = missing or too dim, cyan = extra or too bright",
     },
+    "calc": {
+        "kind": "io", "size_limit": 4096, "tight_limit": 1024, "pass_score": 1.0,
+        "metric": "share of test lines answered exactly (pass needs all of them)",
+    },
 }
 
 

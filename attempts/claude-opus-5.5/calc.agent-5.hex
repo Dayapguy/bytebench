@@ -1,0 +1,183 @@
+# calc: numbers are 320 base-10 digits (qwords), mod 10^320 (ten's complement)
+# NUM=0x401000 OUT=0x402000 BUF=0x420000 ; rbx=cursor rbp=outptr r8=10
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00    # entry
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# phdr
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+65 02 00 00 00 00 00 00    # filesz
+00 00 05 00 00 00 00 00    # memsz
+00 10 00 00 00 00 00 00
+# ---- main 0x78
+6a 0a                # push 10
+41 58                # pop r8
+31 ff                # xor edi,edi
+ba 00 00 01 00       # mov edx,0x10000
+be 00 00 42 00       # mov esi,BUF
+31 c0                # 88 rd: xor eax,eax
+0f 05                # syscall
+48 01 c6             # add rsi,rax
+85 c0                # test eax,eax
+75 f5                # jnz rd
+bb 00 00 42 00       # 93 mov ebx,BUF
+bd 00 20 40 00       # mov ebp,OUT
+80 3b 00             # 9D ln: cmp byte[rbx],0
+74 57                # je fin
+bf 00 10 40 00       # mov edi,NUM
+e8 77 00 00 00       # A7 call expr
+48 ff c3             # inc rbx
+bf 00 10 40 00       # mov edi,NUM
+80 bf f8 09 00 00 00 # B4 cmp byte[rdi+0x9f8],0
+74 12                # je pos
+48 89 fe             # mov rsi,rdi
+6a fe                # push -2
+5a                   # pop rdx
+e8 64 01 00 00       # C3 call combine
+c6 45 00 2d          # mov byte[rbp],'-'
+48 ff c5             # inc rbp
+b9 3f 01 00 00       # CF pos: mov ecx,319
+be 00 10 40 00       # mov esi,NUM
+80 3c ce 00          # D9 fd: cmp byte[rsi+rcx*8],0
+75 02                # jne pd
+e2 f8                # loop fd
+8a 04 ce             # E1 pd: mov al,[rsi+rcx*8]
+04 30                # add al,'0'
+88 45 00             # mov [rbp],al
+48 ff c5             # inc rbp
+ff c9                # dec ecx
+79 f1                # jns pd
+c6 45 00 0a          # F0 mov byte[rbp],10
+48 ff c5             # inc rbp
+eb a4                # jmp ln
+89 ea                # F9 fin: mov edx,ebp
+81 ea 00 20 40 00    # sub edx,OUT
+be 00 20 40 00       # mov esi,OUT
+6a 01                # push 1
+5f                   # pop rdi
+89 f8                # mov eax,edi
+0f 05                # syscall
+b8 3c 00 00 00       # mov eax,60
+31 ff                # xor edi,edi
+0f 05                # syscall
+# ---- skipsp 0x116
+0f b6 03             # movzx eax,byte[rbx]
+3c 20                # cmp al,' '
+75 05                # jne r
+48 ff c3             # inc rbx
+eb f4                # jmp skipsp
+c3                   # 122 ret
+# ---- expr 0x123 (rdi=dst)
+57                   # push rdi
+e8 46 00 00 00       # call term
+e8 e8 ff ff ff       # 129 el: call skipsp
+3c 2b                # cmp al,'+'
+74 04                # je go
+3c 2d                # cmp al,'-'
+75 37                # jne eret
+48 ff c3             # 136 go: inc rbx
+50                   # push rax
+48 81 ec 00 0a 00 00 # sub rsp,0xa00
+48 89 e7             # mov rdi,rsp
+e8 26 00 00 00       # 144 call term
+48 89 e6             # mov rsi,rsp
+48 8b bc 24 08 0a 00 00  # mov rdi,[rsp+0xa08]
+6a 2c                # push 0x2c
+5a                   # pop rdx
+48 2b 94 24 00 0a 00 00  # sub rdx,[rsp+0xa00]
+e8 c8 00 00 00       # 15F call combine
+48 81 c4 08 0a 00 00 # add rsp,0xa08
+eb bc                # jmp el
+5f                   # 16D eret: pop rdi
+c3                   # ret
+# ---- term 0x16F
+57                   # push rdi
+e8 36 00 00 00       # call factor
+e8 9c ff ff ff       # 175 tl: call skipsp
+3c 2a                # cmp al,'*'
+75 2b                # jne tret
+48 ff c3             # inc rbx
+48 81 ec 00 0a 00 00 # sub rsp,0xa00
+48 89 e7             # mov rdi,rsp
+e8 1b 00 00 00       # 18B call factor
+48 89 e6             # mov rsi,rsp
+48 8b bc 24 00 0a 00 00  # mov rdi,[rsp+0xa00]
+e8 64 00 00 00       # 19B call mul
+48 81 c4 00 0a 00 00 # add rsp,0xa00
+eb cc                # jmp tl
+5f                   # 1A9 tret: pop rdi
+c3                   # ret
+# ---- factor 0x1AB
+e8 66 ff ff ff       # call skipsp
+48 ff c3             # inc rbx
+3c 2d                # cmp al,'-'
+75 0f                # jne f1
+57                   # push rdi
+e8 ee ff ff ff       # 1B8 call factor
+5f                   # pop rdi
+48 89 fe             # mov rsi,rdi
+6a fe                # push -2
+5a                   # pop rdx
+eb 66                # 1C4 jmp combine
+3c 28                # 1C6 f1: cmp al,'('
+75 09                # jne f2
+e8 54 ff ff ff       # 1CA call expr
+48 ff c3             # inc rbx
+c3                   # ret
+48 ff cb             # 1D3 f2: dec rbx
+57                   # push rdi
+b9 40 01 00 00       # mov ecx,320
+31 c0                # xor eax,eax
+f3 48 ab             # rep stosq
+5f                   # pop rdi
+0f b6 03             # 1E2 nlp: movzx eax,byte[rbx]
+2c 30                # sub al,'0'
+3c 09                # cmp al,9
+77 18                # ja fret
+b9 3f 01 00 00       # mov ecx,319
+48 8b 54 cf f8       # 1F0 sh: mov rdx,[rdi+rcx*8-8]
+48 89 14 cf          # mov [rdi+rcx*8],rdx
+e2 f5                # loop sh
+48 89 07             # mov [rdi],rax
+48 ff c3             # inc rbx
+eb df                # jmp nlp
+c3                   # 203 fret: ret
+# ---- mul 0x204 (rdi=a in place, rsi=b)
+b9 40 01 00 00       # mov ecx,320
+51                   # 209 ml: push rcx
+45 31 c9             # xor r9d,r9d
+48 89 fa             # mov rdx,rdi
+48 8b 44 ce f8       # 210 il: mov rax,[rsi+rcx*8-8]
+48 0f af 02          # imul rax,[rdx]
+49 01 c1             # add r9,rax
+48 83 c2 08          # add rdx,8
+e2 ee                # loop il
+59                   # pop rcx
+4c 89 4c cf f8       # mov [rdi+rcx*8-8],r9
+e2 df                # loop ml
+eb 15                # 22A jmp normalize
+# ---- combine 0x22C (rdi += rdx*rsi)
+b9 40 01 00 00       # mov ecx,320
+48 8b 44 ce f8       # 231 cl: mov rax,[rsi+rcx*8-8]
+48 0f af c2          # imul rax,rdx
+48 01 44 cf f8       # add [rdi+rcx*8-8],rax
+e2 f0                # loop cl
+# ---- normalize 0x241
+b9 40 01 00 00       # mov ecx,320
+be 00 00 00 01       # mov esi,0x1000000
+48 8b 07             # 24B nl: mov rax,[rdi]
+48 8d 84 30 00 00 00 09  # lea rax,[rax+rsi+0x9000000]
+31 d2                # xor edx,edx
+49 f7 f0             # div r8
+48 92                # xchg rax,rdx
+48 ab                # stosq
+48 89 d6             # mov rsi,rdx
+e2 e7                # loop nl
+c3                   # 264 ret

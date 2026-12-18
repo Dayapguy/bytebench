@@ -1,0 +1,212 @@
+# big-int calculator, 1024-bit two's complement, 16 qword limbs
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# phdr
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+96 02 00 00 00 00 00 00
+00 30 01 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# ---- start (0x00)
+bb 00 10 40 00      # mov ebx,ACC
+6a 0a 5d            # rbp=10
+31 ff               # edi=0
+ba 00 00 01 00      # edx=0x10000
+be 00 20 40 00      # esi=INBUF
+31 c0               # rd: eax=0
+0f 05               # syscall read
+48 01 c6            # add rsi,rax
+85 c0               # test eax,eax
+75 f5               # jnz rd
+be 00 20 40 00      # esi=INBUF
+80 3e 00            # ml: cmp byte [rsi],0
+74 14               # je exit
+e8 37 01 00 00      # call expr
+e8 11 00 00 00      # call skip
+48 ff c6            # inc rsi
+e8 cb 00 00 00      # call print
+eb e7               # jmp ml
+31 ff               # exit
+6a 3c 58
+0f 05
+# ---- skip (0x44)
+ac
+3c 20
+74 fb
+48 ff ce
+c3
+# ---- pushacc (0x4d)
+5a
+48 8d 7b 78
+6a 10 59
+ff 37
+48 83 ef 08
+e2 f8
+ff e2
+# ---- neg (0x5f)
+6a 10 59
+31 d2
+f9
+48 8b 04 13
+48 f7 d0
+48 83 d0 00
+48 89 04 13
+48 8d 52 08
+e2 eb
+c3
+# ---- mul10add (0x7b)
+48 89 df
+6a 10 59
+48 8b 07
+48 f7 e5
+4c 01 c8
+48 83 d2 00
+48 89 07
+49 89 d1
+48 83 c7 08
+e2 e7
+c3
+# ---- mul (0x9b)
+56
+48 8d 74 24 10
+48 8d bb 80 00 00 00
+31 c0
+6a 10 59
+f3 48 ab
+48 83 c7 80
+6a 10 41 5c
+# row (0xb8)
+4c 8b 16
+45 31 c9
+45 31 c0
+6a 10 59
+# col (0xc4)
+4a 8b 04 03
+49 f7 e2
+4c 01 c8
+48 83 d2 00
+4a 01 04 07
+48 83 d2 00
+49 89 d1
+49 83 c0 08
+e2 e1
+4e 89 0c 07
+48 83 c7 08
+48 83 c6 08
+49 ff cc
+75 c4
+48 8d b3 80 00 00 00
+48 89 df
+6a 10 59
+f3 48 a5
+5e
+c3
+# ---- print (0x106)
+56
+48 8b 43 78
+50
+48 85 c0
+79 05
+e8 49 ff ff ff
+be 00 14 40 00
+c6 06 0a
+# dl (0x11e)
+45 31 c0
+6a 10 59
+48 8d 7b 78
+31 d2
+48 8b 07
+48 f7 f5
+48 89 07
+49 09 c0
+48 83 ef 08
+e2 ee
+80 c2 30
+48 ff ce
+88 16
+4d 85 c0
+75 d5
+58
+48 85 c0
+79 06
+48 ff ce
+c6 06 2d
+ba 01 14 40 00
+29 f2
+6a 01 58
+89 c7
+0f 05
+5e
+c3
+# ---- expr (0x165)
+e8 41 00 00 00
+e8 d5 fe ff ff
+2c 2b
+a8 fd
+75 35
+48 ff c6
+e8 d0 fe ff ff
+50
+e8 28 00 00 00
+58
+84 c0
+74 05
+e8 d2 fe ff ff
+6a 10 59
+31 d2
+48 8b 04 14
+48 13 04 13
+48 89 04 13
+48 8d 52 08
+e2 ee
+48 83 ec 80
+eb c0
+c3
+# ---- term (0x1ab)
+e8 22 00 00 00
+e8 8f fe ff ff
+3c 2a
+75 18
+48 ff c6
+e8 8c fe ff ff
+e8 0c 00 00 00
+e8 d0 fe ff ff
+48 83 ec 80
+eb df
+c3
+# ---- factor (0x1d2)
+e8 6d fe ff ff
+3c 2d
+75 0d
+48 ff c6
+e8 ef ff ff ff
+e9 77 fe ff ff
+3c 28
+75 11
+48 ff c6
+e8 71 ff ff ff
+e8 4b fe ff ff
+48 ff c6
+c3
+# ---- num (0x1fd)
+48 89 df
+31 c0
+6a 10 59
+f3 48 ab
+ac
+2c 30
+3c 0a
+73 0b
+44 0f b6 c8
+e8 63 fe ff ff
+eb ee
+48 ff ce
+c3

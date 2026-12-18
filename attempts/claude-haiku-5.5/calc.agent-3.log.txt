@@ -1,0 +1,1 @@
+run 1: PASS, 200/200 lines right, 783 bytes, first full build: ELF header + bignum (base 1e9, 36 limbs, mod-B^36 two's complement) + recursive-descent parser + digit printer

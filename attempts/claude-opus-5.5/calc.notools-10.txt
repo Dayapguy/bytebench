@@ -1,0 +1,207 @@
+This is a hand-assembled static ELF (657 bytes) that I could not run or disassemble. The encodings, offsets and jump distances were checked by hand only.
+
+**Approach**
+- **Numbers:** every value is a fixed-width 1024-bit two's-complement integer, stored as 16 × 64-bit limbs. That covers ±10^300 with room for the sign.
+- **Arithmetic:** add, negate and multiply all work modulo 2^1024. Multiplication keeps only the low 16 limbs of the schoolbook product. This gives exact signed results as long as every true value fits, which the limits guarantee.
+- **Input:** the program reads all of stdin into a buffer, which is zero after the data. Each line is parsed by recursive descent:
+  - `expr`: subtraction negates the right-hand term, then adds it.
+  - `term`: handles `*`.
+  - `factor`: handles unary minus, parentheses and numbers.
+- **Value stack:** the parser uses a value stack in BSS, with `rbp` pointing at the top value.
+- **Output:**
+  - If the sign bit is set, it negates the value and remembers to print `-`.
+  - It then divides the whole number by 10 repeatedly to get the digits, so zero prints as `0`.
+  - Each line goes out with one `write` call.
+
+```hex
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+91 02 00 00 00 00 00 00   # filesz 0x291
+00 00 06 00 00 00 00 00   # memsz 0x60000
+00 10 00 00 00 00 00 00
+# ---- code (offset 0) ----
+be 00 00 41 00            # mov esi,0x410000
+31 c0                     # 5: xor eax,eax
+31 ff
+ba 00 00 01 00
+0f 05
+48 01 c6                  # add rsi,rax
+48 85 c0
+7f ed                     # jg 5
+bb 00 00 41 00            # 24: mov ebx,0x410000
+80 3b 00                  # 29 line: cmp byte[rbx],0
+74 7f                     # je exit(161)
+bd 80 ff 43 00            # mov ebp,0x43ff80
+e8 30 01 00 00            # call expr
+48 ff c3                  # inc rbx
+45 31 e4                  # xor r12d,r12d
+f6 45 7f 80               # test byte[rbp+127],0x80
+74 08                     # jz pos
+e8 79 00 00 00            # call negtop
+41 ff c4                  # inc r12d
+bf 00 ff 43 00            # 64 pos: mov edi,0x43ff00
+48 ff cf                  # dec rdi
+c6 07 0a                  # mov byte[rdi],10
+41 ba 0a 00 00 00         # mov r10d,10
+b9 10 00 00 00            # 81 digits: mov ecx,16
+31 d2                     # xor edx,edx
+45 31 c0                  # xor r8d,r8d
+48 8b 44 cd f8            # 91: mov rax,[rbp+rcx*8-8]
+49 f7 f2                  # div r10
+48 89 44 cd f8            # mov [rbp+rcx*8-8],rax
+49 09 c0                  # or r8,rax
+e2 ee                     # loop 91
+80 c2 30                  # add dl,'0'
+48 ff cf                  # dec rdi
+88 17                     # mov [rdi],dl
+4d 85 c0                  # test r8,r8
+75 d7                     # jnz digits
+45 85 e4                  # test r12d,r12d
+74 06                     # jz nominus
+48 ff cf                  # dec rdi
+c6 07 2d                  # mov byte[rdi],'-'
+48 89 fe                  # 133: mov rsi,rdi
+ba 00 ff 43 00            # mov edx,0x43ff00
+48 29 f2                  # sub rdx,rsi
+bf 01 00 00 00
+b8 01 00 00 00
+0f 05
+e9 7c ff ff ff            # jmp line
+31 ff                     # 161 exit
+b8 3c 00 00 00
+0f 05
+# 170 sk
+8a 03
+3c 20
+75 05
+48 ff c3
+eb f5
+c3
+# 182 negtop
+48 89 ef
+b9 10 00 00 00
+f9
+48 8b 07
+48 f7 d0
+48 83 d0 00
+48 89 07
+48 8d 7f 08
+e2 ed
+c3
+# 211 addtop
+48 89 ef
+b9 10 00 00 00
+f8
+48 8b 07
+48 11 47 80
+48 8d 7f 08
+e2 f3
+48 83 c5 80
+c3
+# 238 multop
+48 8d bd 80 00 00 00
+31 c0
+b9 10 00 00 00
+f3 48 ab
+45 31 c9
+45 31 c0                  # 258 outer
+4a 8d bc cd 80 00 00 00
+48 89 ee
+b9 10 00 00 00
+44 29 c9
+4a 8b 44 cd 80            # 280 inner
+48 f7 26
+4c 01 c0
+48 83 d2 00
+48 01 07
+48 83 d2 00
+49 89 d0
+48 83 c7 08
+48 83 c6 08
+e2 dd
+41 ff c1
+41 83 f9 10
+72 be
+48 8d b5 80 00 00 00
+48 8d 7d 80
+b9 10 00 00 00
+f3 48 a5
+48 83 c5 80
+c3
+# 348 expr
+e8 28 00 00 00
+e8 44 ff ff ff            # 353 eloop: call sk
+3c 2b
+74 04
+3c 2d
+75 1a
+50                        # 366
+48 ff c3
+e8 12 00 00 00
+58
+3c 2d
+75 05
+e8 35 ff ff ff
+e8 4d ff ff ff
+eb d9
+c3                        # 392
+# 393 term
+e8 19 00 00 00
+e8 17 ff ff ff            # 398
+3c 2a
+75 0f
+48 ff c3
+e8 08 00 00 00
+e8 4a ff ff ff
+eb e8
+c3
+# 423 factor
+e8 fe fe ff ff
+3c 2d
+75 0d
+48 ff c3
+e8 ef ff ff ff
+e9 f9 fe ff ff
+3c 28                     # 445
+75 0c
+48 ff c3
+e8 93 ff ff ff
+48 ff c3
+c3
+48 83 ed 80               # 461 num: sub rbp,-128
+48 89 ef
+31 c0
+b9 10 00 00 00
+f3 48 ab
+41 ba 0a 00 00 00
+0f b6 03                  # 484 nloop
+83 e8 30
+83 f8 09
+77 29
+48 ff c3
+49 89 c0
+48 89 ef
+b9 10 00 00 00
+48 8b 07                  # 509 ml
+49 f7 e2
+4c 01 c0
+48 83 d2 00
+48 89 07
+49 89 d0
+48 8d 7f 08
+e2 e7
+eb cc
+c3                        # 536
+```

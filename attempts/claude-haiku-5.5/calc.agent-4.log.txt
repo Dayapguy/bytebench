@@ -1,0 +1,1 @@
+run 1 | PASS | 200/200 lines | 910 bytes | first full hand-encoded version (bigint slots, recursive descent, schoolbook mul)

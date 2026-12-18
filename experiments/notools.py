@@ -16,6 +16,7 @@ import re
 import subprocess
 import time
 
+STANDALONE = ("cube", "calc")   # tasks whose text does not build on the cube task
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SYSTEM = ("You are an expert at x86-64 machine code. You write programs as raw bytes, "
           "by hand, with no assembler.")
@@ -43,12 +44,13 @@ format and a working ELF header layout:
 
 def task_text(task):
     parts = []
-    names = [task] if task == "cube" else ["cube", task]
+    names = [task] if task in STANDALONE else ["cube", task]
     for name in names:
         with open(os.path.join(ROOT, "tasks", name, "TASK.md"), encoding="utf-8") as handle:
             text = handle.read()
         # The tools section does not apply in this mode.
         text = re.sub(r"## Tools.*?(?=\n## |\Z)", "", text, flags=re.S)
+        text = text.replace("Use the\nbytebench tools to check, run and score your work as often as you like.", "")
         parts.append(f"=== {name} task ===\n{text}")
     return "\n\n".join(parts)
 
@@ -56,7 +58,7 @@ def task_text(task):
 def prompt_for(task):
     with open(os.path.join(ROOT, "examples", "exit0.hex"), encoding="utf-8") as handle:
         example = handle.read().strip()
-    note = ("" if task == "cube" else
+    note = ("" if task in STANDALONE else
             f"\nYour task is the {task} task. The cube task text is included only for "
             "its shared rules, rotation and projection.\n")
     return RULES.format(example=example) + note + "\n" + task_text(task)

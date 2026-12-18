@@ -1,0 +1,208 @@
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00    # entry
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+72 02 00 00 00 00 00 00    # filesz
+00 00 06 00 00 00 00 00    # memsz
+00 10 00 00 00 00 00 00
+# ---- start 0x78 ----
+bd 00 00 41 00             # mov ebp,0x410000
+89 ee                      # mov esi,ebp
+# rd 0x7f
+31 ff
+ba 00 00 01 00
+31 c0
+0f 05
+48 01 c6                   # add rsi,rax
+85 c0
+75 ee                      # jnz rd
+89 ee                      # mov esi,ebp
+# main 0x93
+bb 00 00 43 00             # mov ebx,0x430000
+80 3e 00                   # cmp byte[rsi],0
+74 0f                      # je exit
+e8 1f 00 00 00             # call expr
+48 ff c6                   # inc rsi
+e8 63 01 00 00             # call print
+eb e7                      # jmp main
+# exit 0xac
+b8 3c 00 00 00
+31 ff
+0f 05
+# peek 0xb5
+8a 06
+3c 20
+75 05
+48 ff c6
+eb f5
+c3                         # 0xc0 ret
+# expr 0xc1
+e8 27 00 00 00             # call term
+# eloop 0xc6
+e8 ea ff ff ff             # call peek
+3c 2b
+74 04
+3c 2d
+75 ed                      # jne ret
+# e1 0xd3
+50
+48 ff c6
+e8 11 00 00 00             # call term
+58
+3c 2d
+75 05
+e8 94 00 00 00             # call neg
+# e2 0xe6
+e8 a8 00 00 00             # call add
+eb d9                      # jmp eloop
+# term 0xed
+e8 18 00 00 00             # call factor
+# tloop 0xf2
+e8 be ff ff ff             # call peek
+3c 2a
+75 c5                      # jne ret
+48 ff c6
+e8 07 00 00 00             # call factor
+e8 a4 00 00 00             # call mul
+eb e8                      # jmp tloop
+# factor 0x10a
+e8 a6 ff ff ff             # call peek
+48 ff c6
+3c 2d
+75 07
+e8 ef ff ff ff             # call factor
+eb 5d                      # jmp neg
+# f1 0x11d
+3c 28
+75 09
+e8 9b ff ff ff             # call expr
+48 ff c6
+c3                         # 0x129
+# f2 0x12a
+48 ff ce
+e8 36 00 00 00             # call pushzero
+# fnum 0x132
+0f b6 06
+83 e8 30
+83 f8 09
+77 ec                      # ja 0x129
+48 ff c6
+41 89 c0                   # mov r8d,eax
+31 c9
+bf 0a 00 00 00
+# fl 0x14a
+48 8b 04 cb
+48 f7 e7
+4c 01 c0
+48 83 d2 00
+48 89 04 cb
+49 89 d0
+ff c1
+83 f9 10
+75 e4
+eb ca                      # jmp fnum
+# pushzero 0x168
+48 83 eb 80
+48 89 df
+31 c0
+b9 10 00 00 00
+f3 48 ab
+c3
+# neg 0x17a
+31 ff
+b9 10 00 00 00
+# nl 0x181
+b8 00 00 00 00
+48 1b 04 fb
+48 89 04 fb
+ff c7
+e2 ef
+c3
+# add 0x193
+31 ff
+b9 10 00 00 00
+# al 0x19a
+48 8b 04 fb
+48 11 44 fb 80
+ff c7
+e2 f3
+48 83 c3 80
+c3
+# mul 0x1ac
+e8 b7 ff ff ff             # call pushzero
+45 31 c0
+# mi 0x1b4
+45 31 c9
+45 31 d2
+# mj 0x1ba
+4f 8d 1c 08
+49 83 fb 10
+73 24
+4a 8b 84 c3 00 ff ff ff
+4a f7 64 cb 80
+4c 01 d0
+48 83 d2 00
+4a 01 04 db
+48 83 d2 00
+49 89 d2
+49 ff c1
+eb d2
+# mjend 0x1e8
+49 ff c0
+49 83 f8 10
+75 c3
+56
+48 89 de
+48 8d bb 00 ff ff ff
+b9 10 00 00 00
+f3 48 a5
+5e
+48 81 eb 00 01 00 00
+c3
+# print 0x20d
+48 8b 6b 78
+48 85 ed
+79 05
+e8 5f ff ff ff             # call neg
+# p1 0x21b
+56
+be 00 02 45 00
+c6 06 0a
+bf 0a 00 00 00
+# pd 0x229
+31 d2
+b9 10 00 00 00
+45 31 c0
+# pdl 0x233
+48 8b 44 cb f8
+48 f7 f7
+48 89 44 cb f8
+49 09 c0
+e2 ee
+80 c2 30
+48 ff ce
+88 16
+4d 85 c0
+75 d7
+48 85 ed
+79 06
+48 ff ce
+c6 06 2d
+# p2 0x25d
+ba 01 02 45 00
+29 f2
+bf 01 00 00 00
+b8 01 00 00 00
+0f 05
+5e
+c3

@@ -1,0 +1,2 @@
+1 FAIL 109/200 660 first score (mul B pointer bug)
+2 PASS 200/200 660 fixed mul B start pointer

@@ -271,6 +271,61 @@ class DemoScoring(unittest.TestCase):
         self.assertLess(score.score(self.stream(left=drumless), self.task)["audio_left"], 0.95)
 
 
+def _python_program(body):
+    """A stand-in program for stdin tasks: a python3 script the kernel runs by its #! line."""
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return (f"#!/usr/bin/python3\nimport sys\nsys.path.insert(0, {root!r})\n"
+            f"from bytebench import calc\nlines = sys.stdin.read().split('\\n')[:-1]\n{body}\n").encode()
+
+
+class CalcScoring(unittest.TestCase):
+    def test_grammar(self):
+        from bytebench import calc
+        for line, want in (("1+2*3", "7"), ("10-2-3", "5"), ("-(4-10)*0", "0"), ("--5", "5"),
+                           ("2- -3", "5"), (" ( 2 - 5 ) * 007 ", "-21"), ("-0", "0"),
+                           ("99999999999999999999*99999999999999999999",
+                            "9999999999999999999800000000000000000001")):
+            self.assertEqual(calc.answer(line), want, line)
+        for bad in ("1+", "(1", "1 2", "1/2", ""):
+            with self.assertRaises(calc.ParseError):
+                calc.evaluate_line(bad)
+
+    def test_cases_are_reproducible_and_within_limits(self):
+        from bytebench import calc
+        a, b = calc.cases(calc.PUBLIC_SEED), calc.cases(calc.PUBLIC_SEED)
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, calc.cases(calc.HIDDEN_SEED))
+        for _, lines in a + calc.cases(calc.HIDDEN_SEED):
+            self.assertEqual(len(lines), calc.LINES_PER_GROUP)
+            for line in lines:
+                self.assertLessEqual(len(line), 1000)
+                self.assertLessEqual(len(calc.answer(line).lstrip("-")), calc.MAX_RESULT_DIGITS)
+
+    def test_correct_program_passes_and_bugs_fail(self):
+        from bytebench.__main__ import evaluate
+        from bytebench import calc
+        correct = _python_program("for l in lines: print(calc.answer(l))")
+        minus_zero = _python_program(
+            "for l in lines:\n v = calc.evaluate_line(l)\n"
+            " print('-0' if v == 0 and l.strip().startswith('-') else v)")
+        int64 = _python_program(
+            "for l in lines:\n v = calc.evaluate_line(l) & (2**64 - 1)\n"
+            " print(v - 2**64 if v >> 63 else v)")
+        for seed in (calc.PUBLIC_SEED, calc.HIDDEN_SEED):
+            self.assertTrue(evaluate(correct, "calc", seed=seed)[0]["passed"])
+            for wrong in (minus_zero, int64):
+                report = evaluate(wrong, "calc", seed=seed)[0]
+                self.assertFalse(report["passed"])
+                self.assertLess(report["mean_score"], 1.0)
+
+    def test_silent_program_scores_zero(self):
+        from bytebench.__main__ import evaluate
+        report = evaluate(tiny_elf(EXIT0), "calc")[0]
+        self.assertEqual(report["mean_score"], 0.0)
+        self.assertFalse(report["passed"])
+
+
 class Ranking(unittest.TestCase):
     def test_rank_orders_passing_by_size(self):
         import io, os, contextlib, shutil, tempfile

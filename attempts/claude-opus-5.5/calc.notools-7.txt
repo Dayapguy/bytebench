@@ -1,0 +1,198 @@
+```hex
+# Big-integer calculator. Fixed 16x64-bit two's complement bignums.
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00
+07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+b9 02 00 00 00 00 00 00
+00 00 04 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# ---- code (offset 0 = 0x400078) ----
+be 00 00 41 00          # 00 mov esi,0x410000
+89 f3                   # 05 mov ebx,esi
+31 c0                   # 07 rd: xor eax,eax
+31 ff                   # 09 xor edi,edi
+ba 00 00 01 00          # 0b mov edx,0x10000
+0f 05                   # 10 syscall
+85 c0                   # 12 test eax,eax
+7e 05                   # 14 jle rdone
+48 01 c6                # 16 add rsi,rax
+eb ec                   # 19 jmp rd
+49 89 f7                # 1b mov r15,rsi
+4c 39 fb                # 1e line: cmp rbx,r15
+72 09                   # 21 jb go
+b8 3c 00 00 00          # 23 mov eax,60
+31 ff                   # 28 xor edi,edi
+0f 05                   # 2a syscall
+bf 00 80 42 00          # 2c go: mov edi,0x428000
+e8 a3 00 00 00          # 31 call expr
+48 ff c3                # 36 inc rbx
+bd ff 03 43 00          # 39 mov ebp,0x4303ff
+c6 45 00 0a             # 3e mov byte [rbp],10
+bf 00 80 42 00          # 42 mov edi,0x428000
+4c 8b 6f 78             # 47 mov r13,[rdi+120]
+4d 85 ed                # 4b test r13,r13
+79 05                   # 4e jns pos
+e8 71 00 00 00          # 50 call neg
+41 b9 0a 00 00 00       # 55 pos: mov r9d,10
+b9 10 00 00 00          # 5b dig: mov ecx,16
+31 d2                   # 60 xor edx,edx
+48 8b 04 cd f8 7f 42 00 # 62 dl: mov rax,[rcx*8+0x427ff8]
+49 f7 f1                # 6a div r9
+48 89 04 cd f8 7f 42 00 # 6d mov [rcx*8+0x427ff8],rax
+e2 eb                   # 75 loop dl
+80 c2 30                # 77 add dl,'0'
+48 ff cd                # 7a dec rbp
+88 55 00                # 7d mov [rbp],dl
+b9 10 00 00 00          # 80 mov ecx,16
+31 c0                   # 85 xor eax,eax
+48 0b 04 cd f8 7f 42 00 # 87 zl: or rax,[rcx*8+0x427ff8]
+e2 f6                   # 8f loop zl
+75 c8                   # 91 jnz dig
+4d 85 ed                # 93 test r13,r13
+79 07                   # 96 jns w
+48 ff cd                # 98 dec rbp
+c6 45 00 2d             # 9b mov byte [rbp],'-'
+ba 00 04 43 00          # 9f w: mov edx,0x430400
+29 ea                   # a4 sub edx,ebp
+48 89 ee                # a6 mov rsi,rbp
+bf 01 00 00 00          # a9 mov edi,1
+b8 01 00 00 00          # ae mov eax,1
+0f 05                   # b3 syscall
+e9 64 ff ff ff          # b5 jmp line
+# peek @ba
+8a 03                   # ba mov al,[rbx]
+3c 20                   # bc cmp al,' '
+75 05                   # be jne r
+48 ff c3                # c0 inc rbx
+eb f5                   # c3 jmp peek
+c3                      # c5 ret
+# neg @c6
+b9 10 00 00 00          # c6 mov ecx,16
+f8                      # cb clc
+b8 00 00 00 00          # cc l: mov eax,0
+48 1b 07                # d1 sbb rax,[rdi]
+48 ab                   # d4 stosq
+e2 f4                   # d6 loop l
+c3                      # d8 ret
+# expr @d9
+57                      # d9 push rdi
+e8 59 00 00 00          # da call term
+e8 d6 ff ff ff          # df loop: call peek
+3c 2b                   # e4 cmp al,'+'
+74 04                   # e6 je op
+3c 2d                   # e8 cmp al,'-'
+75 4a                   # ea jne ret
+48 ff c3                # ec op: inc rbx
+50                      # ef push rax
+48 81 ec 80 00 00 00    # f0 sub rsp,128
+48 89 e7                # f7 mov rdi,rsp
+e8 39 00 00 00          # fa call term
+80 bc 24 80 00 00 00 2d # ff cmp byte [rsp+128],'-'
+75 08                   # 107 jne add
+48 89 e7                # 109 mov rdi,rsp
+e8 b5 ff ff ff          # 10c call neg
+48 89 e6                # 111 add: mov rsi,rsp
+48 8b bc 24 88 00 00 00 # 114 mov rdi,[rsp+136]
+b9 10 00 00 00          # 11c mov ecx,16
+f8                      # 121 clc
+48 ad                   # 122 al: lodsq
+48 11 07                # 124 adc [rdi],rax
+48 8d 7f 08             # 127 lea rdi,[rdi+8]
+e2 f5                   # 12b loop al
+48 81 c4 88 00 00 00    # 12d add rsp,136
+eb a9                   # 134 jmp loop
+5f                      # 136 ret: pop rdi
+c3                      # 137 ret
+# term @138
+57                      # 138 push rdi
+e8 9a 00 00 00          # 139 call factor
+e8 77 ff ff ff          # 13e loop: call peek
+3c 2a                   # 143 cmp al,'*'
+74 02                   # 145 je mul
+5f                      # 147 pop rdi
+c3                      # 148 ret
+48 ff c3                # 149 mul: inc rbx
+48 81 ec 00 01 00 00    # 14c sub rsp,256
+48 89 e7                # 153 mov rdi,rsp
+e8 7d 00 00 00          # 156 call factor
+48 8d bc 24 80 00 00 00 # 15b lea rdi,[rsp+128]
+31 c0                   # 163 xor eax,eax
+b9 10 00 00 00          # 165 mov ecx,16
+f3 48 ab                # 16a rep stosq
+48 8b b4 24 00 01 00 00 # 16d mov rsi,[rsp+256]
+45 31 c9                # 175 xor r9d,r9d
+45 31 c0                # 178 oi: xor r8d,r8d
+4d 89 ca                # 17b mov r10,r9
+4d 89 d3                # 17e ij: mov r11,r10
+4d 29 cb                # 181 sub r11,r9
+4a 8b 04 dc             # 184 mov rax,[rsp+r11*8]
+4a f7 24 ce             # 188 mul qword [rsi+r9*8]
+4c 01 c0                # 18c add rax,r8
+48 83 d2 00             # 18f adc rdx,0
+4a 01 84 d4 80 00 00 00 # 193 add [rsp+r10*8+128],rax
+48 83 d2 00             # 19b adc rdx,0
+49 89 d0                # 19f mov r8,rdx
+49 ff c2                # 1a2 inc r10
+49 83 fa 10             # 1a5 cmp r10,16
+72 d3                   # 1a9 jb ij
+49 ff c1                # 1ab inc r9
+49 83 f9 10             # 1ae cmp r9,16
+72 c4                   # 1b2 jb oi
+48 8d b4 24 80 00 00 00 # 1b4 lea rsi,[rsp+128]
+48 8b bc 24 00 01 00 00 # 1bc mov rdi,[rsp+256]
+b9 10 00 00 00          # 1c4 mov ecx,16
+f3 48 a5                # 1c9 rep movsq
+48 81 c4 00 01 00 00    # 1cc add rsp,256
+e9 66 ff ff ff          # 1d3 jmp loop
+# factor @1d8
+e8 dd fe ff ff          # 1d8 call peek
+3c 2d                   # 1dd cmp al,'-'
+75 0f                   # 1df jne np
+48 ff c3                # 1e1 inc rbx
+57                      # 1e4 push rdi
+e8 ee ff ff ff          # 1e5 call factor
+5f                      # 1ea pop rdi
+e9 d6 fe ff ff          # 1eb jmp neg
+3c 28                   # 1f0 np: cmp al,'('
+75 0c                   # 1f2 jne num
+48 ff c3                # 1f4 inc rbx
+e8 dd fe ff ff          # 1f7 call expr
+48 ff c3                # 1fc inc rbx
+c3                      # 1ff ret
+57                      # 200 num: push rdi
+31 c0                   # 201 xor eax,eax
+b9 10 00 00 00          # 203 mov ecx,16
+f3 48 ab                # 208 rep stosq
+5f                      # 20b pop rdi
+41 b9 0a 00 00 00       # 20c mov r9d,10
+0f b6 03                # 212 dl: movzx eax,byte [rbx]
+83 e8 30                # 215 sub eax,'0'
+83 f8 09                # 218 cmp eax,9
+77 23                   # 21b ja done
+48 ff c3                # 21d inc rbx
+49 89 c0                # 220 mov r8,rax
+57                      # 223 push rdi
+b9 10 00 00 00          # 224 mov ecx,16
+48 8b 07                # 229 ml: mov rax,[rdi]
+49 f7 e1                # 22c mul r9
+4c 01 c0                # 22f add rax,r8
+48 83 d2 00             # 232 adc rdx,0
+48 ab                   # 236 stosq
+49 89 d0                # 238 mov r8,rdx
+e2 ec                   # 23b loop ml
+5f                      # 23d pop rdi
+eb d2                   # 23e jmp dl
+c3                      # 240 done: ret
+```

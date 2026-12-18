@@ -1,0 +1,246 @@
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize 64, phentsize 56, phnum 1
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+0f 03 00 00 00 00 00 00    # p_filesz 783
+00 00 00 01 00 00 00 00    # p_memsz 16 MiB (bss: tables, arena)
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- code at file offset 0x78 (code offsets in comments) ----
+# 0: _start
+41 be 00 ca 9a 3b          # mov r14d, 1000000000 (B)
+48 c7 04 25 00 02 50 00 0a 00 00 00   # mov qword [0x500200], 10 (TEN)
+41 bd 00 00 60 00          # mov r13d, 0x600000 (buffer)
+# 24: read loop
+31 c0                      # xor eax, eax (read)
+31 ff                      # xor edi, edi (fd 0)
+4c 89 ee                   # mov rsi, r13
+ba 00 00 01 00             # mov edx, 0x10000
+0f 05                      # syscall
+48 85 c0                   # test rax, rax
+7e 05                      # jle RDONE
+49 01 c5                   # add r13, rax
+eb e8                      # jmp RD
+# 48: RDONE
+41 bc 00 00 60 00          # mov r12d, 0x600000
+# 54: MAIN
+4d 39 ec                   # cmp r12, r13
+73 1a                      # jae EXIT
+e8 1e 00 00 00             # call skip
+41 bf 00 00 70 00          # mov r15d, 0x700000 (arena reset)
+e8 20 00 00 00             # call expr
+e8 a7 01 00 00             # call print
+49 ff c4                   # inc r12 (skip newline)
+eb e1                      # jmp MAIN
+# 85: EXIT
+b8 3c 00 00 00             # mov eax, 60
+31 ff                      # xor edi, edi
+0f 05                      # syscall
+# 94: skip
+41 80 3c 24 20             # cmp byte [r12], ' '
+75 05                      # jne SKRET
+49 ff c4                   # inc r12
+eb f4                      # jmp skip
+c3                         # ret
+# 107: expr
+e8 37 00 00 00             # call term
+# 112: E1
+41 80 3c 24 2b             # cmp byte [r12], '+'
+75 05                      # jne E2
+45 31 c9                   # xor r9d, r9d (flag 0 = add)
+eb 0d                      # jmp E3
+# 124: E2
+41 80 3c 24 2d             # cmp byte [r12], '-'
+75 23                      # jne EEND
+41 b9 01 00 00 00          # mov r9d, 1 (flag = subtract)
+# 137: E3
+50                         # push rax (acc)
+41 51                      # push r9 (flag)
+49 ff c4                   # inc r12
+e8 ca ff ff ff             # call skip
+e8 0e 00 00 00             # call term
+48 89 c3                   # mov rbx, rax
+41 59                      # pop r9
+5e                         # pop rsi (acc)
+e8 11 01 00 00             # call addsub
+eb ca                      # jmp E1
+# 166: EEND
+c3                         # ret
+# 167: term
+e8 21 00 00 00             # call factor
+# 172: T1
+41 80 3c 24 2a             # cmp byte [r12], '*'
+75 19                      # jne TEND
+50                         # push rax
+49 ff c4                   # inc r12
+e8 a2 ff ff ff             # call skip
+e8 0c 00 00 00             # call factor
+48 89 c3                   # mov rbx, rax
+5e                         # pop rsi
+e8 93 00 00 00             # call mul
+eb e0                      # jmp T1
+# 204: TEND
+c3                         # ret
+# 205: factor
+41 80 3c 24 2d             # cmp byte [r12], '-'
+75 21                      # jne F2
+49 ff c4                   # inc r12
+e8 82 ff ff ff             # call skip
+e8 ec ff ff ff             # call factor
+48 89 c3                   # mov rbx, rax
+be 00 00 50 00             # mov esi, 0x500000 (zero)
+41 b9 01 00 00 00          # mov r9d, 1
+e8 c1 00 00 00             # call addsub (0 - f)
+c3                         # ret
+# 245: F2
+41 80 3c 24 28             # cmp byte [r12], '('
+75 16                      # jne NUMCALL
+49 ff c4                   # inc r12
+e8 5a ff ff ff             # call skip
+e8 62 ff ff ff             # call expr
+49 ff c4                   # inc r12 (')')
+e8 4d ff ff ff             # call skip
+c3                         # ret
+# 274: NUMCALL
+e8 01 00 00 00             # call number
+c3                         # ret
+# 280: number
+be 00 00 50 00             # mov esi, 0x500000 (value = 0)
+# 285: NL
+41 0f b6 14 24             # movzx edx, byte [r12]
+83 ea 30                   # sub edx, '0'
+83 fa 09                   # cmp edx, 9
+77 2a                      # ja NEND
+48 89 14 25 00 04 50 00    # mov [DIG], rdx
+bb 00 02 50 00             # mov ebx, TEN
+e8 21 00 00 00             # call mul
+48 89 c6                   # mov rsi, rax
+bb 00 04 50 00             # mov ebx, DIG
+45 31 c9                   # xor r9d, r9d
+e8 69 00 00 00             # call addsub
+48 89 c6                   # mov rsi, rax
+49 ff c4                   # inc r12
+eb c9                      # jmp NL
+# 340: NEND
+48 89 f0                   # mov rax, rsi
+e8 02 ff ff ff            # call skip
+c3                         # ret
+# 349: mul (rsi * rbx -> rax, mod 1e9 limbs x 36)
+4c 89 ff                   # mov rdi, r15
+49 81 c7 20 01 00 00       # add r15, 0x120
+57                         # push rdi
+31 c0                      # xor eax, eax
+b9 24 00 00 00             # mov ecx, 36
+f3 48 ab                   # rep stosq
+5f                         # pop rdi
+31 c9                      # xor ecx, ecx (i)
+# 373: MOUT
+45 31 d2                   # xor r10, r10 (carry)
+4c 8b 0c ce                # mov r9, [rsi+rcx*8]
+45 31 c0                   # xor r8, r8 (j)
+# 383: MIN
+4e 8d 1c 01                # lea r11, [rcx+r8]
+49 83 fb 24                # cmp r11, 36
+73 1f                      # jae MNEXT
+4c 89 c8                   # mov rax, r9
+4a f7 24 c3               # mul qword [rbx+r8*8]
+4a 03 04 df                # add rax, [rdi+r11*8]
+4c 01 d0                   # add rax, r10
+31 d2                      # xor edx, edx
+49 f7 f6                   # div r14
+4a 89 14 df                # mov [rdi+r11*8], rdx
+49 89 c2                   # mov r10, rax
+49 ff c0                   # inc r8
+eb d7                      # jmp MIN
+# 424: MNEXT
+48 ff c1                   # inc rcx
+48 83 f9 24                # cmp rcx, 36
+72 c4                      # jb MOUT
+48 89 f8                   # mov rax, rdi
+c3                         # ret
+# 437: addsub (rsi + (rbx or -rbx if r9) -> rax, flag r9)
+4c 89 ff                   # mov rdi, r15
+49 81 c7 20 01 00 00       # add r15, 0x120
+45 31 c0                   # xor r8, r8 (k)
+4d 89 ca                   # mov r10, r9 (carry in)
+# 453: AL
+4a 8b 14 c3                # mov rdx, [rbx+r8*8]
+49 8d 46 ff                # lea rax, [r14-1]
+48 29 d0                   # sub rax, rdx
+4d 85 c9                   # test r9, r9
+48 0f 44 c2                # cmovz rax, rdx
+4a 03 04 c6                # add rax, [rsi+r8*8]
+4c 01 d0                   # add rax, r10
+31 d2                      # xor edx, edx
+49 f7 f6                   # div r14
+4a 89 14 c7                # mov [rdi+r8*8], rdx
+49 89 c2                   # mov r10, rax
+49 ff c0                   # inc r8
+49 83 f8 24                # cmp r8, 36
+72 d2                      # jb AL
+48 89 f8                   # mov rax, rdi
+c3                         # ret
+# 503: print (rax = value slot)
+31 ed                      # xor ebp, ebp (negative flag)
+48 81 b8 18 01 00 00 00 00 00 00   # cmp qword [rax+0x118], 0
+74 18                      # je P1
+bd 01 00 00 00             # mov ebp, 1
+48 89 c3                   # mov rbx, rax
+be 00 00 50 00             # mov esi, 0x500000
+41 b9 01 00 00 00          # mov r9d, 1
+e8 97 ff ff ff             # call addsub (0 - v)
+# 542: P1
+48 89 c6                   # mov rsi, rax
+41 bb 01 00 64 00          # mov r11, 0x640001 (out buffer)
+41 b9 0a 00 00 00          # mov r9d, 10
+b9 23 00 00 00             # mov ecx, 35
+# 562: PL
+48 8b 04 ce                # mov rax, [rsi+rcx*8]
+4d 8d 43 08                # lea r8, [r11+8]
+# 570: PD
+31 d2                      # xor edx, edx
+49 f7 f1                   # div r9
+80 c2 30                   # add dl, '0'
+41 88 10                   # mov [r8], dl
+49 ff c8                   # dec r8
+4d 39 d8                   # cmp r8, r11
+73 ed                      # jae PD
+49 83 c3 09                # add r11, 9
+48 ff c9                   # dec rcx
+79 dc                      # jns PL
+41 c6 03 0a                # mov byte [r11], 10
+41 b8 01 00 64 00          # mov r8d, 0x640001
+# 608: SL
+41 80 38 30                # cmp byte [r8], '0'
+75 0e                      # jne SF
+49 81 f8 44 01 64 00       # cmp r8, 0x640144
+73 05                      # jae SF
+49 ff c0                   # inc r8
+eb ec                      # jmp SL
+# 628: SF
+85 ed                      # test ebp, ebp
+74 07                      # je WRITE
+49 ff c8                   # dec r8
+41 c6 00 2d                # mov byte [r8], '-'
+# 639: WRITE
+4c 89 c6                   # mov rsi, r8
+ba 46 01 64 00             # mov edx, 0x640146
+4c 29 c2                   # sub rdx, r8
+bf 01 00 00 00             # mov edi, 1
+b8 01 00 00 00             # mov eax, 1
+0f 05                      # syscall
+c3                         # ret
