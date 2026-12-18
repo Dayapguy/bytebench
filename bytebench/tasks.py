@@ -165,6 +165,11 @@ TASKS = {
         "pass_score": 1.0,
         "metric": "share of test lines answered exactly (pass needs all of them)",
     },
+    "render": {
+        "kind": "io", "size_limit": 16384, "tight_limit": 4096, "pass_score": 1.0,
+        "timeout": 10.0, "unit": "scenes",
+        "metric": "share of scenes rendered right (98% of pixels within ±4; pass needs all)",
+    },
 }
 
 

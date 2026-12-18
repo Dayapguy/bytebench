@@ -16,7 +16,7 @@ the agent.
 | `check prog.hex` | ELF header and segment errors in plain words, plus objdump's decoding of each instruction **next to the agent's own comment for that line**, so intent and reality sit side by side |
 | `lint prog.hex` | Bugs found **without running**, like a type checker: rcx/r11 read after a syscall destroyed them, rax not reloaded between syscalls, `ret` with an unbalanced stack or from the entry point, misaligned `movaps`-style SSE access, stores into a read-only segment, syscall buffers outside mapped memory, branches out of the code. See [Static checks](#static-checks) |
 | `run prog.hex [--trace] [--stdin FILE]` | Exit status, or for a crash: the signal and what it usually means, the faulting instruction, its hex line, the fault address, the registers and the memory map. A timeout shows where the loop was stuck. `--trace` logs system calls; short text output is printed |
-| `score prog.hex --task cube` | PASS/FAIL (and TIGHT when within the task's tight size limit), per-frame scores against a reference renderer, and `frames.png` (the agent's frames, the reference and a coloured overlay). For `calc`: lines right per group, the first wrong lines with the expected answers, and each group's input and output files |
+| `score prog.hex --task cube` | PASS/FAIL (and TIGHT when within the task's tight size limit), per-frame scores against a reference renderer, and `frames.png` (the agent's frames, the reference and a coloured overlay). For `calc` and `json`: lines right per group, the first wrong lines with the expected answers, and each group's input and output files. For `render`: scenes right, and per scene the input, both pictures and a comparison PNG |
 | `rank` | Scores every `attempts/<agent>/<task>[.variant].hex`, ranks passing programs by size and adds a pass-rate table for repeated runs; `--write LEADERBOARD.md` saves it |
 
 Programs are `.hex` files: hex bytes, whitespace and `#`/`;` comments, nothing
@@ -30,7 +30,7 @@ no root, no gdb: the runner uses `ptrace` through `ctypes`.
 
 ```sh
 python3 -m bytebench score examples/blank.hex      # harness check: runs, scores 0
-python3 -m unittest discover -s tests              # 51 tests, about 2 minutes
+python3 -m unittest discover -s tests              # about 5 minutes
 ```
 
 ## Static checks
@@ -64,6 +64,7 @@ run the ones that crash, to confirm the real run agrees.
 | **demo** ([TASK.md](tasks/demo/TASK.md)) | 12 s, three scenes (plasma, shaded cube, 16,384-particle torus) plus lead, bass and noise drums | 16,384 | 2,048 |
 | **calc** ([TASK.md](tasks/calc/TASK.md)) | reads expressions from stdin (`+ - *`, brackets, unary minus, numbers up to 50 digits) and prints exact results up to 300 digits | 4,096 | 1,024 |
 | **json** ([TASK.md](tasks/json/TASK.md)) | reads one JSON document per line and prints its canonical form (strings re-escaped, `\u` hex lowercase) or `error N` at the exact first bad byte | 8,192 | 2,048 |
+| **render** ([TASK.md](tasks/render/TASK.md)) | reads a 3D scene from stdin (camera, lights, fog, up to 8,192 flat or smooth triangles) and writes a greyscale PGM: perspective, near-plane clipping, depth buffer, smooth normals, diffuse and specular light, two-sided faces | 16,384 | 4,096 |
 
 **calc** is different from the picture tasks: the program reads input it has
 never seen, and the expected output is exact. `score` runs it on 200 public
@@ -172,6 +173,23 @@ What separated the models was size and retries, not pass/fail:
 - **Sonnet** reached every tight limit, mostly on the first score run of each attempt.
 - **Haiku** passed everything, and its 636-byte shaded file is within the tight
   limit. It needed 2 tries on intro and 4 on demo, and it gave up shrinking intro.
+
+**render** is the large task, closer in scope to the Astra demo: a general
+renderer rather than one fixed animation. `score` renders 24 public scenes in
+8 groups (basics, depth, smooth, lights, near plane, fog, big meshes, format)
+and shows, per scene, the program's picture next to the reference with the
+wrong pixels marked; `rank` uses 24 hidden scenes. A scene is right when 98% of
+its non-background pixels are within ±4 of the reference (edge pixels may match
+a neighbour), and passing needs every scene. The reference defines each pixel
+by the ray through its centre, so clipping-and-rasterising and ray casting
+both work. Calibration: a correct stand-in written the classic way in 32-bit
+floats (`tests/render_standin.py`) scores 24/24 on both seeds with 100% of
+pixels; stand-ins with one typical bug fail several scenes each (public / hidden):
+Gouraud shading 15/13 of 24 right, ignoring the near plane 15/18, one-sided
+faces 3/3, plain averaging of vertex normals 19/21, no fog 21/21, no specular
+20/17, all faces flat 8/6, horizontal field of view 2/9, comments or tabs not handled 21/21.
+Specular added without the `n·l > 0` test, which the spec forbids but which
+rarely matters, passes.
 
 Only Haiku's intro (first run: video 0.81 from swapped `fscale` operands) and
 demo (a jump shifted by an omitted block) needed the debugging feedback.

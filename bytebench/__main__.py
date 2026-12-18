@@ -155,7 +155,8 @@ def evaluate(data, task_name, outdir=None, timeout=10.0, trace=False, seed=None)
     """Run and score a program. Returns (report, run result, marks)."""
     task = TASKS[task_name]
     if task.get("kind") == "io":
-        return evaluate_io(data, task_name, outdir, min(timeout, 5.0), seed)
+        return evaluate_io(data, task_name, outdir, min(timeout, task.get("timeout", 5.0)),
+                           seed)
     elf = elfcheck.Elf(data)
     result = runner.run(data, timeout=timeout, trace_syscalls=trace)
     if outdir:
@@ -184,7 +185,8 @@ def evaluate(data, task_name, outdir=None, timeout=10.0, trace=False, seed=None)
 def print_io_score(args, task, data, sources, elf, report, bad_run):
     if bad_run:
         name, result = bad_run
-        print(f"group '{name}': " + describe_run(result, elf, sources, stdout_hint=False))
+        kind = "scene" if task.get("unit") == "scenes" else "group"
+        print(f"{kind} '{name}': " + describe_run(result, elf, sources, stdout_hint=False))
         print(f"(rerun it: python3 -m bytebench run prog.hex --trace --stdin "
               f"{os.path.join(args.out, name.replace(' ', '-') + '.in')})\n")
     for level, message in elf.problems:
@@ -193,17 +195,23 @@ def print_io_score(args, task, data, sources, elf, report, bad_run):
     print(f"TASK {args.task}: {'PASS' if passed else 'FAIL'}"
           + (f"  (TIGHT: within {task['tight_limit']} bytes)" if report["tight"] else
              f"  (not tight: the tight limit is {task['tight_limit']} bytes)" if passed else ""))
-    print(f"size {len(data)} / {task['size_limit']} bytes; lines right {report['correct']}/"
-          f"{report['lines']} (score {report['mean_score']}; pass needs all of them)")
+    unit = task.get("unit", "lines")
+    print(f"size {len(data)} / {task['size_limit']} bytes; {unit} right {report['correct']}/"
+          f"{report['lines']} (score {report['mean_score']}; pass needs all of them)"
+          + (f"; mean pixel score {report['pixel_score']}" if "pixel_score" in report else ""))
     print("groups: " + "; ".join(f"{g['group']} {g['correct']}/{g['lines']}"
                                  + ("" if g["status"] == "ok" else f" [{g['status']}]")
                                  for g in report["groups"]))
     for group, line, want, have in report["failures"]:
-        print(f"  [{group}] input:    {line[:200]}")
+        print(f"  [{group}] {'scene:   ' if unit == 'scenes' else 'input:   '} {line[:200]}")
         print(f"  {' ' * (len(group) + 2)} expected: {want[:200]}")
         print(f"  {' ' * (len(group) + 2)} got:      {'(no line)' if have is None else have[:200]}")
-    print(f"each group's input, expected answers and your output: {args.out}/<group>.in "
-          f".expected .got")
+    if unit == "scenes":
+        print(f"each scene's input, the reference, your picture and a comparison: "
+              f"{args.out}/<scene>.in .expected.pgm .got.pgm .png")
+    else:
+        print(f"each group's input, expected answers and your output: {args.out}/<group>.in "
+              f".expected .got")
     return 0 if passed else 1
 
 

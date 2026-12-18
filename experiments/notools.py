@@ -16,7 +16,7 @@ import re
 import subprocess
 import time
 
-STANDALONE = ("cube", "calc")   # tasks whose text does not build on the cube task
+STANDALONE = ("cube", "calc", "render")   # tasks whose text does not build on the cube task
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SYSTEM = ("You are an expert at x86-64 machine code. You write programs as raw bytes, "
           "by hand, with no assembler.")
