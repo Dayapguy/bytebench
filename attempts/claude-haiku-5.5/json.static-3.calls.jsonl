@@ -1,0 +1,5 @@
+{"time": 1797610068.1, "argv": ["check", "json.hex"], "exit": 0}
+{"time": 1797610076.8, "argv": ["check", "json.hex"], "exit": 0}
+{"time": 1797610078.3, "argv": ["lint", "json.hex"], "exit": 0, "lint": [0, 4]}
+{"time": 1797610096.9, "argv": ["lint", "json.hex"], "exit": 0, "lint": [0, 4]}
+{"time": 1797610098.0, "argv": ["check", "json.hex"], "exit": 0}

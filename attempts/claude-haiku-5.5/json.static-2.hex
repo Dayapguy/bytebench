@@ -1,0 +1,479 @@
+# JSON validator/canonicaliser, static ELF64, hand-typed.
+# Layout: input buffer 0x410000, per-line output 0x420000, bss up to 0x440000.
+# Registers: r12 line start, r13 line end, r9 data end, r14 out ptr,
+# r15 input position, rbx saved rsp (error unwind), rbp nesting depth.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize 64, phentsize 56, phnum 1
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags R+W+X
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+32 06 00 00 00 00 00 00    # p_filesz 0x632 (1586 bytes)
+00 00 04 00 00 00 00 00    # p_memsz 0x40000
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- main, at 0x400078 ----
+41 bc 00 00 41 00          # mov r12d, 0x410000 (input cursor)
+# read loop
+31 c0                      # xor eax,eax (SYS_read)
+31 ff                      # xor edi,edi (fd 0)
+4c 89 e6                   # mov rsi,r12
+ba 00 00 01 00             # mov edx,0x10000
+0f 05                      # syscall
+48 85 c0                   # test rax,rax
+0f 8e 08 00 00 00          # jle RD
+49 01 c4                   # add r12,rax
+e9 e1 ff ff ff             # jmp read loop
+# RD
+4d 89 e1                   # mov r9,r12 (data end)
+41 bc 00 00 41 00          # mov r12d, 0x410000 (first line start)
+# LL: line loop
+4d 39 cc                   # cmp r12,r9
+0f 83 b2 00 00 00          # jae DONE
+4d 89 e5                   # mov r13,r12 (scan for newline)
+# SC
+4d 39 cd                   # cmp r13,r9
+0f 83 13 00 00 00          # jae FE
+41 80 7d 00 0a             # cmp byte [r13],10
+0f 84 08 00 00 00          # je FE
+49 ff c5                   # inc r13
+e9 e4 ff ff ff             # jmp SC
+# FE: r13 = line end
+48 89 e3                   # mov rbx,rsp (save for error unwind)
+4d 89 e7                   # mov r15,r12 (position = line start)
+41 be 00 00 42 00          # mov r14d, 0x420000 (output)
+31 ed                      # xor ebp,ebp (depth 0)
+e8 a5 00 00 00             # call WS
+e8 c6 00 00 00             # call PV
+e8 9b 00 00 00             # call WS
+4d 39 ef                   # cmp r15,r13
+0f 85 11 00 00 00          # jne FAIL (trailing garbage)
+41 c6 06 0a                # mov byte [r14],10
+49 ff c6                   # inc r14
+e8 6a 00 00 00             # call WR
+e9 53 00 00 00             # jmp TAIL
+# FAIL: error N, N = r15 - r12
+48 89 dc                   # mov rsp,rbx
+41 be 00 00 42 00          # mov r14d, 0x420000
+48 b8 65 72 72 6f 72 20 00 00  # mov rax,"error "
+49 89 06                   # mov [r14],rax
+49 83 c6 06                # add r14,6
+4c 89 f8                   # mov rax,r15
+4c 29 e0                   # sub rax,r12
+b9 0a 00 00 00             # mov ecx,10
+31 f6                      # xor esi,esi (digit count)
+# DL: push decimal digits
+31 d2                      # xor edx,edx
+f7 f1                      # div ecx
+52                         # push rdx
+ff c6                      # inc esi
+85 c0                      # test eax,eax
+0f 85 f1 ff ff ff          # jnz DL
+# DP: pop digits
+58                         # pop rax
+04 30                      # add al,'0'
+41 88 06                   # mov [r14],al
+49 ff c6                   # inc r14
+ff ce                      # dec esi
+0f 85 ef ff ff ff          # jnz DP
+41 c6 06 0a                # mov byte [r14],10
+49 ff c6                   # inc r14
+e8 12 00 00 00             # call WR
+# TAIL
+4d 8d 65 01                # lea r12,[r13+1]
+e9 45 ff ff ff             # jmp LL
+# DONE: exit(0)
+b8 3c 00 00 00             # mov eax,60
+31 ff                      # xor edi,edi
+0f 05                      # syscall
+# ---- WR (offset 242): write(1, OUT, r14-OUT) ----
+b8 01 00 00 00             # mov eax,1
+bf 01 00 00 00             # mov edi,1
+be 00 00 42 00             # mov esi,0x420000
+4c 89 f2                   # mov rdx,r14
+48 81 ea 00 00 42 00       # sub rdx,0x420000
+0f 05                      # syscall
+c3                         # ret
+
+# ---- WS (offset 270): skip space and tab ----
+4d 39 ef                   # cmp r15,r13
+0f 83 1c 00 00 00          # jae WSR
+41 0f b6 07                # movzx eax,byte [r15]
+3c 20                      # cmp al,0x20
+0f 84 08 00 00 00          # je WSA
+3c 09                      # cmp al,9
+0f 85 08 00 00 00          # jne WSR
+# WSA
+49 ff c7                   # inc r15
+e9 db ff ff ff             # jmp WSL
+# WSR
+c3                         # ret
+
+# ---- PV (offset 308): parse value at r15 ----
+4d 39 ef                   # cmp r15,r13
+0f 83 50 ff ff ff          # jae FAIL
+41 0f b6 07                # movzx eax,byte [r15]
+3c 7b                      # cmp al,'{'
+0f 84 eb 02 00 00          # je OBJ
+3c 5b                      # cmp al,'['
+0f 84 74 02 00 00          # je ARR
+3c 22                      # cmp al,'"'
+0f 84 84 00 00 00          # je STR
+3c 2d                      # cmp al,'-'
+0f 84 58 03 00 00          # je NUM
+8d 48 d0                   # lea ecx,[rax-0x30]
+83 f9 09                   # cmp ecx,9
+0f 86 4c 03 00 00          # jbe NUM
+3c 74                      # cmp al,'t'
+0f 85 1b 00 00 00          # jne PF
+e8 24 04 00 00             # call EC (t)
+b0 72                      # mov al,'r'
+e8 1d 04 00 00             # call EC
+b0 75                      # mov al,'u'
+e8 16 04 00 00             # call EC
+b0 65                      # mov al,'e'
+e8 0f 04 00 00             # call EC
+c3                         # ret
+# PF
+3c 66                      # cmp al,'f'
+0f 85 22 00 00 00          # jne PN
+e8 01 04 00 00             # call EC (f)
+b0 61                      # mov al,'a'
+e8 fa 03 00 00             # call EC
+b0 6c                      # mov al,'l'
+e8 f3 03 00 00             # call EC
+b0 73                      # mov al,'s'
+e8 ec 03 00 00             # call EC
+b0 65                      # mov al,'e'
+e8 e5 03 00 00             # call EC
+c3                         # ret
+# PN
+3c 6e                      # cmp al,'n'
+0f 85 cb fe ff ff          # jne FAIL
+e8 d7 03 00 00             # call EC (n)
+b0 75                      # mov al,'u'
+e8 d0 03 00 00             # call EC
+b0 6c                      # mov al,'l'
+e8 c9 03 00 00             # call EC
+b0 6c                      # mov al,'l'
+e8 c2 03 00 00             # call EC
+c3                         # ret
+
+# ---- STR (offset 477): string, al = '"' at r15 ----
+b0 22                      # mov al,'"'
+e8 ba 03 00 00             # call EC
+# TL
+4d 39 ef                   # cmp r15,r13
+0f 83 a0 fe ff ff          # jae FAIL
+41 0f b6 07                # movzx eax,byte [r15]
+3c 22                      # cmp al,'"'
+0f 84 1d 00 00 00          # je SCL
+3c 5c                      # cmp al,'\'
+0f 84 20 00 00 00          # je SESC
+3c 20                      # cmp al,0x20
+0f 82 84 fe ff ff          # jb FAIL
+e8 ee 00 00 00             # call EU (emit unit in eax)
+49 ff c7                   # inc r15
+e9 ce ff ff ff             # jmp TL
+# SCL: closing quote
+41 c6 06 22                # mov byte [r14],'"'
+49 ff c6                   # inc r14
+49 ff c7                   # inc r15
+c3                         # ret
+# SESC: escape
+49 ff c7                   # inc r15
+4d 39 ef                   # cmp r15,r13
+0f 83 60 fe ff ff          # jae FAIL
+41 0f b6 07                # movzx eax,byte [r15]
+3c 75                      # cmp al,'u'
+0f 84 6b 00 00 00          # je SUNI
+3c 22                      # cmp al,'"'
+0f 84 56 00 00 00          # je SPE
+3c 5c                      # cmp al,'\'
+0f 84 4e 00 00 00          # je SPE
+3c 2f                      # cmp al,'/'
+0f 84 46 00 00 00          # je SPE
+3c 62                      # cmp al,'b'
+0f 85 07 00 00 00          # jne U8
+b0 08                      # mov al,8
+e9 37 00 00 00             # jmp SPE
+# U8
+3c 66                      # cmp al,'f'
+0f 85 07 00 00 00          # jne U9
+b0 0c                      # mov al,0x0c
+e9 28 00 00 00             # jmp SPE
+# U9
+3c 6e                      # cmp al,'n'
+0f 85 07 00 00 00          # jne U10
+b0 0a                      # mov al,0x0a
+e9 19 00 00 00             # jmp SPE
+# U10
+3c 72                      # cmp al,'r'
+0f 85 07 00 00 00          # jne U11
+b0 0d                      # mov al,0x0d
+e9 0a 00 00 00             # jmp SPE
+# U11
+3c 74                      # cmp al,'t'
+0f 85 f8 fd ff ff          # jne FAIL
+b0 09                      # mov al,9
+# SPE: emit unit in al, skip escape char
+e8 60 00 00 00             # call EU
+49 ff c7                   # inc r15
+e9 40 ff ff ff             # jmp TL
+# SUNI: \uXXXX
+49 ff c7                   # inc r15
+31 d2                      # xor edx,edx
+b9 04 00 00 00             # mov ecx,4
+# VL
+4d 39 ef                   # cmp r15,r13
+0f 83 d6 fd ff ff          # jae FAIL
+41 0f b6 07                # movzx eax,byte [r15]
+8d 70 d0                   # lea esi,[rax-0x30]
+83 fe 09                   # cmp esi,9
+0f 86 16 00 00 00          # jbe VD
+0c 20                      # or al,0x20
+8d 70 9f                   # lea esi,[rax-0x61]
+83 fe 05                   # cmp esi,5
+0f 87 b8 fd ff ff          # ja FAIL
+8d 70 a9                   # lea esi,[rax-0x57]
+e9 03 00 00 00             # jmp VH
+# VD
+8d 70 d0                   # lea esi,[rax-0x30]
+# VH
+c1 e2 04                   # shl edx,4
+09 f2                      # or edx,esi
+49 ff c7                   # inc r15
+ff c9                      # dec ecx
+0f 85 be ff ff ff          # jnz VL
+89 d0                      # mov eax,edx
+e8 05 00 00 00             # call EU
+e9 e8 fe ff ff             # jmp TL
+
+# ---- EU (offset 764): emit unit eax as canonical output ----
+83 f8 22                   # cmp eax,0x22
+0f 84 7a 00 00 00          # je EQ
+83 f8 5c                   # cmp eax,0x5c
+0f 84 78 00 00 00          # je EBS
+83 f8 20                   # cmp eax,0x20
+0f 82 10 00 00 00          # jb ECTL
+83 f8 7e                   # cmp eax,0x7e
+0f 87 6d 00 00 00          # ja EHEX
+41 88 06                   # mov [r14],al
+49 ff c6                   # inc r14
+c3                         # ret
+# ECTL: control units with short escapes
+83 f8 08                   # cmp eax,8
+0f 85 07 00 00 00          # jne C2
+b0 62                      # mov al,'b'
+e9 3b 00 00 00             # jmp EESC
+# C2
+83 f8 09                   # cmp eax,9
+0f 85 07 00 00 00          # jne C3
+b0 74                      # mov al,'t'
+e9 2b 00 00 00             # jmp EESC
+# C3
+83 f8 0a                   # cmp eax,0x0a
+0f 85 07 00 00 00          # jne C4
+b0 6e                      # mov al,'n'
+e9 1b 00 00 00             # jmp EESC
+# C4
+83 f8 0c                   # cmp eax,0x0c
+0f 85 07 00 00 00          # jne C5
+b0 66                      # mov al,'f'
+e9 0b 00 00 00             # jmp EESC
+# C5
+83 f8 0d                   # cmp eax,0x0d
+0f 85 1d 00 00 00          # jne EHEX
+b0 72                      # mov al,'r'
+# EESC: backslash + letter in al
+41 c6 06 5c                # mov byte [r14],'\'
+41 88 46 01                # mov [r14+1],al
+49 83 c6 02                # add r14,2
+c3                         # ret
+# EQ
+b0 22                      # mov al,'"'
+e9 ec ff ff ff             # jmp EESC
+# EBS
+b0 5c                      # mov al,'\'
+e9 e5 ff ff ff             # jmp EESC
+# EHEX: \uXXXX with 4 lowercase hex digits
+41 c6 06 5c                # mov byte [r14],'\'
+41 c6 46 01 75             # mov byte [r14+1],'u'
+49 83 c6 02                # add r14,2
+b9 0c 00 00 00             # mov ecx,12
+# HL
+89 c2                      # mov edx,eax
+d3 ea                      # shr edx,cl
+83 e2 0f                   # and edx,15
+8d 52 30                   # lea edx,[rdx+0x30]
+83 fa 3a                   # cmp edx,0x3a
+0f 82 03 00 00 00          # jb HST
+83 c2 27                   # add edx,39
+# HST
+41 88 16                   # mov [r14],dl
+49 ff c6                   # inc r14
+83 e9 04                   # sub ecx,4
+0f 89 db ff ff ff          # jns HL
+c3                         # ret
+
+# ---- ARR (offset 965): '[' at r15 ----
+48 ff c5                   # inc rbp
+48 83 fd 40                # cmp rbp,64
+0f 87 bb fc ff ff          # ja FAIL
+b0 5b                      # mov al,'['
+e8 c5 01 00 00             # call EC
+e8 30 fd ff ff             # call WS
+4d 39 ef                   # cmp r15,r13
+0f 83 a6 fc ff ff          # jae FAIL
+41 80 3f 5d                # cmp byte [r15],']'
+0f 84 38 00 00 00          # je ARCL
+# AEL: element loop
+e8 3e fd ff ff             # call PV
+e8 13 fd ff ff             # call WS
+4d 39 ef                   # cmp r15,r13
+0f 83 89 fc ff ff          # jae FAIL
+41 80 3f 2c                # cmp byte [r15],','
+0f 85 11 00 00 00          # jne R12
+b0 2c                      # mov al,','
+e8 89 01 00 00             # call EC
+e8 f4 fc ff ff             # call WS
+e9 d2 ff ff ff             # jmp AEL
+# R12
+41 80 3f 5d                # cmp byte [r15],']'
+0f 85 64 fc ff ff          # jne FAIL
+# ARCL
+b0 5d                      # mov al,']'
+e8 6e 01 00 00             # call EC
+48 ff cd                   # dec rbp
+c3                         # ret
+
+# ---- OBJ (offset 1076): '{' at r15 ----
+48 ff c5                   # inc rbp
+48 83 fd 40                # cmp rbp,64
+0f 87 4c fc ff ff          # ja FAIL
+b0 7b                      # mov al,'{'
+e8 56 01 00 00             # call EC
+e8 c1 fc ff ff             # call WS
+4d 39 ef                   # cmp r15,r13
+0f 83 37 fc ff ff          # jae FAIL
+41 80 3f 7d                # cmp byte [r15],'}'
+0f 84 4e 00 00 00          # je OCL
+# MEM: member loop
+e8 78 fd ff ff             # call STR
+e8 a4 fc ff ff             # call WS
+b0 3a                      # mov al,':'
+e8 2d 01 00 00             # call EC
+e8 98 fc ff ff             # call WS
+e8 b9 fc ff ff             # call PV
+e8 8e fc ff ff             # call WS
+4d 39 ef                   # cmp r15,r13
+0f 83 04 fc ff ff          # jae FAIL
+41 80 3f 2c                # cmp byte [r15],','
+0f 85 11 00 00 00          # jne O17
+b0 2c                      # mov al,','
+e8 04 01 00 00             # call EC
+e8 6f fc ff ff             # call WS
+e9 bc ff ff ff             # jmp MEM
+# O17
+41 80 3f 7d                # cmp byte [r15],'}'
+0f 85 df fb ff ff          # jne FAIL
+# OCL
+b0 7d                      # mov al,'}'
+e8 e9 00 00 00             # call EC
+48 ff cd                   # dec rbp
+c3                         # ret
+
+# ---- NUM (offset 1209): number at r15 ----
+41 80 3f 2d                # cmp byte [r15],'-'
+0f 85 07 00 00 00          # jne N2
+b0 2d                      # mov al,'-'
+e8 d4 00 00 00             # call EC
+# N2
+4d 39 ef                   # cmp r15,r13
+0f 83 ba fb ff ff          # jae FAIL
+41 80 3f 30                # cmp byte [r15],'0'
+0f 85 0c 00 00 00          # jne N4
+b0 30                      # mov al,'0'
+e8 ba 00 00 00             # call EC
+e9 05 00 00 00             # jmp N5
+# N4
+e8 6f 00 00 00             # call DR
+# N5: fraction
+4d 39 ef                   # cmp r15,r13
+0f 83 65 00 00 00          # jae NR
+41 80 3f 2e                # cmp byte [r15],'.'
+0f 85 0c 00 00 00          # jne N6
+b0 2e                      # mov al,'.'
+e8 96 00 00 00             # call EC
+e8 50 00 00 00             # call DR
+# N6: exponent
+4d 39 ef                   # cmp r15,r13
+0f 83 46 00 00 00          # jae NR
+41 0f b6 07                # movzx eax,byte [r15]
+0c 20                      # or al,0x20
+3c 65                      # cmp al,'e'
+0f 85 38 00 00 00          # jne NR
+41 8a 07                   # mov al,[r15] (original e or E)
+41 88 06                   # mov [r14],al
+49 ff c6                   # inc r14
+49 ff c7                   # inc r15
+4d 39 ef                   # cmp r15,r13
+0f 83 54 fb ff ff          # jae FAIL
+41 0f b6 07                # movzx eax,byte [r15]
+3c 2b                      # cmp al,'+'
+0f 84 08 00 00 00          # je SG
+3c 2d                      # cmp al,'-'
+0f 85 09 00 00 00          # jne NS
+# SG
+41 88 06                   # mov [r14],al
+49 ff c6                   # inc r14
+49 ff c7                   # inc r15
+# NS
+e8 02 00 00 00             # call DR
+c3                         # ret
+# NR
+c3                         # ret
+
+# ---- DR (offset 1373): one or more digits required, then more digits ----
+4d 39 ef                   # cmp r15,r13
+0f 83 27 fb ff ff          # jae FAIL
+41 0f b6 07                # movzx eax,byte [r15]
+8d 48 d0                   # lea ecx,[rax-0x30]
+83 f9 09                   # cmp ecx,9
+0f 87 17 fb ff ff          # ja FAIL
+# DLP
+4d 39 ef                   # cmp r15,r13
+0f 83 1e 00 00 00          # jae DRR
+41 0f b6 07                # movzx eax,byte [r15]
+8d 48 d0                   # lea ecx,[rax-0x30]
+83 f9 09                   # cmp ecx,9
+0f 87 0e 00 00 00          # ja DRR
+41 88 06                   # mov [r14],al
+49 ff c6                   # inc r14
+49 ff c7                   # inc r15
+e9 d9 ff ff ff             # jmp DLP
+# DRR
+c3                         # ret
+
+# ---- EC (offset 1438): expect al at r15, emit it, advance ----
+4d 39 ef                   # cmp r15,r13
+0f 83 e6 fa ff ff          # jae FAIL
+41 38 07                   # cmp [r15],al
+0f 85 dd fa ff ff          # jne FAIL
+41 88 06                   # mov [r14],al
+49 ff c6                   # inc r14
+49 ff c7                   # inc r15
+c3                         # ret

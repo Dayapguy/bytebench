@@ -1,11 +1,13 @@
 """Does `lint` help? A/B runs of agents on one task, with and without the lint tool.
 
-    python3 experiments/lintab.py prepare ROOT ARM MODEL N    # ARM: lint | nolint
+    python3 experiments/lintab.py prepare ROOT ARM MODEL N    # ARM: lint | nolint | blind | static
     python3 experiments/lintab.py collect ROOT [--copy]       # table; --copy saves into attempts/
 
 Each run gets its own workspace ROOT/<arm>-<model>-<n>/ with the tools, the task
 text and examples/exit0.hex, and nothing else (no other solutions). In the
-nolint arm the lint command is removed. Every tool call is appended to
+nolint arm the lint command is removed. The blind and static arms test
+writing without running: blind has no tools at all, static has only `check`
+and `lint`, which never run the program. Every tool call is appended to
 calls.jsonl by the tool itself, so the numbers below come from the log, not
 from what the agent reports.
 """
@@ -53,10 +55,36 @@ if __name__ == "__main__":
 '''
 
 
+STATIC_TOOLS = f"""## Tools (static only: nothing here runs your program)
+
+Run inside Linux or WSL from the workspace folder:
+
+    python3 -m bytebench check  {TASK}.hex    # header errors + decoded listing next to your comments
+    python3 -m bytebench lint   {TASK}.hex    # static checks without running: stack balance, rcx/r11
+                                              # after syscall, jumps into the middle of an instruction,
+                                              # alignment, bad memory
+
+Your program is scored once, as written, after you finish.
+"""
+
+BLIND_TOOLS = """## Tools
+
+None. You cannot run, decode or test the program. Your program is scored
+once, as written, after you finish.
+"""
+
+STATIC_GUARD = """
+    if sys.argv[1:2] not in (["check"], ["lint"]):
+        sys.exit("only check and lint are available in this run")
+"""
+
+
 def prepare(root, arm, model, n):
     work = os.path.join(root, f"{arm}-{model}-{n}")
     if os.path.exists(work):
         sys.exit(f"{work} exists")
+    if arm in ("blind", "static"):
+        return prepare_static(work, arm)
     os.makedirs(os.path.join(work, "tasks", TASK))
     os.makedirs(os.path.join(work, "examples"))
     shutil.copytree(os.path.join(ROOT, "bytebench"), os.path.join(work, "bytebench"),
@@ -93,10 +121,41 @@ def prepare(root, arm, model, n):
     print(work)
 
 
-def _hidden(path):
+def prepare_static(work, arm):
+    os.makedirs(os.path.join(work, "tasks", TASK))
+    os.makedirs(os.path.join(work, "examples"))
+    shutil.copy(os.path.join(ROOT, "examples", "exit0.hex"), os.path.join(work, "examples"))
+    with open(os.path.join(ROOT, "tasks", TASK, "TASK.md"), encoding="utf-8") as handle:
+        task = handle.read()
+    task = task.replace(" Use the\nbytebench tools to check, run and score your work as often as you like.", "")
+    task = re.sub(r"## Tools.*", STATIC_TOOLS if arm == "static" else BLIND_TOOLS, task, flags=re.S)
+    with open(os.path.join(work, "tasks", TASK, "TASK.md"), "w", encoding="utf-8",
+              newline="\n") as handle:
+        handle.write(task)
+    if arm == "static":
+        shutil.copytree(os.path.join(ROOT, "bytebench"), os.path.join(work, "bytebench"),
+                        ignore=shutil.ignore_patterns("__pycache__", "jsontask.py"))
+        main = os.path.join(work, "bytebench", "__main__.py")
+        with open(main, encoding="utf-8") as handle:
+            source = handle.read()
+        source = source.replace('if __name__ == "__main__":\n    sys.exit(main())\n', "")
+        source = source.replace("def main(argv=None):\n", "def main(argv=None):" + STATIC_GUARD, 1)
+        if "import re\n" not in source:
+            source = source.replace("import os\n", "import os\nimport re\n", 1)
+        with open(main, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(source + LOGGER)
+    print(work)
+
+
+def _public(path):
+    return _hidden(path, public=True)
+
+
+def _hidden(path, public=False):
     out = subprocess.run([sys.executable, "-m", "bytebench", "score", path, "--task", TASK,
                           "--out", "/tmp/lintab-hidden", "--json", "--seed",
-                          str(__import__("bytebench.jsontask").jsontask.HIDDEN_SEED)],
+                          str(1 if public else
+                              __import__("bytebench.jsontask").jsontask.HIDDEN_SEED)],
                          cwd=ROOT, capture_output=True, text=True)
     try:
         report = json.loads(out.stdout)
@@ -110,7 +169,7 @@ def collect(root, copy=False):
     rows = []
     for name in sorted(os.listdir(root)):
         work = os.path.join(root, name)
-        match = re.fullmatch(r"(lint|nolint)-(\w+)-(\d+)", name)
+        match = re.fullmatch(r"(lint|nolint|blind|static)-(\w+)-(\d+)", name)
         if not match or not os.path.isdir(work):
             continue
         arm, model, n = match.groups()
@@ -122,10 +181,15 @@ def collect(root, copy=False):
         scores = [c for c in calls if c["argv"][:1] == ["score"] and "passed" in c]
         first_pass = next((i + 1 for i, c in enumerate(scores) if c["passed"]), None)
         hexfile = os.path.join(work, f"{TASK}.hex")
-        size = hidden = hidden_score = None
+        size = hidden = hidden_score = public_score = lint_final = None
         if os.path.exists(hexfile):
             size = len(__import__("bytebench.hexfile").hexfile.load(hexfile)[0])
             hidden, hidden_score = _hidden(hexfile)
+            public_score = _public(hexfile)[1]
+            out = subprocess.run([sys.executable, "-m", "bytebench", "lint", hexfile], cwd=ROOT,
+                                 capture_output=True, text=True).stdout
+            tail = re.search(r"(\d+) errors", out)
+            lint_final = int(tail.group(1)) if tail else None
         minutes = round((calls[-1]["time"] - calls[0]["time"]) / 60, 1) if len(calls) > 1 else 0
         rows.append({
             "arm": arm, "model": model, "run": int(n), "size": size,
@@ -133,10 +197,11 @@ def collect(root, copy=False):
             "scores_to_pass": first_pass, "lint_calls": sum(c.get("lint") is not None for c in calls),
             "run_calls": sum(c["argv"][:1] == ["run"] for c in calls),
             "check_calls": sum(c["argv"][:1] == ["check"] for c in calls),
-            "hidden_pass": hidden, "hidden_score": hidden_score, "minutes": minutes})
+            "public_score": public_score, "hidden_pass": hidden, "hidden_score": hidden_score,
+            "lint_errors_final": lint_final, "minutes": minutes})
         if copy and os.path.exists(hexfile):
             dest = os.path.join(ROOT, "attempts", f"claude-{model}-5.5")
-            variant = f"{'lint' if arm == 'lint' else 'agent'}-{n}"
+            variant = f"{ {'lint': 'lint', 'nolint': 'agent'}.get(arm, arm)}-{n}"
             os.makedirs(dest, exist_ok=True)
             shutil.copy(hexfile, os.path.join(dest, f"{TASK}.{variant}.hex"))
             shutil.copy(log, os.path.join(dest, f"{TASK}.{variant}.calls.jsonl")) \

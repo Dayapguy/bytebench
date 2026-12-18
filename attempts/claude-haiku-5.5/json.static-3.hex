@@ -1,0 +1,447 @@
+# JSON validator and canonicaliser, static ELF64 x86-64, typed by hand.
+# Register use: rsi = cursor, r10 = end of input, r12 = line start, r13 = line end,
+# r15 = output pointer, rbx = output line start, rbp = saved rsp, r9 = nesting depth.
+# Errors: fail routine rewinds output to the line start and writes "error N".
+
+# ---- ELF header (64 bytes)
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00  # e_ident
+02 00 3e 00 01 00 00 00                          # e_type EXEC, e_machine x86-64, e_version
+78 00 40 00 00 00 00 00                          # e_entry = 0x400078
+40 00 00 00 00 00 00 00                          # e_phoff = 64
+00 00 00 00 00 00 00 00                          # e_shoff = 0
+00 00 00 00                                      # e_flags
+40 00 38 00 01 00                                # e_ehsize 64, e_phentsize 56, e_phnum 1
+00 00 00 00 00 00                                # e_shentsize, e_shnum, e_shstrndx
+
+# ---- program header (56 bytes) at 0x40
+01 00 00 00                                      # PT_LOAD
+07 00 00 00                                      # flags R+W+X
+00 00 00 00 00 00 00 00                          # p_offset 0
+00 00 40 00 00 00 00 00                          # p_vaddr 0x400000
+00 00 40 00 00 00 00 00                          # p_paddr
+43 06 00 00 00 00 00 00                          # p_filesz 0x643 (whole file, 1603 bytes)
+00 00 40 00 00 00 00 00                          # p_memsz 0x400000 (buffers live past the file)
+00 10 00 00 00 00 00 00                          # p_align 0x1000
+
+# ---- _start: read all of stdin into 0x500000
+41 BA 00 00 50 00                                # mov r10d, 0x500000
+4C 89 D6                                         # L_read: mov rsi, r10
+31 C0                                            # xor eax, eax (SYS_read)
+31 FF                                            # xor edi, edi (fd 0)
+BA 00 00 01 00                                   # mov edx, 0x10000
+0F 05                                            # syscall
+48 85 C0                                         # test rax, rax
+0F 8E 08 00 00 00                                # jle +8 (to L_readdone)
+49 01 C2                                         # add r10, rax
+E9 E1 FF FF FF                                   # jmp L_read
+BE 00 00 50 00                                   # L_readdone: mov esi, 0x500000 (cursor)
+41 BF 00 00 60 00                                # mov r15d, 0x600000 (output buffer)
+
+# ---- L_line: next line
+4C 39 D6                                         # cmp rsi, r10
+0F 83 53 00 00 00                                # jae L_done
+49 89 F4                                         # mov r12, rsi (line start)
+4C 89 FB                                         # mov rbx, r15 (output line start)
+48 89 E5                                         # mov rbp, rsp
+45 31 C9                                         # xor r9d, r9d (depth = 0)
+49 89 F5                                         # mov r13, rsi
+4D 39 D5                                         # L_scan: cmp r13, r10
+0F 83 13 00 00 00                                # jae L_scanend
+41 80 7D 00 0A                                   # cmp byte [r13], 10
+0F 84 08 00 00 00                                # je L_scanend
+49 FF C5                                         # inc r13
+E9 E4 FF FF FF                                   # jmp L_scan
+E8 BA 00 00 00                                   # L_scanend: call skipws
+E8 05 03 00 00                                   # call parse_value
+E8 B0 00 00 00                                   # call skipws
+4C 39 EE                                         # cmp rsi, r13
+0F 85 4D 00 00 00                                # jne fail (trailing garbage)
+41 C6 07 0A                                      # mov byte [r15], 10
+49 FF C7                                         # inc r15
+49 8D 75 01                                      # L_next: lea rsi, [r13+1]
+E9 A4 FF FF FF                                   # jmp L_line
+
+# ---- L_done: write the output buffer, then exit 0
+4C 89 FA                                         # L_done: mov rdx, r15
+BE 00 00 60 00                                   # mov esi, 0x600000
+48 29 F2                                         # sub rdx, rsi (length)
+48 85 D2                                         # L_wr: test rdx, rdx
+0F 84 20 00 00 00                                # je L_exit
+B8 01 00 00 00                                   # mov eax, 1 (SYS_write)
+BF 01 00 00 00                                   # mov edi, 1 (stdout)
+0F 05                                            # syscall
+48 85 C0                                         # test rax, rax
+0F 8E 0B 00 00 00                                # jle L_exit
+48 01 C6                                         # add rsi, rax
+48 29 C2                                         # sub rdx, rax
+E9 D7 FF FF FF                                   # jmp L_wr
+31 FF                                            # L_exit: xor edi, edi
+B8 3C 00 00 00                                   # mov eax, 60 (SYS_exit)
+0F 05                                            # syscall
+
+# ---- fail: restore stack, rewind output, write "error N\n", N = rsi - r12
+48 89 EC                                         # fail: mov rsp, rbp
+49 89 DF                                         # mov r15, rbx
+41 C7 07 65 72 72 6F                             # mov dword [r15], "erro"
+49 83 C7 04                                      # add r15, 4
+66 41 C7 07 72 20                                # mov word [r15], "r "
+49 83 C7 02                                      # add r15, 2
+48 89 F0                                         # mov rax, rsi
+4C 29 E0                                         # sub rax, r12 (N)
+45 31 C0                                         # xor r8d, r8d (digit count)
+B9 0A 00 00 00                                   # mov ecx, 10
+31 D2                                            # L_dig1: xor edx, edx
+48 F7 F1                                         # div rcx
+80 C2 30                                         # add dl, '0'
+52                                               # push rdx
+49 FF C0                                         # inc r8
+48 85 C0                                         # test rax, rax
+0F 85 EB FF FF FF                                # jne L_dig1
+58                                               # L_dig2: pop rax
+41 88 07                                         # mov [r15], al
+49 FF C7                                         # inc r15
+49 FF C8                                         # dec r8
+0F 85 F0 FF FF FF                                # jne L_dig2
+41 C6 07 0A                                      # mov byte [r15], 10
+49 FF C7                                         # inc r15
+E9 60 FF FF FF                                   # jmp L_next
+
+# ---- skipws: skip spaces and tabs at rsi (bounded by r13)
+4C 39 EE                                         # skipws: cmp rsi, r13
+0F 83 1A 00 00 00                                # jae sw_r
+8A 06                                            # mov al, [rsi]
+3C 20                                            # cmp al, ' '
+0F 84 08 00 00 00                                # je sw_a
+3C 09                                            # cmp al, tab
+0F 85 08 00 00 00                                # jne sw_r
+48 FF C6                                         # sw_a: inc rsi
+E9 DD FF FF FF                                   # jmp skipws
+C3                                               # sw_r: ret
+
+# ---- m_ch: require [rsi] == al, copy it to output, advance; else fail
+4C 39 EE                                         # m_ch: cmp rsi, r13
+0F 83 79 FF FF FF                                # jae fail
+38 06                                            # cmp [rsi], al
+0F 85 71 FF FF FF                                # jne fail
+41 88 07                                         # mov [r15], al
+49 FF C7                                         # inc r15
+48 FF C6                                         # inc rsi
+C3                                               # ret
+
+# ---- need_digit: require a digit at rsi (not consumed); else fail
+4C 39 EE                                         # need_digit: cmp rsi, r13
+0F 83 5E FF FF FF                                # jae fail
+8A 06                                            # mov al, [rsi]
+2C 30                                            # sub al, '0'
+3C 09                                            # cmp al, 9
+0F 87 52 FF FF FF                                # ja fail
+C3                                               # ret
+
+# ---- digit_run: copy all digits at rsi to output
+4C 39 EE                                         # digit_run: cmp rsi, r13
+0F 83 1E 00 00 00                                # jae dr_r
+8A 06                                            # mov al, [rsi]
+88 C1                                            # mov cl, al
+80 E9 30                                         # sub cl, '0'
+80 F9 09                                         # cmp cl, 9
+0F 87 0E 00 00 00                                # ja dr_r
+41 88 07                                         # mov [r15], al
+49 FF C7                                         # inc r15
+48 FF C6                                         # inc rsi
+E9 D9 FF FF FF                                   # jmp digit_run
+C3                                               # dr_r: ret
+
+# ---- emit_unit: write one 16-bit unit (ecx) in canonical string form
+83 F9 20                                         # emit_unit: cmp ecx, 0x20
+0F 82 2E 00 00 00                                # jb eu_ctl
+83 F9 7E                                         # cmp ecx, 0x7E
+0F 87 83 00 00 00                                # ja eu_hexs
+83 F9 22                                         # cmp ecx, '"'
+0F 84 10 00 00 00                                # je eu_bs
+83 F9 5C                                         # cmp ecx, '\'
+0F 84 07 00 00 00                                # je eu_bs
+41 88 0F                                         # eu_plain: mov [r15], cl
+49 FF C7                                         # inc r15
+C3                                               # ret
+41 C6 07 5C                                      # eu_bs: mov byte [r15], '\'
+49 FF C7                                         # inc r15
+E9 ED FF FF FF                                   # jmp eu_plain
+83 F9 08                                         # eu_ctl: cmp ecx, 8
+0F 84 29 00 00 00                                # je eu_b
+83 F9 09                                         # cmp ecx, 9
+0F 84 27 00 00 00                                # je eu_t
+83 F9 0A                                         # cmp ecx, 10
+0F 84 25 00 00 00                                # je eu_n
+83 F9 0C                                         # cmp ecx, 12
+0F 84 23 00 00 00                                # je eu_f
+83 F9 0D                                         # cmp ecx, 13
+0F 84 21 00 00 00                                # je eu_r
+E9 2C 00 00 00                                   # jmp eu_hexs
+B0 62                                            # eu_b: mov al, 'b'
+E9 17 00 00 00                                   # jmp eu_esc
+B0 74                                            # eu_t: mov al, 't'
+E9 10 00 00 00                                   # jmp eu_esc
+B0 6E                                            # eu_n: mov al, 'n'
+E9 09 00 00 00                                   # jmp eu_esc
+B0 66                                            # eu_f: mov al, 'f'
+E9 02 00 00 00                                   # jmp eu_esc
+B0 72                                            # eu_r: mov al, 'r'
+41 C6 07 5C                                      # eu_esc: mov byte [r15], '\'
+49 FF C7                                         # inc r15
+41 88 07                                         # mov [r15], al
+49 FF C7                                         # inc r15
+C3                                               # ret
+41 C6 07 5C                                      # eu_hexs: mov byte [r15], '\'
+49 FF C7                                         # inc r15
+41 C6 07 75                                      # mov byte [r15], 'u'
+49 FF C7                                         # inc r15
+C1 E1 10                                         # shl ecx, 16 (unit in high half)
+BA 04 00 00 00                                   # mov edx, 4
+C1 C1 04                                         # eu_h: rol ecx, 4
+89 C8                                            # mov eax, ecx
+83 E0 0F                                         # and eax, 15
+04 30                                            # add al, '0'
+3C 3A                                            # cmp al, '9'+1
+72 02                                            # jb eu_put
+04 27                                            # add al, 'a'-'0'-10
+41 88 07                                         # eu_put: mov [r15], al
+49 FF C7                                         # inc r15
+FF CA                                            # dec edx
+0F 85 E2 FF FF FF                                # jne eu_h
+C3                                               # ret
+
+# ---- parse_string: at '"', emit canonical string
+B0 22                                            # parse_string: mov al, '"'
+E8 D6 FE FF FF                                   # call m_ch
+4C 39 EE                                         # ps_loop: cmp rsi, r13
+0F 83 4F FE FF FF                                # jae fail
+8A 06                                            # mov al, [rsi]
+3C 22                                            # cmp al, '"'
+0F 84 20 00 00 00                                # je ps_close
+3C 5C                                            # cmp al, '\'
+0F 84 23 00 00 00                                # je ps_esc
+3C 20                                            # cmp al, 0x20
+0F 82 35 FE FF FF                                # jb fail (raw control byte or tab)
+0F B6 C8                                         # movzx ecx, al
+48 FF C6                                         # inc rsi
+E8 01 FF FF FF                                   # call emit_unit
+E9 CD FF FF FF                                   # jmp ps_loop
+48 FF C6                                         # ps_close: inc rsi
+41 C6 07 22                                      # mov byte [r15], '"'
+49 FF C7                                         # inc r15
+C3                                               # ret
+48 FF C6                                         # ps_esc: inc rsi
+4C 39 EE                                         # cmp rsi, r13
+0F 83 0E FE FF FF                                # jae fail
+8A 06                                            # mov al, [rsi]
+3C 75                                            # cmp al, 'u'
+0F 84 5A 00 00 00                                # je ps_u
+0F B6 C8                                         # movzx ecx, al
+3C 22                                            # cmp al, '"'
+0F 84 42 00 00 00                                # je ps_ok
+3C 5C                                            # cmp al, '\'
+0F 84 3A 00 00 00                                # je ps_ok
+3C 2F                                            # cmp al, '/'
+0F 84 32 00 00 00                                # je ps_ok
+B1 08                                            # mov cl, 8
+3C 62                                            # cmp al, 'b'
+0F 84 28 00 00 00                                # je ps_ok
+B1 0C                                            # mov cl, 12
+3C 66                                            # cmp al, 'f'
+0F 84 1E 00 00 00                                # je ps_ok
+B1 0A                                            # mov cl, 10
+3C 6E                                            # cmp al, 'n'
+0F 84 14 00 00 00                                # je ps_ok
+B1 0D                                            # mov cl, 13
+3C 72                                            # cmp al, 'r'
+0F 84 0A 00 00 00                                # je ps_ok
+B1 09                                            # mov cl, 9
+3C 74                                            # cmp al, 't'
+0F 85 B7 FD FF FF                                # jne fail
+48 FF C6                                         # ps_ok: inc rsi
+E8 86 FE FF FF                                   # call emit_unit
+E9 52 FF FF FF                                   # jmp ps_loop
+48 FF C6                                         # ps_u: inc rsi (past 'u')
+31 C9                                            # xor ecx, ecx
+BA 04 00 00 00                                   # mov edx, 4
+4C 39 EE                                         # pu_l: cmp rsi, r13
+0F 83 97 FD FF FF                                # jae fail
+0F B6 06                                         # movzx eax, byte [rsi]
+44 8D 40 D0                                      # lea r8d, [rax-0x30]
+41 83 F8 09                                      # cmp r8d, 9
+0F 86 15 00 00 00                                # jbe pu_h
+83 C8 20                                         # or eax, 0x20
+44 8D 40 9F                                      # lea r8d, [rax-0x61]
+41 83 F8 05                                      # cmp r8d, 5
+0F 87 75 FD FF FF                                # ja fail
+41 83 C0 0A                                      # add r8d, 10
+C1 E1 04                                         # pu_h: shl ecx, 4
+41 0B C8                                         # or ecx, r8d
+48 FF C6                                         # inc rsi
+FF CA                                            # dec edx
+0F 85 C0 FF FF FF                                # jne pu_l
+E8 32 FE FF FF                                   # call emit_unit
+E9 FE FE FF FF                                   # jmp ps_loop
+
+# ---- parse_value: dispatch on [rsi]
+4C 39 EE                                         # parse_value: cmp rsi, r13
+0F 83 4D FD FF FF                                # jae fail
+8A 06                                            # mov al, [rsi]
+3C 7B                                            # cmp al, '{'
+0F 84 AA 01 00 00                                # je parse_object
+3C 5B                                            # cmp al, '['
+0F 84 30 01 00 00                                # je parse_array
+3C 22                                            # cmp al, '"'
+0F 84 D4 FE FF FF                                # je parse_string
+3C 2D                                            # cmp al, '-'
+0F 84 88 00 00 00                                # je parse_number
+3C 30                                            # cmp al, '0'
+0F 82 08 00 00 00                                # jb pv_lit
+3C 39                                            # cmp al, '9'
+0F 86 78 00 00 00                                # jbe parse_number
+3C 74                                            # pv_lit: cmp al, 't'
+0F 84 15 00 00 00                                # je parse_true
+3C 66                                            # cmp al, 'f'
+0F 84 29 00 00 00                                # je parse_false
+3C 6E                                            # cmp al, 'n'
+0F 84 44 00 00 00                                # je parse_null
+E9 FE FC FF FF                                   # jmp fail
+
+# ---- literals: true, false, null
+B0 74                                            # parse_true: mov al, 't'
+E8 75 FD FF FF                                   # call m_ch
+B0 72                                            # mov al, 'r'
+E8 6E FD FF FF                                   # call m_ch
+B0 75                                            # mov al, 'u'
+E8 67 FD FF FF                                   # call m_ch
+B0 65                                            # mov al, 'e'
+E9 60 FD FF FF                                   # jmp m_ch
+B0 66                                            # parse_false: mov al, 'f'
+E8 59 FD FF FF                                   # call m_ch
+B0 61                                            # mov al, 'a'
+E8 52 FD FF FF                                   # call m_ch
+B0 6C                                            # mov al, 'l'
+E8 4B FD FF FF                                   # call m_ch
+B0 73                                            # mov al, 's'
+E8 44 FD FF FF                                   # call m_ch
+B0 65                                            # mov al, 'e'
+E9 3D FD FF FF                                   # jmp m_ch
+B0 6E                                            # parse_null: mov al, 'n'
+E8 36 FD FF FF                                   # call m_ch
+B0 75                                            # mov al, 'u'
+E8 2F FD FF FF                                   # call m_ch
+B0 6C                                            # mov al, 'l'
+E8 28 FD FF FF                                   # call m_ch
+B0 6C                                            # mov al, 'l'
+E9 21 FD FF FF                                   # jmp m_ch
+
+# ---- parse_number: -? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE][+-]?[0-9]+)?
+3C 2D                                            # parse_number: cmp al, '-'
+0F 85 0A 00 00 00                                # jne pn_d
+E8 14 FD FF FF                                   # call m_ch
+E8 2A FD FF FF                                   # call need_digit
+8A 06                                            # pn_d: mov al, [rsi]
+3C 30                                            # cmp al, '0'
+0F 85 0A 00 00 00                                # jne pn_nz
+E8 00 FD FF FF                                   # call m_ch
+E9 05 00 00 00                                   # jmp pn_frac
+E8 27 FD FF FF                                   # pn_nz: call digit_run
+4C 39 EE                                         # pn_frac: cmp rsi, r13
+0F 83 63 00 00 00                                # jae pn_end
+8A 06                                            # mov al, [rsi]
+3C 2E                                            # cmp al, '.'
+0F 85 0F 00 00 00                                # jne pn_exp
+E8 DE FC FF FF                                   # call m_ch
+E8 F4 FC FF FF                                   # call need_digit
+E8 05 FD FF FF                                   # call digit_run
+4C 39 EE                                         # pn_exp: cmp rsi, r13
+0F 83 41 00 00 00                                # jae pn_end
+8A 06                                            # mov al, [rsi]
+3C 65                                            # cmp al, 'e'
+0F 84 08 00 00 00                                # je pn_e
+3C 45                                            # cmp al, 'E'
+0F 85 2F 00 00 00                                # jne pn_end
+E8 B4 FC FF FF                                   # pn_e: call m_ch
+4C 39 EE                                         # cmp rsi, r13
+0F 83 17 00 00 00                                # jae pn_nos
+8A 06                                            # mov al, [rsi]
+3C 2B                                            # cmp al, '+'
+0F 84 08 00 00 00                                # je pn_sg
+3C 2D                                            # cmp al, '-'
+0F 85 05 00 00 00                                # jne pn_nos
+E8 94 FC FF FF                                   # pn_sg: call m_ch
+E8 AA FC FF FF                                   # pn_nos: call need_digit
+E8 BB FC FF FF                                   # call digit_run
+C3                                               # pn_end: ret
+
+# ---- parse_array: depth check, then elements separated by ','
+49 FF C1                                         # parse_array: inc r9
+49 83 F9 40                                      # cmp r9, 64
+0F 87 FE FB FF FF                                # ja fail (65th open bracket)
+B0 5B                                            # mov al, '['
+E8 75 FC FF FF                                   # call m_ch
+E8 4C FC FF FF                                   # call skipws
+4C 39 EE                                         # cmp rsi, r13
+0F 83 E9 FB FF FF                                # jae fail
+8A 06                                            # mov al, [rsi]
+3C 5D                                            # cmp al, ']'
+0F 85 09 00 00 00                                # jne pa_loop
+E8 58 FC FF FF                                   # call m_ch
+49 FF C9                                         # dec r9
+C3                                               # ret
+E8 7B FE FF FF                                   # pa_loop: call parse_value
+E8 26 FC FF FF                                   # call skipws
+4C 39 EE                                         # cmp rsi, r13
+0F 83 C3 FB FF FF                                # jae fail
+8A 06                                            # mov al, [rsi]
+3C 2C                                            # cmp al, ','
+0F 85 0F 00 00 00                                # jne pa_close
+E8 32 FC FF FF                                   # call m_ch
+E8 09 FC FF FF                                   # call skipws
+E9 D4 FF FF FF                                   # jmp pa_loop
+3C 5D                                            # pa_close: cmp al, ']'
+0F 85 A2 FB FF FF                                # jne fail
+E8 1B FC FF FF                                   # call m_ch
+49 FF C9                                         # dec r9
+C3                                               # ret
+
+# ---- parse_object: depth check, then members separated by ','
+49 FF C1                                         # parse_object: inc r9
+49 83 F9 40                                      # cmp r9, 64
+0F 87 8C FB FF FF                                # ja fail
+B0 7B                                            # mov al, '{'
+E8 03 FC FF FF                                   # call m_ch
+E8 DA FB FF FF                                   # call skipws
+4C 39 EE                                         # cmp rsi, r13
+0F 83 77 FB FF FF                                # jae fail
+8A 06                                            # mov al, [rsi]
+3C 7D                                            # cmp al, '}'
+0F 85 09 00 00 00                                # jne ob_key
+E8 E6 FB FF FF                                   # call m_ch
+49 FF C9                                         # dec r9
+C3                                               # ret
+4C 39 EE                                         # ob_key: cmp rsi, r13
+0F 83 5B FB FF FF                                # jae fail
+8A 06                                            # mov al, [rsi]
+3C 22                                            # cmp al, '"'
+0F 85 51 FB FF FF                                # jne fail
+E8 ED FC FF FF                                   # call parse_string
+E8 A1 FB FF FF                                   # call skipws
+B0 3A                                            # mov al, ':'
+E8 BE FB FF FF                                   # call m_ch
+E8 95 FB FF FF                                   # call skipws
+E8 E0 FD FF FF                                   # call parse_value
+E8 8B FB FF FF                                   # call skipws
+4C 39 EE                                         # cmp rsi, r13
+0F 83 28 FB FF FF                                # jae fail
+8A 06                                            # mov al, [rsi]
+3C 2C                                            # cmp al, ','
+0F 85 0F 00 00 00                                # jne ob_close
+E8 97 FB FF FF                                   # call m_ch
+E8 6E FB FF FF                                   # call skipws
+E9 AB FF FF FF                                   # jmp ob_key
+3C 7D                                            # ob_close: cmp al, '}'
+0F 85 07 FB FF FF                                # jne fail
+E8 80 FB FF FF                                   # call m_ch
+49 FF C9                                         # dec r9
+C3                                               # ret

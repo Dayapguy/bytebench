@@ -100,9 +100,22 @@ overwritten in an error path, then a stale `jmp rel32` after a fix. Lint
 can't see the first one; it would have caught the second, but the agent did
 not run it again after editing. The run showed lint's limits more than its
 value. On these programs it reported a false error (fixed by following only
-possible branches) and stopped at jump tables (now followed). Where `lint`
-does earn its keep is in blind runs: on Sonnet's failed blind calc attempt it
-reports the SIGILL at the exact instruction where the real run crashes.
+possible branches) and stopped at jump tables (now followed).
+
+On Sonnet's failed blind calc attempt, `lint` reports the SIGILL at the
+exact instruction where the real run crashes, so blind runs were tested next.
+
+**Blind runs (json, Haiku, 2026-12-18).** Ten Haiku agents each wrote the
+program once without running it. Five had no tools at all; five could use
+`check` and `lint` (`experiments/lintab.py`, arms `blind` and `static`).
+**All ten passed every public and hidden line**, at 1,130–1,623 bytes; the
+blind five made only 3–5 tool calls (read the task, read the example, write
+the file). On five further seeds (1,000 more lines each), all sixteen json
+programs from both experiments are still 100% correct, and no two share more
+than 45 bytes of code. `lint` found no error in any of the static runs, so
+again there was nothing for it to catch. At this size (about 1.5 KB of
+hand-written code) even Haiku types correct machine code blind. If static
+checks matter, it will be on much larger programs.
 
 Every picture scorer was calibrated before use. Correct implementations that differ in
 legitimate ways (float32, other rounding or fill rules, a sample of audio

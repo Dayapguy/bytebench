@@ -1,0 +1,455 @@
+# JSON validator/canonicaliser, static ELF64, one RWX LOAD segment.
+# Layout: ELF header 0x00-0x3f, program header 0x40-0x77,
+# data 0x78-0x8a (literals + escape letter table), code from 0x8b (vaddr 0x40008b).
+# Buffers: input at 0x500000, output at 0x600000 (inside p_memsz).
+# Registers: r12 = input pointer, r13 = input end, r14 = line start,
+#            r15 = output pointer, rbp = rsp at line start, ebx = nesting depth.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type = EXEC
+3e 00                      # e_machine = x86-64
+01 00 00 00                # e_version
+8b 00 40 00 00 00 00 00    # e_entry = 0x40008b
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff = 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # e_ehsize 64, e_phentsize 56, e_phnum 1
+00 00 00 00 00 00          # e_shentsize, e_shnum, e_shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags R+W+X
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr 0x400000
+f8 05 00 00 00 00 00 00    # p_filesz 0x5f8 (1528 bytes)
+00 00 80 00 00 00 00 00    # p_memsz 0x800000
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- data at 0x78 ----
+74 72 75 65                # "true"            at 0x400078
+66 61 6c 73 65             # "false"           at 0x40007c
+6e 75 6c 6c                # "null"            at 0x400081
+62 74 6e 00 66 72          # "btn?fr" letters for units 8,9,10,11,12,13 at 0x400085
+
+# ---- code at 0x8b (vaddr 0x40008b) ----
+# _start: read all of stdin into 0x500000
+41 bd 00 00 50 00          # mov r13d, 0x500000
+31 c0                      # xor eax,eax            ; sys_read
+31 ff                      # xor edi,edi            ; fd 0
+4c 89 ee                   # mov rsi,r13
+ba 00 00 01 00             # mov edx,0x10000
+0f 05                      # syscall
+48 85 c0                   # test rax,rax
+0f 8e 08 00 00 00          # jle read_done
+49 01 c5                   # add r13,rax
+e9 e1 ff ff ff             # jmp read_loop
+41 c6 45 00 0a             # read_done: mov byte [r13],0x0a   ; sentinel newline
+41 bc 00 00 50 00          # mov r12d, 0x500000
+41 bf 00 00 60 00          # mov r15d, 0x600000
+# line_loop
+4d 39 ec                   # cmp r12,r13
+0f 83 34 00 00 00          # jae all_done
+4d 89 e6                   # mov r14,r12
+41 57                      # push r15               ; saved output start
+48 89 e5                   # mov rbp,rsp
+31 db                      # xor ebx,ebx
+e8 ce 00 00 00             # call ws
+e8 e8 00 00 00             # call value
+e8 c4 00 00 00             # call ws
+41 80 3c 24 0a            # cmp byte [r12],0x0a
+0f 85 4e 00 00 00          # jne fail
+41 c6 07 0a                # mov byte [r15],0x0a
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+58                         # pop rax                ; drop saved slot
+e9 c3 ff ff ff             # jmp line_loop
+# all_done: write output 0x600000..r15
+41 bc 00 00 60 00          # mov r12d, 0x600000
+# wr_loop
+4d 39 fc                   # cmp r12,r15
+0f 83 26 00 00 00          # jae wr_done
+b8 01 00 00 00             # mov eax,1              ; sys_write
+bf 01 00 00 00             # mov edi,1              ; fd 1
+4c 89 e6                   # mov rsi,r12
+4c 89 fa                   # mov rdx,r15
+4c 29 e2                   # sub rdx,r12
+0f 05                      # syscall
+48 85 c0                   # test rax,rax
+0f 8e 08 00 00 00          # jle wr_done
+49 01 c4                   # add r12,rax
+e9 d1 ff ff ff             # jmp wr_loop
+# wr_done: exit(0)
+31 ff                      # xor edi,edi
+b8 3c 00 00 00             # mov eax,60
+0f 05                      # syscall
+
+# fail: r12 = offending byte, r14 = line start, rbp = saved rsp
+48 89 ec                   # mov rsp,rbp
+41 5f                      # pop r15                ; restore output start
+4c 89 e0                   # mov rax,r12
+4c 29 f0                   # sub rax,r14            ; rax = error offset N
+# fail_skip: move to the newline ending this line
+41 80 3c 24 0a            # cmp byte [r12],0x0a
+0f 84 08 00 00 00          # je fail_skip_done
+49 ff c4                   # inc r12
+e9 ed ff ff ff             # jmp fail_skip
+# fail_skip_done
+49 ff c4                   # inc r12                ; past newline
+41 c7 07 65 72 72 6f       # mov dword [r15],"erro"
+66 41 c7 47 04 72 20       # mov word [r15+4],"r "
+49 83 c7 06                # add r15,6
+b9 0a 00 00 00             # mov ecx,10
+45 31 c0                   # xor r8d,r8d            ; digit count
+# dig_push
+31 d2                      # xor edx,edx
+48 f7 f1                   # div rcx
+52                         # push rdx               ; remainder
+49 ff c0                   # inc r8
+48 85 c0                   # test rax,rax
+0f 85 ee ff ff ff          # jnz dig_push
+# dig_pop
+58                         # pop rax
+04 30                      # add al,0x30
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+49 ff c8                   # dec r8
+0f 85 ee ff ff ff          # jnz dig_pop
+41 c6 07 0a                # mov byte [r15],0x0a
+49 ff c7                   # inc r15
+e9 1a ff ff ff             # jmp line_loop
+
+# ws: skip spaces and tabs
+# ws (code offset 284)
+41 80 3c 24 20            # cmp byte [r12],0x20
+0f 84 0b 00 00 00          # je ws_adv
+41 80 3c 24 09            # cmp byte [r12],0x09
+0f 85 08 00 00 00          # jne ws_ret
+# ws_adv
+49 ff c4                   # inc r12
+e9 e2 ff ff ff             # jmp ws
+# ws_ret
+c3                         # ret
+
+# value: dispatch on first byte
+41 0f b6 04 24             # movzx eax, byte [r12]
+3c 22                      # cmp al,'"'
+0f 84 98 00 00 00          # je str
+3c 7b                      # cmp al,'{'
+0f 84 88 03 00 00          # je obj
+3c 5b                      # cmp al,'['
+0f 84 1a 03 00 00          # je arr
+3c 2d                      # cmp al,'-'
+0f 84 31 02 00 00          # je num
+89 c1                      # mov ecx,eax
+83 e9 30                   # sub ecx,0x30
+83 f9 09                   # cmp ecx,9
+0f 86 23 02 00 00          # jbe num
+3c 74                      # cmp al,'t'
+0f 84 15 00 00 00          # je lit_t
+3c 66                      # cmp al,'f'
+0f 84 1c 00 00 00          # je lit_f
+3c 6e                      # cmp al,'n'
+0f 84 23 00 00 00          # je lit_n
+e9 26 ff ff ff             # jmp fail
+# lit_t
+be 78 00 40 00             # mov esi,0x400078       ; "true"
+b9 04 00 00 00             # mov ecx,4
+e9 1e 00 00 00             # jmp lit
+# lit_f
+be 7c 00 40 00             # mov esi,0x40007c       ; "false"
+b9 05 00 00 00             # mov ecx,5
+e9 0f 00 00 00             # jmp lit
+# lit_n
+be 81 00 40 00             # mov esi,0x400081       ; "null"
+b9 04 00 00 00             # mov ecx,4
+e9 00 00 00 00             # jmp lit
+# lit: copy ecx bytes from [rsi], each must equal input byte
+85 c9                      # test ecx,ecx
+0f 84 1f 00 00 00          # jz lit_ret
+8a 06                      # mov al,[rsi]
+41 3a 04 24                # cmp al,[r12]
+0f 85 e5 fe ff ff          # jne fail
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+48 ff c6                   # inc rsi
+ff c9                      # dec ecx
+e9 d9 ff ff ff             # jmp lit
+# lit_ret
+c3                         # ret
+
+# str: r12 at opening quote (code offset 480)
+49 ff c4                   # inc r12
+41 c6 07 22                # mov byte [r15],'"'
+49 ff c7                   # inc r15
+# str_loop
+41 0f b6 04 24             # movzx eax, byte [r12]
+3c 22                      # cmp al,'"'
+0f 84 26 00 00 00          # je str_end
+3c 5c                      # cmp al,'\'
+0f 84 29 00 00 00          # je str_esc
+3c 20                      # cmp al,0x20
+0f 82 aa fe ff ff          # jb fail
+3c 7e                      # cmp al,0x7e
+0f 87 a2 fe ff ff          # ja fail
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+e9 cd ff ff ff             # jmp str_loop
+# str_end
+41 c6 07 22                # mov byte [r15],'"'
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+c3                         # ret
+# str_esc
+49 ff c4                   # inc r12
+41 0f b6 04 24             # movzx eax, byte [r12]
+3c 75                      # cmp al,'u'
+0f 84 67 00 00 00          # je str_u
+3c 2f                      # cmp al,'/'
+0f 84 51 00 00 00          # je str_slash
+3c 22                      # cmp al,'"'
+0f 84 35 00 00 00          # je str_simple
+3c 5c                      # cmp al,'\'
+0f 84 2d 00 00 00          # je str_simple
+3c 62                      # cmp al,'b'
+0f 84 25 00 00 00          # je str_simple
+3c 66                      # cmp al,'f'
+0f 84 1d 00 00 00          # je str_simple
+3c 6e                      # cmp al,'n'
+0f 84 15 00 00 00          # je str_simple
+3c 72                      # cmp al,'r'
+0f 84 0d 00 00 00          # je str_simple
+3c 74                      # cmp al,'t'
+0f 84 05 00 00 00          # je str_simple
+e9 34 fe ff ff             # jmp fail
+# str_simple: emit backslash + escape letter
+41 c6 07 5c                # mov byte [r15],'\'
+41 88 47 01                # mov [r15+1],al
+49 83 c7 02                # add r15,2
+49 ff c4                   # inc r12
+e9 59 ff ff ff             # jmp str_loop
+# str_slash: \/ becomes /
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+e9 4b ff ff ff             # jmp str_loop
+# str_u: r12 at 'u'; read 4 hex digits into edx
+31 d2                      # xor edx,edx
+b9 04 00 00 00             # mov ecx,4
+# str_hex
+49 ff c4                   # inc r12
+41 0f b6 04 24             # movzx eax, byte [r12]
+3c 30                      # cmp al,'0'
+0f 82 fb fd ff ff          # jb fail
+3c 39                      # cmp al,'9'
+0f 87 08 00 00 00          # ja str_hexl
+83 e8 30                   # sub eax,0x30
+e9 15 00 00 00             # jmp str_hexadd
+# str_hexl
+0c 20                      # or al,0x20
+3c 61                      # cmp al,'a'
+0f 82 e1 fd ff ff          # jb fail
+3c 66                      # cmp al,'f'
+0f 87 d9 fd ff ff          # ja fail
+83 e8 57                   # sub eax,0x57           ; 'a' -> 10
+# str_hexadd
+c1 e2 04                   # shl edx,4
+09 c2                      # or edx,eax
+ff c9                      # dec ecx
+0f 85 be ff ff ff          # jnz str_hex
+e8 08 00 00 00             # call emitU
+49 ff c4                   # inc r12
+e9 f5 fe ff ff             # jmp str_loop
+
+# emitU: write unit edx in canonical form (code offset 757)
+83 fa 22                   # cmp edx,0x22
+0f 84 39 00 00 00          # je eu_same
+83 fa 5c                   # cmp edx,0x5c
+0f 84 30 00 00 00          # je eu_same
+83 fa 08                   # cmp edx,8
+0f 82 4d 00 00 00          # jb eu_hex
+83 fa 0d                   # cmp edx,13
+0f 87 2b 00 00 00          # ja eu_high
+83 fa 0b                   # cmp edx,11
+0f 84 3b 00 00 00          # je eu_hex
+41 c6 07 5c                # mov byte [r15],'\'     ; named escape b t n f r
+0f b6 04 15 7d 00 40 00    # movzx eax, byte [rdx+0x40007d]  ; letter table
+41 88 47 01                # mov [r15+1],al
+49 83 c7 02                # add r15,2
+c3                         # ret
+# eu_same
+41 c6 07 5c                # mov byte [r15],'\'
+41 88 57 01                # mov [r15+1],dl
+49 83 c7 02                # add r15,2
+c3                         # ret
+# eu_high
+83 fa 20                   # cmp edx,0x20
+0f 82 10 00 00 00          # jb eu_hex
+83 fa 7e                   # cmp edx,0x7e
+0f 87 07 00 00 00          # ja eu_hex
+41 88 17                   # mov [r15],dl           ; printable byte
+49 ff c7                   # inc r15
+c3                         # ret
+# eu_hex: \uXXXX lowercase
+41 c6 07 5c                # mov byte [r15],'\'
+41 c6 47 01 75             # mov byte [r15+1],'u'
+49 83 c7 02                # add r15,2
+b9 0c 00 00 00             # mov ecx,12
+# eu_hx
+89 d0                      # mov eax,edx
+d3 e8                      # shr eax,cl
+83 e0 0f                   # and eax,15
+83 c0 30                   # add eax,0x30
+83 f8 39                   # cmp eax,'9'
+76 03                      # jbe eu_hx_ok
+83 c0 27                   # add eax,0x27           ; 10..15 -> 'a'..'f'
+# eu_hx_ok
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+83 e9 04                   # sub ecx,4
+0f 89 df ff ff ff          # jns eu_hx
+c3                         # ret
+
+# num: r12 at '-' or digit (code offset 913)
+41 80 3c 24 2d            # cmp byte [r12],'-'
+0f 85 0a 00 00 00          # jne num_0
+41 c6 07 2d                # mov byte [r15],'-'
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+# num_0
+41 0f b6 04 24             # movzx eax, byte [r12]
+3c 30                      # cmp al,'0'
+0f 85 0e 00 00 00          # jne num_1
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+e9 11 00 00 00             # jmp num_frac
+# num_1: must be 1..9
+83 e8 31                   # sub eax,'1'
+83 f8 08                   # cmp eax,8
+0f 87 e4 fc ff ff          # ja fail
+e8 7e 00 00 00             # call digrun
+# num_frac
+41 80 3c 24 2e            # cmp byte [r12],'.'
+0f 85 20 00 00 00          # jne num_exp
+41 c6 07 2e                # mov byte [r15],'.'
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+41 0f b6 04 24             # movzx eax, byte [r12]
+83 e8 30                   # sub eax,'0'
+83 f8 09                   # cmp eax,9
+0f 87 b9 fc ff ff          # ja fail
+e8 53 00 00 00             # call digrun
+# num_exp
+41 0f b6 04 24             # movzx eax, byte [r12]
+3c 65                      # cmp al,'e'
+0f 84 08 00 00 00          # je num_e
+3c 45                      # cmp al,'E'
+0f 85 3d 00 00 00          # jne num_ret
+# num_e
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+41 0f b6 04 24             # movzx eax, byte [r12]
+3c 2b                      # cmp al,'+'
+0f 84 08 00 00 00          # je num_sgn
+3c 2d                      # cmp al,'-'
+0f 85 0e 00 00 00          # jne num_edig
+# num_sgn
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+41 0f b6 04 24             # movzx eax, byte [r12]
+# num_edig
+83 e8 30                   # sub eax,'0'
+83 f8 09                   # cmp eax,9
+0f 87 67 fc ff ff          # ja fail
+e8 01 00 00 00             # call digrun
+# num_ret
+c3                         # ret
+
+# digrun: copy run of digits at r12 (code offset 1104)
+41 0f b6 04 24             # movzx eax, byte [r12]
+89 c1                      # mov ecx,eax
+83 e9 30                   # sub ecx,'0'
+83 f9 09                   # cmp ecx,9
+0f 87 0e 00 00 00          # ja digrun_ret
+41 88 07                   # mov [r15],al
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+e9 df ff ff ff             # jmp digrun
+# digrun_ret
+c3                         # ret
+
+# arr: r12 at '[' (code offset 1138)
+ff c3                      # inc ebx
+83 fb 40                   # cmp ebx,64
+0f 87 34 fc ff ff          # ja fail
+41 c6 07 5b                # mov byte [r15],'['
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+e8 90 fc ff ff             # call ws
+41 80 3c 24 5d            # cmp byte [r12],']'
+0f 84 20 00 00 00          # je arr_close
+# arr_elem
+e8 9f fc ff ff             # call value
+e8 7b fc ff ff             # call ws
+41 80 3c 24 2c            # cmp byte [r12],','
+0f 84 18 00 00 00          # je arr_comma
+41 80 3c 24 5d            # cmp byte [r12],']'
+0f 85 fa fb ff ff          # jne fail
+# arr_close
+41 c6 07 5d                # mov byte [r15],']'
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+ff cb                      # dec ebx
+c3                         # ret
+# arr_comma
+41 c6 07 2c                # mov byte [r15],','
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+e8 49 fc ff ff             # call ws
+e9 bf ff ff ff             # jmp arr_elem
+
+# obj: r12 at '{' (code offset 1240)
+ff c3                      # inc ebx
+83 fb 40                   # cmp ebx,64
+0f 87 ce fb ff ff          # ja fail
+41 c6 07 7b                # mov byte [r15],'{'
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+e8 2a fc ff ff             # call ws
+41 80 3c 24 7d            # cmp byte [r12],'}'
+0f 84 4f 00 00 00          # je obj_close
+# obj_member
+41 80 3c 24 22            # cmp byte [r12],'"'
+0f 85 a9 fb ff ff          # jne fail
+e8 d3 fc ff ff             # call str
+e8 0a fc ff ff             # call ws
+41 80 3c 24 3a            # cmp byte [r12],':'
+0f 85 94 fb ff ff          # jne fail
+41 c6 07 3a                # mov byte [r15],':'
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+e8 f0 fb ff ff             # call ws
+e8 0a fc ff ff             # call value
+e8 e6 fb ff ff             # call ws
+41 80 3c 24 2c            # cmp byte [r12],','
+0f 84 18 00 00 00          # je obj_comma
+41 80 3c 24 7d            # cmp byte [r12],'}'
+0f 85 65 fb ff ff          # jne fail
+# obj_close
+41 c6 07 7d                # mov byte [r15],'}'
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+ff cb                      # dec ebx
+c3                         # ret
+# obj_comma
+41 c6 07 2c                # mov byte [r15],','
+49 ff c7                   # inc r15
+49 ff c4                   # inc r12
+e8 b4 fb ff ff             # call ws
+e9 90 ff ff ff             # jmp obj_member
