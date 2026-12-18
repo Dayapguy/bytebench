@@ -1,0 +1,315 @@
+# JSON canonicaliser. ELF header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# program header
+01 00 00 00
+07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+d4 03 00 00 00 00 00 00
+00 00 10 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# 078
+be 00 20 40 00        # mov esi,IN
+31 c0                 # rd: xor eax,eax
+31 ff                 # xor edi,edi
+ba 00 00 01 00        # mov edx,0x10000
+0f 05                 # syscall
+85 c0                 # test eax,eax
+7e 04                 # jle +4
+01 c6                 # add esi,eax
+eb ed                 # jmp rd
+be 00 20 40 00        # mov esi,IN
+bf 00 00 42 00        # mov edi,OUT
+# 09a lineloop
+80 3e 00              # cmp byte [rsi],0
+0f 84 d5 02 00 00     # je done
+89 f3                 # mov ebx,esi
+89 fd                 # mov ebp,edi
+b9 00 10 40 00        # mov ecx,STK
+31 d2                 # xor edx,edx
+eb 01                 # jmp next
+aa                    # 0b0 emit_next: stosb
+ac                    # 0b1 next: lodsb
+3c 0a                 # cmp al,10
+0f 84 5f 02 00 00     # je eol
+80 fa 05              # 0ba disp: cmp dl,5
+0f 87 db 00 00 00     # ja nows
+3c 20                 # cmp al,' '
+74 ea                 # je next
+3c 09                 # cmp al,9
+74 e6                 # je next
+80 fa 05              # 0cb cmp dl,5
+75 26                 # jne c4
+3c 2c                 # 0d0 S_after: cmp al,','
+75 14                 # jne close
+80 39 00              # cmp byte [rcx],0
+0f 84 59 02 00 00     # je err
+b2 03                 # mov dl,3
+80 39 7d              # cmp byte [rcx],'}'
+74 7a                 # je emit2
+b2 00                 # mov dl,0
+eb 76                 # jmp emit2
+3a 01                 # 0e8 close: cmp al,[rcx]
+0f 85 46 02 00 00     # jne err
+ff c9                 # dec ecx
+b2 05                 # mov dl,5
+eb 68                 # jmp emit2
+80 fa 04              # 0f6 c4: cmp dl,4
+75 0c                 # jne c3
+3c 3a                 # cmp al,':'
+0f 85 33 02 00 00     # jne err
+b2 00                 # mov dl,0
+eb 57                 # jmp emit2
+80 fa 03              # 107 c3: cmp dl,3
+74 0d                 # je S_key
+80 fa 02              # cmp dl,2
+75 14                 # jne S_val1chk
+3c 7d                 # cmp al,'}'
+0f 84 cf ff ff ff     # je close
+3c 22                 # 119 S_key: cmp al,'"'
+0f 85 15 02 00 00     # jne err
+b6 04                 # mov dh,4
+eb 13                 # jmp strset
+80 fa 01              # 125 S_val1chk: cmp dl,1
+75 08                 # jne S_val
+3c 5d                 # cmp al,']'
+0f 84 b6 ff ff ff     # je close
+3c 22                 # 132 S_val: cmp al,'"'
+75 06                 # jne v1
+b6 05                 # mov dh,5
+b2 0e                 # 138 strset: mov dl,14
+eb 22                 # jmp emit2
+3c 7b                 # 13c v1: cmp al,'{'
+75 06                 # jne v2
+b4 7d                 # mov ah,'}'
+b2 02                 # mov dl,2
+eb 08                 # jmp pushit
+3c 5b                 # 146 v2: cmp al,'['
+75 1a                 # jne v3
+b4 5d                 # mov ah,']'
+b2 01                 # mov dl,1
+ff c1                 # 14e pushit: inc ecx
+81 f9 40 10 40 00     # cmp ecx,STK+64
+0f 87 da 01 00 00     # ja err
+88 21                 # mov [rcx],ah
+aa                    # 15e emit2: stosb
+e9 4d ff ff ff        # 15f nx2: jmp next
+3c 74                 # 164 v3: cmp al,'t'
+ba 20 00 00 00        # mov edx,0x20
+74 f1                 # je emit2
+3c 66                 # cmp al,'f'
+ba 24 00 00 00        # mov edx,0x24
+74 e8                 # je emit2
+3c 6e                 # cmp al,'n'
+ba 29 00 00 00        # mov edx,0x29
+74 df                 # je emit2
+3c 2d                 # cmp al,'-'
+b2 0a                 # mov dl,10
+74 d9                 # je emit2
+e8 22 02 00 00        # 185 S_neg: call isdig
+0f 87 a6 01 00 00     # ja err
+b2 07                 # 190 numdigit: mov dl,7
+80 fc 01              # cmp ah,1
+80 da 00              # sbb dl,0
+eb c4                 # jmp emit2
+eb c2                 # 19a emit3: jmp emit2
+eb c1                 # 19c nx3: jmp nx2
+80 fa 20              # 19e nows: cmp dl,0x20
+0f 83 df 00 00 00     # jae lit
+80 fa 10              # cmp dl,0x10
+0f 83 41 01 00 00     # jae ust
+80 fa 0e              # cmp dl,14
+0f 84 7e 00 00 00     # je S_str
+80 fa 0f              # cmp dl,15
+0f 84 03 01 00 00     # je S_esc
+80 fa 0a              # cmp dl,10
+74 be                 # je S_neg
+80 fa 0b              # cmp dl,11
+74 41                 # je S_dot
+80 fa 0c              # cmp dl,12
+74 4b                 # je S_exp
+80 fa 0d              # cmp dl,13
+74 52                 # je S_esign
+e8 d1 01 00 00        # 1d6 call isdig
+76 20                 # jbe digit
+3c 2e                 # cmp al,'.'
+75 09                 # jne notdot
+80 fa 08              # cmp dl,8
+73 1c                 # jae after
+b2 0b                 # mov dl,11
+eb b0                 # jmp emit3
+88 c4                 # 1ea notdot: mov ah,al
+80 cc 20              # or ah,0x20
+80 fc 65              # cmp ah,'e'
+75 0e                 # jne after
+80 fa 09              # cmp dl,9
+73 09                 # jae after
+b2 0c                 # mov dl,12
+eb 9d                 # jmp emit3
+80 fa 06              # 1fd digit: cmp dl,6
+75 98                 # jne emit3
+b2 05                 # 202 after: mov dl,5
+e9 b1 fe ff ff        # jmp disp
+eb 8f                 # 209 emit4: jmp emit3
+eb 8f                 # 20b nx4: jmp nx3
+e8 9a 01 00 00        # 20d S_dot: call isdig
+0f 87 1e 01 00 00     # ja err
+b2 08                 # mov dl,8
+eb ed                 # jmp emit4
+3c 2b                 # 21c S_exp: cmp al,'+'
+74 04                 # je esg
+3c 2d                 # cmp al,'-'
+75 04                 # jne S_esign
+b2 0d                 # esg: mov dl,13
+eb e1                 # jmp emit4
+e8 7f 01 00 00        # 228 S_esign: call isdig
+0f 87 03 01 00 00     # ja err
+b2 09                 # mov dl,9
+eb d2                 # jmp emit4
+3c 22                 # 237 S_str: cmp al,'"'
+75 04                 # jne notq
+88 f2                 # mov dl,dh
+eb ca                 # jmp emit4
+3c 5c                 # 23f notq: cmp al,'\'
+75 04                 # jne plain
+b2 0f                 # mov dl,15
+eb c4                 # jmp nx4
+3c 20                 # 247 plain: cmp al,0x20
+0f 82 e7 00 00 00     # jb err
+0f b6 c0              # movzx eax,al
+41 b9 b6 03 40 00     # 252 emit_unit: mov r9d,PT+1
+83 f8 22              # cmp eax,0x22
+74 11                 # je srch
+83 f8 5c              # cmp eax,0x5c
+74 0c                 # je srch
+83 f8 20              # cmp eax,0x20
+72 07                 # jb srch
+83 f8 7f              # cmp eax,0x7f
+73 35                 # jae uesc
+eb 9b                 # jmp emit4
+e8 27 01 00 00        # 26e srch: call findp
+41 80 39 00           # cmp byte [r9],0
+74 28                 # je uesc
+b0 5c                 # mov al,'\'
+aa                    # stosb
+41 8a 41 ff           # mov al,[r9-1]
+eb 87                 # jmp emit4
+eb 85                 # 282 emit5: jmp emit4
+eb 85                 # 284 nx5: jmp nx4
+3a 82 a7 03 40 00     # 286 lit: cmp al,[rdx+LTB]
+0f 85 a4 00 00 00     # jne err
+fe c2                 # inc dl
+80 ba a7 03 40 00 00  # cmp byte [rdx+LTB],0
+75 e5                 # jne emit5
+b2 05                 # mov dl,5
+eb e1                 # jmp emit5
+41 89 c0              # 2a1 uesc: mov r8d,eax
+b0 5c                 # mov al,'\'
+aa                    # stosb
+b0 75                 # mov al,'u'
+aa                    # stosb
+b4 04                 # mov ah,4
+66 41 c1 c0 04        # 2ac hexl: rol r8w,4
+44 88 c0              # mov al,r8b
+24 0f                 # and al,15
+04 30                 # add al,'0'
+3c 39                 # cmp al,'9'
+76 02                 # jbe w
+04 27                 # add al,39
+aa                    # w: stosb
+fe cc                 # dec ah
+75 e9                 # jnz hexl
+eb bf                 # jmp nx5
+3c 75                 # 2c5 S_esc: cmp al,'u'
+75 07                 # jne e1
+b2 13                 # mov dl,0x13
+45 31 c0              # xor r8d,r8d
+eb b4                 # jmp nx5
+41 b9 b5 03 40 00     # 2d0 e1: mov r9d,PT
+e8 bf 00 00 00        # call findp
+41 80 39 00           # cmp byte [r9],0
+0f 84 51 00 00 00     # je err
+41 0f b6 41 01        # movzx eax,byte [r9+1]
+b2 0e                 # 2ea mov dl,14
+e9 61 ff ff ff        # jmp emit_unit
+0c 20                 # 2f1 ust: or al,0x20
+2c 30                 # sub al,0x30
+3c 09                 # cmp al,9
+76 0c                 # jbe g
+2c 31                 # sub al,0x31
+3c 05                 # cmp al,5
+0f 87 33 00 00 00     # ja err
+04 0a                 # add al,10
+66 41 c1 e0 04        # g: shl r8w,4
+41 08 c0              # or r8b,al
+fe ca                 # dec dl
+80 fa 10              # cmp dl,0x10
+73 ba                 # jae (nx via 2ce)
+44 89 c0              # mov eax,r8d
+eb d1                 # jmp 2ea
+80 39 00              # 319 eol: cmp byte [rcx],0
+0f 85 14 00 00 00     # jne err
+88 d0                 # mov al,dl
+2c 05                 # sub al,5
+3c 04                 # cmp al,4
+0f 87 08 00 00 00     # ja err
+b0 0a                 # mov al,10
+aa                    # stosb
+e9 64 fd ff ff        # jmp lineloop
+ff ce                 # 336 err: dec esi
+89 f0                 # mov eax,esi
+29 d8                 # sub eax,ebx
+89 ef                 # mov edi,ebp
+c7 07 65 72 72 6f     # mov dword [rdi],'erro'
+66 c7 47 04 72 20     # mov word [rdi+4],'r '
+83 c7 06              # add edi,6
+bb 0a 00 00 00        # mov ebx,10
+31 c9                 # xor ecx,ecx
+31 d2                 # dl: xor edx,edx
+f7 f3                 # div ebx
+52                    # push rdx
+ff c1                 # inc ecx
+85 c0                 # test eax,eax
+75 f5                 # jnz dl
+58                    # pl: pop rax
+04 30                 # add al,'0'
+aa                    # stosb
+e2 fa                 # loop pl
+b0 0a                 # mov al,10
+aa                    # stosb
+80 3e 0a              # skip: cmp byte [rsi],10
+74 04                 # je past
+ff c6                 # inc esi
+eb f7                 # jmp skip
+ff c6                 # past: inc esi
+e9 22 fd ff ff        # jmp lineloop
+89 fa                 # 378 done: mov edx,edi
+81 ea 00 00 42 00     # sub edx,OUT
+be 00 00 42 00        # mov esi,OUT
+bf 01 00 00 00        # mov edi,1
+b8 01 00 00 00        # mov eax,1
+0f 05                 # syscall
+31 ff                 # xor edi,edi
+b8 3c 00 00 00        # mov eax,60
+0f 05                 # syscall
+41 80 39 00           # 39a findp: cmp byte [r9],0
+74 0b                 # je ret
+41 3a 01              # cmp al,[r9]
+74 06                 # je ret
+41 83 c1 02           # add r9d,2
+eb ef                 # jmp findp
+c3                    # ret
+88 c4                 # 3ac isdig: mov ah,al
+80 ec 30              # sub ah,0x30
+80 fc 09              # cmp ah,9
+c3                    # ret
+62 08 66 0c 6e 0a 72 0d 74 09 22 22 5c 5c 2f 2f 00 00   # 3b5 PT
+72 75 65 00 61 6c 73 65 00 75 6c 6c 00                  # 3c7 LT

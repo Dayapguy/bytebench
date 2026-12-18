@@ -1,0 +1,3 @@
+{"time": 1797589826.4, "argv": ["check", "json.hex"], "exit": 0}
+{"time": 1797589828.4, "argv": ["lint", "json.hex"], "exit": 0, "lint": [0, 2]}
+{"time": 1797589836.8, "argv": ["score", "json.hex", "--task", "json", "--out", "out"], "exit": 0, "passed": true, "right": 200}

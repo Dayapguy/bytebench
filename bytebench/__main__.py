@@ -126,13 +126,19 @@ def cmd_run(args):
     return 0 if result["exit_code"] == 0 else 1
 
 
+def io_module(task_name):
+    """The module that generates and answers a stdin task's test lines."""
+    import importlib
+    return importlib.import_module("." + TASKS[task_name].get("module", task_name), __package__)
+
+
 def evaluate_io(data, task_name, outdir=None, timeout=5.0, seed=None):
     """Score a stdin/stdout task. Returns (report, first bad run or None, marks)."""
-    from . import calc
     task = TASKS[task_name]
+    module = io_module(task_name)
     elf = elfcheck.Elf(data)
-    marks, bad_run = calc.run_cases(data, calc.PUBLIC_SEED if seed is None else seed, timeout,
-                                    outdir=outdir)
+    marks, bad_run = module.run_cases(data, module.PUBLIC_SEED if seed is None else seed, timeout,
+                                      outdir=outdir)
     fits = len(data) <= task["size_limit"]
     passed = marks["clean_exit"] and fits and marks["mean_score"] >= task["pass_score"]
     report = {"task": task_name, "passed": passed, "size": len(data),
@@ -266,8 +272,7 @@ def cmd_rank(args):
             if key not in cache:
                 hidden = None
                 if TASKS[task_name].get("kind") == "io":
-                    from . import calc
-                    hidden = calc.HIDDEN_SEED
+                    hidden = io_module(task_name).HIDDEN_SEED
                 report, _, _ = evaluate(data, task_name, seed=hidden)
                 cache[key] = {k: report[k] for k in ("passed", "size", "tight", "mean_score")}
             entry = cache[key]

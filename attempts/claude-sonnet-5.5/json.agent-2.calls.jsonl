@@ -1,0 +1,2 @@
+{"time": 1797589787.9, "argv": ["check", "json.hex"], "exit": 0}
+{"time": 1797589807.0, "argv": ["score", "json.hex", "--task", "json", "--out", "out"], "exit": 0, "passed": true, "right": 200}

@@ -38,6 +38,11 @@ TOP_RET = H("c3")
 WRITE_CODE = H("89042500014000") + EXIT0                           # store to 0x400100
 BAD_BUFFER = H("b801000000" "bf01000000" "be00005000" "ba10000000" "0f05") + EXIT0
 FAR_JUMP = H("e900100000")
+# edx is 0, so "ja" is never taken and the bad load behind it never runs
+DEAD_BRANCH = H("31d2" "83fa40" "7709") + EXIT0 + H("8a02") + EXIT0
+# rdtsc gives an unknown index into a 2-entry jump table: exit, or a top-level ret
+JUMP_TABLE = (H("0f31" "83e001" "8b048586004000" "ffe0") + H("8e004000" "97004000")
+              + EXIT0 + H("c3"))
 
 
 class Lint(unittest.TestCase):
@@ -79,6 +84,12 @@ class Lint(unittest.TestCase):
     def test_jump_outside(self):
         self.assertTrue(any("outside the code" in e for e in errors(FAR_JUMP)))
         self.assertTrue(crashes(FAR_JUMP))
+
+    def test_impossible_branch_is_not_followed(self):
+        self.assertEqual(errors(DEAD_BRANCH), [])
+
+    def test_jump_table_targets_are_followed(self):
+        self.assertTrue(any("top level" in e for e in errors(JUMP_TABLE)))
 
     def test_real_solutions_are_clean(self):
         from bytebench import hexfile

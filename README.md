@@ -47,7 +47,10 @@ Errors are crashes or wrong behaviour the checker can prove; warnings are
 probable mistakes, such as paths that reach one instruction with different
 stack depths. Not proving something is not a pass: an address held in an
 unknown register, an indirect jump to an unknown target, or self-modifying
-code is not checked. Every main solution (`attempts/*/<task>.hex`) lints clean, and
+code is not checked. Each function is analysed once and summarised, so
+recursive parsers stay cheap. A branch whose `cmp`/`test` compares known values
+is followed only the way it goes, and jump tables (`mov r9d,[rdx*4+TABLE]`,
+then `jmp r9`) are followed through their entries. Every main solution (`attempts/*/<task>.hex`) lints clean, and
 `tests/test_lint.py` holds one small broken program per check. The tests also
 run the ones that crash, to confirm the real run agrees.
 
@@ -60,6 +63,7 @@ run the ones that crash, to confirm the real run agrees.
 | **intro** ([TASK.md](tasks/intro/TASK.md)) | 4,096-particle breathing torus plus a stereo synth, in one stream | 4,096 | 512 |
 | **demo** ([TASK.md](tasks/demo/TASK.md)) | 12 s, three scenes (plasma, shaded cube, 16,384-particle torus) plus lead, bass and noise drums | 16,384 | 2,048 |
 | **calc** ([TASK.md](tasks/calc/TASK.md)) | reads expressions from stdin (`+ - *`, brackets, unary minus, numbers up to 50 digits) and prints exact results up to 300 digits | 4,096 | 1,024 |
+| **json** ([TASK.md](tasks/json/TASK.md)) | reads one JSON document per line and prints its canonical form (strings re-escaped, `\u` hex lowercase) or `error N` at the exact first bad byte | 8,192 | 2,048 |
 
 **calc** is different from the picture tasks: the program reads input it has
 never seen, and the expected output is exact. `score` runs it on 200 public
@@ -69,6 +73,36 @@ products, spacing, mixed) and shows the first wrong lines; `rank` re-scores on
 enough. Passing needs every line right. A correct stand-in passes both sets;
 stand-ins with one typical bug (`-0`, 64-bit wraparound, right-to-left
 subtraction, no spaces) fail both, at 0.56–0.99.
+
+**json** works the same way, with 8 groups (literals, strings, unicode,
+nesting, whitespace, syntax errors, token errors, mixed). The reference agrees
+with Python's `json` module wherever their rules match, and every error offset
+is checked to be the first byte that cannot be extended into a valid line.
+Stand-ins with one typical bug (uppercase hex, `\/` kept, tab not
+whitespace, no depth limit, error offset off by one, every error at the end)
+fail both sets, at 0.70–0.995.
+
+### Does `lint` help? (json, Sonnet, 2026-12-18)
+
+Six Sonnet agents, each in a clean workspace with the same prompt. Three also
+had `lint`; in the other three it was removed. Each tool call was logged by
+the tool itself (`experiments/lintab.py`). All six passed the hidden lines.
+
+| Arm | Runs | Passed on the first `score` | `score` runs | Sizes (bytes) |
+|---|---|---|---|---|
+| with lint | 3 | 2 | 3, 1, 1 | 767, 849, 980 |
+| without | 3 | 3 | 1, 1, 1 | 994, 771, 899 |
+
+There is no measurable effect, because Sonnet barely makes the slips `lint`
+looks for: it planned every jump offset before typing and five of six
+programs worked the first time. The one miss (with lint) was a register
+overwritten in an error path, then a stale `jmp rel32` after a fix. Lint
+can't see the first one; it would have caught the second, but the agent did
+not run it again after editing. The run showed lint's limits more than its
+value. On these programs it reported a false error (fixed by following only
+possible branches) and stopped at jump tables (now followed). Where `lint`
+does earn its keep is in blind runs: on Sonnet's failed blind calc attempt it
+reports the SIGILL at the exact instruction where the real run crashes.
 
 Every picture scorer was calibrated before use. Correct implementations that differ in
 legitimate ways (float32, other rounding or fill rules, a sample of audio

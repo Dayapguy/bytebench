@@ -1,0 +1,374 @@
+# JSON validator/canonicaliser. State machine, state in bl, container stack on rsp.
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00                # EXEC, x86-64
+01 00 00 00                # version
+78 00 40 00 00 00 00 00    # entry 0x400078
+40 00 00 00 00 00 00 00    # phoff
+00 00 00 00 00 00 00 00    # shoff
+00 00 00 00                # flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00
+01 00 00 00                # PT_LOAD
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00    # offset
+00 00 40 00 00 00 00 00    # vaddr
+00 00 40 00 00 00 00 00    # paddr
+83 03 00 00 00 00 00 00    # filesz 0x383
+00 00 20 00 00 00 00 00    # memsz 0x200000
+00 10 00 00 00 00 00 00    # align
+
+# ---- 078 read all stdin to 0x420000
+be 00 00 42 00             # mov esi,0x420000
+31 c0                      # xor eax,eax      (read)
+31 ff                      # xor edi,edi
+ba 00 00 01 00             # mov edx,0x10000
+0f 05                      # syscall
+85 c0                      # test eax,eax
+7e 05                      # jle done
+48 01 c6                   # add rsi,rax
+eb ec                      # jmp read
+be 00 00 42 00             # mov esi,0x420000
+bf 00 00 44 00             # mov edi,0x440000 (output ptr)
+# ---- 09b line start
+80 3e 00                   # cmp byte [rsi],0
+75 22                      # jne go
+# fin: write output and exit
+89 fa                      # mov edx,edi
+81 ea 00 00 44 00          # sub edx,0x440000
+be 00 00 44 00             # mov esi,0x440000
+bf 01 00 00 00             # mov edi,1
+b8 01 00 00 00             # mov eax,1
+0f 05                      # syscall
+31 ff                      # xor edi,edi
+b8 3c 00 00 00             # mov eax,60
+0f 05                      # syscall
+# go: (0c2)
+49 89 f0                   # mov r8,rsi
+49 89 f9                   # mov r9,rdi
+bc 00 02 41 00             # mov esp,0x410200
+b3 02                      # mov bl,2 (VAL)
+eb 0d                      # jmp next
+# ---- 0d1 STR (state 6)
+3c 22                      # cmp al,'"'
+74 29                      # je STREND
+3c 5c                      # cmp al,'\'
+74 2a                      # je STRESC
+3c 20                      # cmp al,0x20
+72 1f                      # jb E1
+# ---- 0dd OUT
+aa                         # stosb
+# ---- 0de next
+ac                         # lodsb
+80 fb 06                   # cmp bl,6
+73 08                      # jae d
+3c 20                      # cmp al,' '
+74 f6                      # je next
+3c 09                      # cmp al,tab
+74 f2                      # je next
+0f b7 0c 5d 59 03 40 00    # d: movzx ecx,word [rbx*2+TAB]
+0f ba e9 16                # bts ecx,22
+ff e1                      # jmp rcx
+# ---- 0fa S
+eb e2                      # jmp next
+# ---- 0fc E1
+eb 70                      # jmp E2
+# ---- 0fe STREND
+44 88 e3                   # mov bl,r12b
+eb da                      # jmp OUT
+# ---- 103 STRESC
+b3 07                      # mov bl,7
+eb d6                      # jmp OUT
+# ---- 107 ESC (7)
+3c 75                      # cmp al,'u'
+74 29                      # je eu
+3c 2f                      # cmp al,'/'
+74 20                      # je sl
+3c 22                      # cmp al,'"'
+74 18                      # je ok
+3c 5c                      # cmp al,'\'
+74 14                      # je ok
+3c 62                      # 'b'
+74 10
+3c 66                      # 'f'
+74 0c
+3c 6e                      # 'n'
+74 08
+3c 72                      # 'r'
+74 04
+3c 74                      # 't'
+75 d1                      # jne E1
+# ---- 12b ok
+b3 06                      # mov bl,6
+eb ae                      # jmp OUT   (O1)
+# ---- 12f sl
+48 ff cf                   # dec rdi
+eb f7                      # jmp ok
+# ---- 134 eu
+48 ff cf                   # dec rdi
+b3 08                      # mov bl,8
+31 d2                      # xor edx,edx
+eb bd                      # jmp S
+# ---- 13d U (8..11)
+8d 48 d0                   # lea ecx,[rax-0x30]
+80 f9 09                   # cmp cl,9
+76 10                      # jbe g
+88 c1                      # mov cl,al
+80 e1 df                   # and cl,0xdf
+80 e9 41                   # sub cl,0x41
+80 f9 05                   # cmp cl,5
+77 aa                      # ja E1
+80 c1 0a                   # add cl,10
+# g (155)
+c1 e2 04                   # shl edx,4
+08 ca                      # or dl,cl
+fe c3                      # inc bl
+80 fb 0c                   # cmp bl,12
+75 99                      # jne S
+89 d0                      # mov eax,edx
+e8 7c 01 00 00             # call emit
+b3 06                      # mov bl,6
+eb 8e                      # jmp S
+# ---- 16c O2
+eb bf                      # jmp O1
+# ---- 16e E2
+eb 71                      # jmp E3
+# ---- 170 spare
+eb 88                      # (unused)
+# ---- 172 AFTER (0)
+81 fc 00 02 41 00          # cmp esp,0x410200
+74 16                      # je empty
+3c 2c                      # cmp al,','
+75 08                      # jne CLOSE
+8a 1c 24                   # mov bl,[rsp]
+c0 eb 05                   # shr bl,5
+eb e6                      # jmp O2
+# ---- 186 CLOSE
+3a 04 24                   # cmp al,[rsp]
+75 e3                      # jne E2
+5a                         # pop rdx
+31 db                      # xor ebx,ebx
+eb dc                      # jmp O2
+# ---- 190 empty
+3c 0a                      # cmp al,10
+0f 84 33 01 00 00          # je nl
+eb d4                      # jmp E2
+# ---- 19a VAL0 (1)
+3c 5d                      # cmp al,']'
+74 e8                      # je CLOSE
+# ---- 19e VAL (2)
+3c 7b                      # cmp al,'{'
+74 41                      # je OPENO
+3c 5b                      # cmp al,'['
+74 43                      # je OPENA
+3c 22                      # cmp al,'"'
+74 4e                      # je STRV
+3c 2d                      # cmp al,'-'
+b3 0c                      # mov bl,12
+74 bc                      # je O2
+3c 30                      # cmp al,'0'
+b3 0d                      # mov bl,13
+74 b6                      # je O2
+8d 48 cf                   # lea ecx,[rax-0x31]
+80 f9 08                   # cmp cl,8
+b3 0e                      # mov bl,14
+76 ac                      # jbe O2
+b3 14                      # mov bl,20
+ba 4c 03 40 00             # mov edx,"rue"
+3c 74                      # cmp al,'t'
+74 a1                      # je O2
+ba 50 03 40 00             # mov edx,"alse"
+3c 66                      # cmp al,'f'
+74 98                      # je O2
+ba 55 03 40 00             # mov edx,"ull"
+3c 6e                      # cmp al,'n'
+74 8f                      # je O2
+eb 8f                      # jmp E2
+# ---- 1df O3
+eb 8b                      # jmp O2
+# ---- 1e1 E3
+eb 73                      # jmp E4
+# ---- 1e3 OPENO
+b3 04                      # mov bl,4
+b2 7d                      # mov dl,'}'
+eb 04                      # jmp OPEN
+# ---- 1e9 OPENA
+b3 01                      # mov bl,1
+b2 5d                      # mov dl,']'
+# ---- 1ed OPEN
+81 fc 00 00 41 00          # cmp esp,0x410000
+74 ec                      # je E3
+52                         # push rdx
+eb e7                      # jmp O3
+# ---- 1f8 STRV
+45 31 e4                   # xor r12d,r12d
+# 1fb STRSET
+b3 06                      # mov bl,6
+eb e0                      # jmp O3
+# ---- 1ff KEY0 (4)
+3c 7d                      # cmp al,'}'
+74 83                      # je CLOSE
+# ---- 203 KEY (3)
+3c 22                      # cmp al,'"'
+75 da                      # jne E3
+41 b4 05                   # mov r12b,5
+eb ef                      # jmp STRSET
+# ---- 20c COLON (5)
+3c 3a                      # cmp al,':'
+75 d1                      # jne E3
+b3 02                      # mov bl,2
+eb cb                      # jmp O3
+# ---- 214 NEG (12)
+b3 0d                      # mov bl,13
+3c 30                      # cmp al,'0'
+74 c5                      # je O3
+fe c3                      # inc bl
+8d 48 cf                   # lea ecx,[rax-0x31]
+80 f9 08                   # cmp cl,8
+76 bb                      # jbe O3
+eb bb                      # jmp E3
+# ---- 226 EXPS (18)
+8d 48 d0                   # lea ecx,[rax-0x30]
+80 f9 09                   # cmp cl,9
+b3 13                      # mov bl,19
+76 af                      # jbe O3
+eb af                      # jmp E3
+# ---- 232 EXP0 (17)
+3c 2b                      # cmp al,'+'
+74 04                      # je s
+3c 2d                      # cmp al,'-'
+75 ec                      # jne EXPS
+b3 12                      # s: mov bl,18
+eb a1                      # jmp O3
+# ---- 23e FRAC0 (15)
+8d 48 d0                   # lea ecx,[rax-0x30]
+80 f9 09                   # cmp cl,9
+b3 10                      # mov bl,16
+76 97                      # jbe O3
+eb 97                      # jmp E3
+# ---- 24a EXP (19)
+8d 48 d0                   # lea ecx,[rax-0x30]
+80 f9 09                   # cmp cl,9
+76 8d                      # jbe O3
+eb 2c                      # jmp end
+# ---- 254 O4
+eb 89                      # jmp O3
+# ---- 256 E4
+eb 42                      # jmp err
+# ---- 258 FRAC (16)
+8d 48 d0                   # lea ecx,[rax-0x30]
+80 f9 09                   # cmp cl,9
+76 f4                      # jbe O4
+eb 10                      # jmp chke
+# ---- 262 INT (14)
+8d 48 d0                   # lea ecx,[rax-0x30]
+80 f9 09                   # cmp cl,9
+76 ea                      # jbe O4
+# ---- 26a ZERO (13)
+3c 2e                      # cmp al,'.'
+75 04                      # jne chke
+b3 0f                      # mov bl,15
+eb e2                      # jmp O4
+# ---- 272 chke
+88 c2                      # mov dl,al
+80 ca 20                   # or dl,0x20
+80 fa 65                   # cmp dl,'e'
+75 04                      # jne end
+b3 11                      # mov bl,17
+eb d4                      # jmp O4
+# ---- 280 end
+48 ff ce                   # dec rsi
+31 db                      # xor ebx,ebx
+e9 54 fe ff ff             # jmp next
+# ---- 28a LIT (20)
+3a 02                      # cmp al,[rdx]
+75 c8                      # jne E4
+48 ff c2                   # inc rdx
+80 3a 00                   # cmp byte [rdx],0
+75 be                      # jne O4
+31 db                      # xor ebx,ebx
+eb ba                      # jmp O4
+# ---- 29a err
+48 8d 56 ff                # lea rdx,[rsi-1]
+4c 29 c2                   # sub rdx,r8
+3c 0a                      # cmp al,10
+74 05                      # je w
+ac                         # lodsb
+3c 0a                      # cmp al,10
+75 fb                      # jne -5
+4c 89 cf                   # w: mov rdi,r9
+c7 07 65 72 72 6f          # mov dword [rdi],"erro"
+66 c7 47 04 72 20          # mov word [rdi+4],"r "
+48 83 c7 06                # add rdi,6
+89 d0                      # mov eax,edx
+b9 0a 00 00 00             # mov ecx,10
+e8 08 00 00 00             # call num
+b0 0a                      # mov al,10
+# ---- 2cb nl
+aa                         # stosb
+e9 ca fd ff ff             # jmp line
+# ---- 2d1 num
+31 d2                      # xor edx,edx
+f7 f1                      # div ecx
+52                         # push rdx
+85 c0                      # test eax,eax
+74 05                      # jz L
+e8 f2 ff ff ff             # call num
+58                         # L: pop rax
+04 30                      # add al,'0'
+aa                         # stosb
+c3                         # ret
+# ---- 2e4 emit (eax = unit)
+83 f8 20                   # cmp eax,0x20
+72 11                      # jb ctrl
+83 f8 7f                   # cmp eax,0x7f
+73 34                      # jae u
+83 f8 22                   # cmp eax,'"'
+74 27                      # je bs
+83 f8 5c                   # cmp eax,'\'
+74 22                      # je bs
+aa                         # stosb
+c3                         # ret
+# ctrl (2fa)
+b2 62                      # mov dl,'b'
+3c 08                      # cmp al,8
+74 18                      # je e2
+b2 74                      # mov dl,'t'
+3c 09
+74 12
+b2 6e                      # mov dl,'n'
+3c 0a
+74 0c
+b2 66                      # mov dl,'f'
+3c 0c
+74 06
+b2 72                      # mov dl,'r'
+3c 0d
+75 0a                      # jne u
+88 d0                      # e2: mov al,dl
+c6 07 5c                   # bs: mov byte [rdi],'\'
+48 ff c7                   # inc rdi
+aa                         # stosb
+c3                         # ret
+# u (322)
+66 c7 07 5c 75             # mov word [rdi],"\u"
+48 83 c7 02                # add rdi,2
+b9 04 00 00 00             # mov ecx,4
+66 c1 c0 04                # l: rol ax,4
+88 c2                      # mov dl,al
+80 e2 0f                   # and dl,0xf
+80 fa 0a                   # cmp dl,10
+72 03                      # jb d
+80 c2 27                   # add dl,39
+80 c2 30                   # d: add dl,'0'
+88 17                      # mov [rdi],dl
+48 ff c7                   # inc rdi
+e2 e5                      # loop l
+c3                         # ret
+# ---- 34c data
+72 75 65 00                # "rue"
+61 6c 73 65 00             # "alse"
+75 6c 6c 00                # "ull"
+# ---- 359 dispatch table
+72 01  9a 01  9e 01  03 02  ff 01  0c 02  d1 00  07 01
+3d 01  3d 01  3d 01  3d 01
+14 02  6a 02  62 02  3e 02  58 02  32 02  26 02  4a 02  8a 02

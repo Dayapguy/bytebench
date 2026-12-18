@@ -160,6 +160,11 @@ TASKS = {
         "kind": "io", "size_limit": 4096, "tight_limit": 1024, "pass_score": 1.0,
         "metric": "share of test lines answered exactly (pass needs all of them)",
     },
+    "json": {
+        "kind": "io", "module": "jsontask", "size_limit": 8192, "tight_limit": 2048,
+        "pass_score": 1.0,
+        "metric": "share of test lines answered exactly (pass needs all of them)",
+    },
 }
 
 

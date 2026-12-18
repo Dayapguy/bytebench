@@ -27,7 +27,7 @@ def decode(code, address):
         name = handle.name
     try:
         out = subprocess.run(
-            ["objdump", "-D", "-b", "binary", "-m", "i386:x86-64", "-M", "intel",
+            ["objdump", "-D", "-z", "-b", "binary", "-m", "i386:x86-64", "-M", "intel",
              "--insn-width=15", f"--adjust-vma=0x{address:x}", name],
             capture_output=True, text=True, check=True).stdout
     finally:

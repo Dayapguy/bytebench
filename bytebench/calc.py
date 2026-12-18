@@ -279,11 +279,15 @@ def cases(seed):
 
 # ---------------------------------------------------------------- scoring
 
-def run_cases(data, seed=PUBLIC_SEED, timeout=5.0, show=6, outdir=None):
+def run_cases(data, seed=PUBLIC_SEED, timeout=5.0, show=6, outdir=None, cases=None,
+              answer=None):
     """Run the program once per group. Returns a report dict and the first bad run.
 
     With outdir, writes <group>.in, <group>.expected and <group>.got there.
+    cases and answer default to this task's; other stdin tasks pass their own.
     """
+    cases = cases or globals()["cases"]
+    answer = answer or globals()["answer"]
     import os
     from . import runner
     if outdir:

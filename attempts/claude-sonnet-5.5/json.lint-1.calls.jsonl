@@ -1,0 +1,6 @@
+{"time": 1797589604.1, "argv": ["check", "json.hex"], "exit": 0}
+{"time": 1797589604.9, "argv": ["lint", "json.hex"], "exit": 0, "lint": [0, 4]}
+{"time": 1797589605.8, "argv": ["score", "json.hex", "--task", "json", "--out", "out"], "exit": 1, "passed": false, "right": 141}
+{"time": 1797589786.4, "argv": ["score", "json.hex", "--task", "json", "--out", "out"], "exit": 1, "passed": false, "right": 125}
+{"time": 1797589815.0, "argv": ["run", "json.hex", "--stdin", "t.txt", "--trace"], "exit": 1}
+{"time": 1797589839.1, "argv": ["score", "json.hex", "--task", "json", "--out", "out"], "exit": 0, "passed": true, "right": 200}

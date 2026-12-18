@@ -22,7 +22,6 @@ from . import disasm
 
 TOP = None                       # unknown value
 MASK = (1 << 64) - 1
-MAX_CALL_DEPTH = 16
 MAX_VISITS = 200_000             # safety net against a runaway analysis
 
 GPR = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
@@ -89,10 +88,35 @@ MULDIV = {"mul", "div", "idiv"}
 
 
 def _string_op(mnemonic):
-    for base in ("stos", "lods", "movs", "scas", "cmps"):
-        if mnemonic.startswith(base) and len(mnemonic) <= len(base) + 1:
-            return base
-    return None
+    """objdump writes string instructions by their base name: 'rep stos BYTE PTR [rdi],al'."""
+    return mnemonic if mnemonic in ("stos", "lods", "movs", "scas", "cmps") else None
+
+
+# instructions that leave the flags alone (a cmp/test result survives them)
+KEEPS_FLAGS = {"mov", "movabs", "movzx", "movsx", "movsxd", "lea", "push", "pop", "xchg", "nop",
+               "bswap", "not", "movd", "movq", "endbr64"}
+
+
+def _condition(cc, flags):
+    """Whether jcc with condition code cc jumps, given a cmp/test of known values;
+    None when it cannot be told (parity) or flags are unknown."""
+    kind, a, b, width = flags
+    sign = 1 << (width - 1)
+    mask = (1 << width) - 1
+    if kind == "cmp":
+        r = (a - b) & mask
+        sa, sb = (a - (1 << width) if a & sign else a), (b - (1 << width) if b & sign else b)
+        cf, of = a < b, not -sign <= sa - sb < sign
+    else:
+        r, cf, of = a & b, False, False
+    zf, sf = r == 0, bool(r & sign)
+    table = {"e": zf, "z": zf, "ne": not zf, "nz": not zf, "a": not cf and not zf,
+             "nbe": not cf and not zf, "ae": not cf, "nb": not cf, "nc": not cf, "b": cf,
+             "c": cf, "nae": cf, "be": cf or zf, "na": cf or zf, "g": not zf and sf == of,
+             "nle": not zf and sf == of, "ge": sf == of, "nl": sf == of, "l": sf != of,
+             "nge": sf != of, "le": zf or sf != of, "ng": zf or sf != of, "s": sf, "ns": not sf,
+             "o": of, "no": not of}
+    return table.get(cc)
 
 
 class Insn:
@@ -108,7 +132,7 @@ class Insn:
         text = re.sub(r"<[^>]*>", "", text).strip()
         words = text.split(" ", 1)
         self.prefixes = set()
-        while words and words[0] in _PREFIXES and len(words) > 1:
+        while words and (words[0] in _PREFIXES or words[0].startswith("rex")) and len(words) > 1:
             self.prefixes.add(words[0])
             words = words[1].split(" ", 1)
         self.mnemonic = words[0] if words else ""
@@ -231,6 +255,8 @@ def _join_value(a, b):
 
 def _join(old, new):
     regs = {r: _join_value(old.regs.get(r), new.regs.get(r)) for r in GPR}
+    if old.regs.get("_dead") is not None and old.regs.get("_dead") == new.regs.get("_dead"):
+        regs["_dead"] = old.regs["_dead"]
     slots = {}
     for off in old.slots.keys() & new.slots.keys():
         value = _join_value(old.slots[off], new.slots[off])
@@ -249,11 +275,15 @@ class Linter:
         self.mapped = []              # (lo, hi, writable) from mmap with a fixed address
         self.reached = set()
         self.functions = set()
+        self.aligned = []             # (insn, alignment needed, address, function, dead)
+        self.func = None
+        self.dead = None              # set on paths that exist only if an unknown syscall returns
 
     # ---- decoding -------------------------------------------------------
     def _segment(self, address):
         for seg in self.elf.loads():
-            if seg.vaddr <= address < seg.vaddr + seg.filesz:
+            lo, hi, _ = self.elf.page_span(seg)
+            if lo <= address < max(hi, seg.vaddr + seg.memsz):
                 return seg
         return None
 
@@ -263,9 +293,13 @@ class Linter:
         seg = self._segment(address)
         if seg is None or not seg.flags & 1:
             return None
-        offset = seg.offset + address - seg.vaddr
-        end = seg.offset + seg.filesz
-        for addr, raw, text in disasm.decode(self.elf.data[offset:end], address):
+        lo, hi, base = self.elf.page_span(seg)
+        if address >= hi:       # zero-filled memory past the file's pages: not real code
+            return None
+        offset = base + address - lo
+        code = self.elf.data[offset:base + hi - lo]       # the file bytes on the mapped pages
+        code += bytes(min(hi - address - len(code), 64))   # zero bytes past the file data
+        for addr, raw, text in disasm.decode(code, address):
             if addr in self.insns:
                 break
             self.insns[addr] = Insn(addr, raw, text)
@@ -273,7 +307,13 @@ class Linter:
 
     # ---- reporting ------------------------------------------------------
     def report(self, level, address, kind, message):
-        self.findings.setdefault((address, kind), (level, address, message))
+        if level == "error" and self.dead is not None:
+            level = "warn"
+            message += (f" (only if the syscall at 0x{self.dead:x} returns: rax is not known "
+                        "there, so it may be exit)")
+        old = self.findings.get((address, kind))
+        if old is None or (old[0] == "warn" and level == "error"):
+            self.findings[(address, kind)] = (level, address, message)
 
     def where(self, address):
         offset = self.elf.vaddr_to_offset(address)
@@ -319,42 +359,54 @@ class Linter:
         return TOP
 
     # ---- the analysis ---------------------------------------------------
+    # Each function is analysed once (not once per chain of calls), so recursive
+    # code such as a recursive-descent parser stays cheap. Inside a function,
+    # stack addresses count from the rsp it was entered with, and registers
+    # start as ("in", reg): "whatever the caller had in reg". When a function
+    # returns, its registers become a summary that each call site applies.
     def run(self):
         if self.elf.entry is None or not self.elf.ok:
             return self
+        top = self.elf.entry
         regs = {r: ("c", 0) for r in GPR}    # Linux zeroes the registers at entry
-        regs["rsp"] = ("s", 0)               # 16-byte aligned at entry
-        start = (self.elf.entry, ())
-        states = {start: State(regs, {})}
-        work = [start]
+        regs["rsp"] = ("s", 0)
+        self.align = {top: 0}                # entry rsp mod 16, per function (None: varies)
+        self.summary = {}                    # function -> registers at its returns
+        self.waiting = {}                    # function -> call points to resume
+        self.states = {(top, top): State(regs, {})}
+        self.work = [(top, top)]
         visits = 0
-        while work:
+        while self.work:
             visits += 1
             if visits > MAX_VISITS:
-                self.report("warn", start[0], "budget", "analysis stopped early (too many paths)")
+                self.report("warn", top, "budget", "analysis stopped early (too many paths)")
                 break
-            point = work.pop()
-            for nxt, new in self.step(point[0], point[1], states[point].copy()):
-                old = states.get(nxt)
-                if old is None:
-                    states[nxt] = new
-                    work.append(nxt)
-                    continue
-                if old.regs.get("rsp") != new.regs.get("rsp"):
-                    self._depth_mismatch(nxt[0], old, new)
-                    continue
-                merged = _join(old, new)
-                if merged.key() != old.key():
-                    states[nxt] = merged
-                    work.append(nxt)
+            point = self.work.pop()
+            for nxt, new in self.step(point[0], point[1], self.states[point].copy()):
+                self._arrive(nxt, new)
         self._check_memory()
+        self._check_alignment()
         self._check_overlap()
         return self
+
+    def _arrive(self, point, new):
+        old = self.states.get(point)
+        if old is None:
+            self.states[point] = new
+            self.work.append(point)
+            return
+        if old.regs.get("rsp") != new.regs.get("rsp"):
+            self._depth_mismatch(point[0], old, new)
+            return
+        merged = _join(old, new)
+        if merged.key() != old.key():
+            self.states[point] = merged
+            self.work.append(point)
 
     def _depth_mismatch(self, address, old, new):
         a, b = old.regs.get("rsp"), new.regs.get("rsp")
         if isinstance(a, tuple) and isinstance(b, tuple) and a[0] == b[0] == "s":
-            self.report("error", address, "depth",
+            self.report("warn", address, "depth",
                         f"paths arrive here with different stack depths (rsp = entry{a[1]:+d} "
                         f"and entry{b[1]:+d}): {abs(a[1] - b[1])} bytes pushed on one path are "
                         "not popped (a push or call inside a loop without its pop?)")
@@ -362,7 +414,7 @@ class Linter:
             self.report("warn", address, "depth",
                         "rsp is not known on every path into this instruction")
 
-    def step(self, address, calls, state):
+    def step(self, address, func, state):
         insn = self.insn(address)
         if insn is None:
             seg = self._segment(address)
@@ -371,6 +423,8 @@ class Linter:
                         f"execution reaches 0x{address:x}, {what}: that will crash (SIGSEGV)")
             return []
         self.reached.add(address)
+        self.func = func
+        self.dead = state.regs.get("_dead")
         m = insn.mnemonic
         if m == "(bad)" or m.startswith("(bad"):
             self.report("error", address, "bad", "these bytes do not decode to a valid instruction "
@@ -385,98 +439,180 @@ class Linter:
             return []
         self._reads(state, insn)
         self._memory_ops(state, insn)
+        flags = state.regs.pop("_flags", None)
+        if m in ("cmp", "test"):
+            self._set_flags(state, insn)
 
         if m == "syscall":
-            return self._syscall(state, insn, calls)
+            return self._syscall(state, insn, func)
         if m == "call":
-            return self._call(state, insn, calls)
+            return self._call(state, insn, func)
         if m == "ret":
-            return self._ret(state, insn, calls)
+            return self._ret(state, insn, func)
         if m == "jmp":
             target = insn.target()
-            if target is None:
-                target = self._indirect(state, insn)
-                if target is None:
-                    return []
-            return [((target, calls), state)]
+            targets = [target] if target is not None else self._indirect(state, insn)
+            return [((t, func), state.copy()) for t in targets]
         if m.startswith("j") or m.startswith("loop"):
             self._writes(state, insn)
             target = insn.target()
-            out = [((insn.next, calls), state)]
-            if target is not None:
-                out.append(((target, calls), state.copy()))
+            taken = _condition(m[1:], flags) if m.startswith("j") and flags else None
+            out = []
+            if taken is not True:
+                out.append(((insn.next, func), state))
+            if target is not None and taken is not False:
+                out.append(((target, func), state.copy()))
             return out
         self._writes(state, insn)
-        return [((insn.next, calls), state)]
+        if flags and m in KEEPS_FLAGS:
+            state.regs["_flags"] = flags
+        return [((insn.next, func), state)]
+
+    def _set_flags(self, state, insn):
+        ops = insn.operands
+        if len(ops) != 2:
+            return
+        width = None
+        for op in ops:
+            reg = _reg(op)
+            mem = _mem(op)
+            width = width or (reg[1] if reg else mem[0] if mem else None)
+        a, b = (self._const(self._value(state, op, insn)) for op in ops)
+        if width and a is not None and b is not None:
+            mask = (1 << width) - 1
+            state.regs["_flags"] = (insn.mnemonic, a & mask, b & mask, width)
 
     def _indirect(self, state, insn):
+        """Possible targets of an indirect jump or call: a known value, or every
+        entry of a jump table (read until an entry no longer points into code)."""
         operand = insn.operands[0] if insn.operands else ""
         reg = _reg(operand)
-        value = self._const(state.regs.get(reg[0])) if reg else None
-        if value is None:
-            self.report("warn", insn.address, "indirect",
-                        f"cannot follow '{insn.text}' (target not known here); "
-                        "that path is not checked further")
-        return value
+        value = state.regs.get(reg[0]) if reg else self._table_load(state, operand, insn)
+        if self._const(value) is not None:
+            return [self._const(value)]
+        if isinstance(value, tuple) and value[0] == "tbl":
+            targets = self._table_targets(value)
+            if targets:
+                return targets
+        self.report("warn", insn.address, "indirect",
+                    f"cannot follow '{insn.text}' (target not known here); "
+                    "that path is not checked further")
+        return []
 
-    def _call(self, state, insn, calls):
+    def _table_load(self, state, operand, insn, signed=False):
+        """("tbl", base, stride, size, signed, ops) for a load from base + index*stride
+        whose base is known and index is not: an entry of a table."""
+        mem = _mem(operand)
+        if not mem or mem[2] is None or mem[0] not in (1, 2, 4, 8):
+            return TOP
+        size, base, index, scale, disp = mem
+        known_index = self._const(state.regs.get(index))
+        if base == "rip":
+            start = insn.next + disp
+        elif base is None:
+            start = disp
+        else:
+            known = self._const(state.regs.get(base))
+            if known is None:
+                return TOP
+            start = known + disp
+        if known_index is not None:   # one entry, read from the file (tables are not written)
+            return ("tbl", (start + known_index * scale) & MASK, scale, size, signed, (), 1)
+        return ("tbl", start & MASK, scale, size, signed, (), 256)
+
+    def _table_targets(self, value):
+        _, start, stride, size, signed, ops, limit = value
+        targets = []
+        for i in range(limit):
+            offset = self.elf.vaddr_to_offset(start + i * stride)
+            if offset is None or offset + size > len(self.elf.data):
+                break
+            entry = int.from_bytes(self.elf.data[offset:offset + size], "little", signed=signed)
+            for op, k in ops:
+                entry = {"add": entry + k, "or": entry | k, "xor": entry ^ k,
+                         "and": entry & k}[op] & MASK
+            seg = self._segment(entry)
+            if seg is None or not seg.flags & 1 or entry >= self.elf.page_span(seg)[1]:
+                break
+            if entry not in targets:
+                targets.append(entry)
+        return targets
+
+    def _call(self, state, insn, func):
         target = insn.target()
         if target is None:
-            target = self._indirect(state, insn)
+            found = self._indirect(state, insn)
+            target = found[0] if len(found) == 1 else None
             if target is None:
-                self._clobber_unknown_call(state)
-                return [((insn.next, calls), state)]
-        if len(calls) >= MAX_CALL_DEPTH:
-            self.report("warn", insn.address, "deep", "calls nest too deeply to follow")
-            return []
+                for r in GPR:
+                    if r != "rsp":
+                        state.regs[r] = TOP
+                return [((insn.next, func), state)]
         self.functions.add(target)
         rsp = state.regs.get("rsp")
-        if isinstance(rsp, tuple) and rsp[0] == "s":
-            off = rsp[1] - 8
-            state.regs["rsp"] = ("s", off)
-            state.slots[off] = ("ret", insn.next)
-        else:
-            state.regs["rsp"] = TOP
-        return [((target, calls + (insn.next,)), state)]
-
-    @staticmethod
-    def _clobber_unknown_call(state):
+        known = isinstance(rsp, tuple) and rsp[0] == "s"
+        # the callee is entered with rsp = caller's rsp - 8
+        align = self.align.get(func)
+        entry_align = (align + rsp[1] - 8) % 16 if known and align is not None else None
+        if target not in self.align:
+            self.align[target] = entry_align
+            regs = {r: ("in", r) for r in GPR}
+            regs["rsp"] = ("s", 0)
+            self._arrive((target, target), State(regs, {0: ("ret",)}))
+        elif self.align[target] != entry_align:
+            self.align[target] = None
+        self.waiting.setdefault(target, set()).add((insn.address, func))
+        summary = self.summary.get(target)
+        if summary is None:
+            return []           # resumed once the callee has returned somewhere
+        after = state.copy()
         for r in GPR:
-            if r != "rsp":
-                state.regs[r] = TOP
+            value = summary.get(r)
+            if isinstance(value, tuple) and value[0] == "in":
+                value = state.regs.get(value[1])
+            elif isinstance(value, tuple) and value[0] == "s":
+                value = ("s", rsp[1] - 8 + value[1]) if known else TOP
+            after.regs[r] = value
+        if known:
+            after.slots = {o: v for o, v in state.slots.items() if o >= rsp[1]}
+        return [((insn.next, func), after)]
 
-    def _ret(self, state, insn, calls):
+    def _ret(self, state, insn, func):
+        if func == self.elf.entry:
+            self.report("error", insn.address, "ret0",
+                        "ret at the top level: the entry point was not called, so [rsp] holds "
+                        "argc, not a return address. End the program with exit (syscall 60)")
+            return []
         rsp = state.regs.get("rsp")
         if not (isinstance(rsp, tuple) and rsp[0] == "s"):
             self.report("warn", insn.address, "ret", "rsp is not known here; cannot check this ret")
             return []
         off = rsp[1]
-        slot = state.slots.get(off)
-        if not calls:
-            self.report("error", insn.address, "ret0",
-                        "ret at the top level: the entry point was not called, so [rsp] holds "
-                        "argc, not a return address. End the program with exit (syscall 60)")
+        if off != 0:
+            fix = (f"{-off} bytes pushed in this function are still on the stack"
+                   if off < 0 else f"{off} bytes too many were popped")
+            self.report("error", insn.address, "ret",
+                        f"ret would jump to the wrong place: the return address is at "
+                        f"rsp{-off:+d}, not at rsp; {fix}")
             return []
-        expected = calls[-1]
-        if isinstance(slot, tuple) and slot[0] == "ret" and slot[1] == expected:
-            state.regs["rsp"] = ("s", off + 8)
-            state.slots.pop(off, None)
-            return [((expected, calls[:-1]), state)]
-        home = [o for o, v in state.slots.items() if v == ("ret", expected)]
-        if home:
-            delta = home[0] - off
-            fix = (f"{delta} bytes pushed in this function are still on the stack"
-                   if delta > 0 else f"{-delta} bytes too many were popped")
+        if state.slots.get(0) != ("ret",):
             self.report("error", insn.address, "ret",
-                        f"ret would jump to the wrong place: the return address to 0x{expected:x} "
-                        f"is at rsp{delta:+d}, not at rsp; {fix}")
-        else:
-            self.report("error", insn.address, "ret",
-                        f"ret would jump to the wrong place: the return address to 0x{expected:x} "
-                        "is no longer on the stack (overwritten or popped)")
+                        "ret would jump to the wrong place: the return address at [rsp] was "
+                        "overwritten")
+            return []
+        exit_regs = dict(state.regs)
+        exit_regs["rsp"] = ("s", 8)
+        old = self.summary.get(func)
+        new = exit_regs if old is None else {r: _join_value(old.get(r), exit_regs.get(r))
+                                              for r in GPR}
+        if new != old:
+            self.summary[func] = new
+            for point in self.waiting.get(func, ()):
+                if point in self.states:
+                    self.work.append(point)
         return []
 
-    def _syscall(self, state, insn, calls):
+    def _syscall(self, state, insn, func):
         value = state.regs.get("rax")
         number = self._const(value)
         if isinstance(value, tuple) and value[0] == "sysret":
@@ -489,6 +625,8 @@ class Linter:
                         f"rax = {number} is not a Linux x86-64 syscall number (ENOSYS)")
         if number in EXITS:
             return []
+        if number is None and state.regs.get("_dead") is None:
+            state.regs["_dead"] = insn.address
         args = {r: state.regs.get(r) for r in ("rdi", "rsi", "rdx", "r10", "r8")}
         if number in (0, 1):    # read writes the buffer, write reads it
             buf, size = self._const(args["rsi"]), self._const(args["rdx"])
@@ -496,7 +634,7 @@ class Linter:
             if size is not None and isinstance(args["rsi"], tuple):
                 if buf is not None:
                     self.memory.append((buf, size, number == 0, insn.address,
-                                        f"the {name} buffer"))
+                                        f"the {name} buffer", self.dead))
         if number == 9:         # mmap at a fixed address adds memory the checker should know
             addr, size = self._const(args["rdi"]), self._const(args["rsi"])
             if addr and size:
@@ -504,7 +642,7 @@ class Linter:
         state.regs["rax"] = ("sysret", insn.address)
         state.regs["rcx"] = ("clob", insn.address)
         state.regs["r11"] = ("clob", insn.address)
-        return [((insn.next, calls), state)]
+        return [((insn.next, func), state)]
 
     # ---- register effects ----------------------------------------------
     def _reads(self, state, insn):
@@ -562,6 +700,9 @@ class Linter:
             a, b = _reg(ops[0]), _reg(ops[1])
             if a and b and a[1] == b[1] == 64:
                 regs[a[0]], regs[b[0]] = regs.get(b[0]), regs.get(a[0])
+            elif a and b and a[1] == b[1] == 32:
+                va, vb = self._value(state, ops[0], insn), self._value(state, ops[1], insn)
+                regs[a[0]], regs[b[0]] = vb, va
             else:
                 for r in (a, b):
                     if r:
@@ -582,8 +723,16 @@ class Linter:
         result = self._compute(state, insn, name, width)
         if width == 32 and isinstance(result, tuple) and result[0] == "c":
             result = ("c", result[1] & 0xFFFFFFFF)
-        elif width < 32 and m not in ("lea",):
-            result = TOP
+        elif width < 32:
+            old = self._const(regs.get(name))
+            new = self._const(result) if m in ("mov", "xor", "add", "sub", "and", "or",
+                                                "inc", "dec") else None
+            high = ops[0].strip() in ("ah", "bh", "ch", "dh")
+            if old is not None and new is not None and not high:
+                keep = MASK ^ ((1 << width) - 1)
+                result = ("c", (old & keep) | (new & ((1 << width) - 1)))
+            else:
+                result = TOP
         if name == "rsp" and result is TOP and regs.get("rsp") is not TOP:
             self.report("warn", insn.address, "rsp",
                         f"'{insn.text}' sets rsp to a value the checker cannot follow; "
@@ -594,6 +743,8 @@ class Linter:
         reg = _reg(operand)
         if reg:
             value = state.regs.get(reg[0])
+            if isinstance(value, tuple) and value[0] == "clob":
+                return TOP          # already reported where it was read
             if reg[1] == 64:
                 return value
             if reg[1] == 32 and self._const(value) is not None:
@@ -612,10 +763,28 @@ class Linter:
         m, ops = insn.mnemonic, insn.operands
         old = state.regs.get(name)
         src = ops[1] if len(ops) > 1 else None
+        if m in ("mov", "movabs", "movzx", "movsx", "movsxd") and src is not None and "[" in src:
+            table = self._table_load(state, src, insn, signed=m in ("movsx", "movsxd"))
+            if table is not TOP:
+                return table
         if m in ("mov", "movabs") and src is not None:
             return self._value(state, src, insn)
+        if isinstance(old, tuple) and old[0] == "tbl" and src is not None:
+            k = self._const(self._value(state, src, insn))
+            op = {"add": "add", "or": "or", "xor": "xor", "and": "and"}.get(m)
+            if m == "bts" and k is not None:
+                op, k = "or", 1 << (k & 63)
+            elif m == "sub" and k is not None:
+                op, k = "add", -k
+            if op and k is not None:
+                return old[:5] + (old[5] + ((op, k),), old[6])
+            return TOP
         if m == "lea" and src is not None:
             mem = _mem(src)
+            if mem and mem[1] and mem[2] is None and mem[1] != "rip":
+                base = state.regs.get(mem[1])
+                if isinstance(base, tuple) and base[0] == "tbl":
+                    return base[:5] + (base[5] + (("add", mem[4]),), base[6])
             return self._address(state, mem, insn) if mem else TOP
         if m in ("xor", "sub") and src == ops[0]:
             return ("c", 0)
@@ -694,7 +863,7 @@ class Linter:
                 size *= count
             self._alignment(insn, mem, addr)
             if isinstance(addr, tuple) and addr[0] == "c" and size:
-                self.memory.append((addr[1], size, write, insn.address, "this operand"))
+                self.memory.append((addr[1], size, write, insn.address, "this operand", self.dead))
 
     def _alignment(self, insn, mem, addr):
         m = insn.mnemonic
@@ -705,19 +874,30 @@ class Linter:
         elif not m.startswith("v") and size == 16 and m not in UNALIGNED_OK \
                 and not m.startswith("f") and m not in ("fxsave", "fxrstor"):
             need = 16
-        if need is None or not isinstance(addr, tuple) or addr[0] not in ("c", "s"):
-            return
-        misalign = addr[1] % need
-        if misalign:
-            where = (f"0x{addr[1]:x}" if addr[0] == "c"
-                     else f"rsp at entry{addr[1]:+d} (entry rsp is 16-byte aligned)")
-            self.report("error", insn.address, "align",
-                        f"{m} needs a {need}-byte aligned address, but the address is {where}, "
-                        f"{misalign} bytes off: this raises SIGSEGV. Use the unaligned form "
-                        "(movups/movdqu) or align the data")
+        if need is not None and isinstance(addr, tuple) and addr[0] in ("c", "s"):
+            self.aligned.append((insn, need, addr, self.func, self.dead))
+
+    def _check_alignment(self):
+        for insn, need, addr, func, self.dead in self.aligned:
+            if addr[0] == "c":
+                misalign, where = addr[1] % need, f"0x{addr[1]:x}"
+            else:
+                base = self.align.get(func)
+                if base is None:
+                    continue
+                misalign = (base + addr[1]) % need
+                where = (f"rsp at entry{addr[1]:+d} (entry rsp is 16-byte aligned)"
+                         if func == self.elf.entry else
+                         f"rsp{addr[1]:+d} relative to this function's entry, where rsp is "
+                         f"{base} bytes past a 16-byte boundary on every call")
+            if misalign:
+                self.report("error", insn.address, "align",
+                            f"{insn.mnemonic} needs a {need}-byte aligned address, but the "
+                            f"address is {where}, {misalign} bytes off: this raises SIGSEGV. "
+                            "Use the unaligned form (movups/movdqu) or align the data")
 
     def _check_memory(self):
-        for address, size, write, at, what in self.memory:
+        for address, size, write, at, what, self.dead in self.memory:
             seg = None
             for s in self.elf.loads():
                 if s.vaddr <= address and address + size <= s.vaddr + s.memsz:
@@ -737,6 +917,7 @@ class Linter:
                             "Set the W flag (2) in that segment's p_flags")
 
     def _check_overlap(self):
+        self.dead = None
         starts = sorted(self.reached)
         for a, b in zip(starts, starts[1:]):
             if b < self.insns[a].next:
