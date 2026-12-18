@@ -3,6 +3,8 @@
     python3 experiments/lintab.py prepare ROOT ARM MODEL N    # ARM: lint | nolint | blind | static
     python3 experiments/lintab.py collect ROOT [--copy]       # table; --copy saves into attempts/
 
+The task is json unless BYTEBENCH_TASK names another stdin task (e.g. lisp).
+
 Each run gets its own workspace ROOT/<arm>-<model>-<n>/ with the tools, the task
 text and examples/exit0.hex, and nothing else (no other solutions). In the
 nolint arm the lint command is removed. The blind and static arms test
@@ -20,7 +22,15 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TASK = "json"
+TASK = os.environ.get("BYTEBENCH_TASK", "json")   # e.g. BYTEBENCH_TASK=lisp
+
+
+def _module():
+    """The module that holds the task's reference and test generator."""
+    import importlib
+    sys.path.insert(0, ROOT)
+    tasks = importlib.import_module("bytebench.tasks").TASKS
+    return importlib.import_module("bytebench." + tasks[TASK].get("module", TASK))
 
 LOGGER = '''
 
@@ -134,7 +144,7 @@ def prepare_static(work, arm):
         handle.write(task)
     if arm == "static":
         shutil.copytree(os.path.join(ROOT, "bytebench"), os.path.join(work, "bytebench"),
-                        ignore=shutil.ignore_patterns("__pycache__", "jsontask.py"))
+                        ignore=shutil.ignore_patterns("__pycache__", _module().__name__.split(".")[-1] + ".py"))
         main = os.path.join(work, "bytebench", "__main__.py")
         with open(main, encoding="utf-8") as handle:
             source = handle.read()
@@ -155,7 +165,7 @@ def _hidden(path, public=False):
     out = subprocess.run([sys.executable, "-m", "bytebench", "score", path, "--task", TASK,
                           "--out", "/tmp/lintab-hidden", "--json", "--seed",
                           str(1 if public else
-                              __import__("bytebench.jsontask").jsontask.HIDDEN_SEED)],
+                              _module().HIDDEN_SEED)],
                          cwd=ROOT, capture_output=True, text=True)
     try:
         report = json.loads(out.stdout)

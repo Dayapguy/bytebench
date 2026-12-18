@@ -7,11 +7,21 @@ from test_bytebench import EXIT0, tiny_elf
 
 
 def _python_program(patch):
-    """A stand-in program: a python3 script that answers with the reference, after `patch`."""
+    """A stand-in program: a python3 script that answers with the reference, after `patch`.
+
+    The reference's source is embedded, so the script reads nothing from the
+    project folder: on WSL, imports from /mnt/c can stall for seconds and trip
+    the 5-second limit.
+    """
+    import base64
     import os
+    import zlib
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return (f"#!/usr/bin/python3\nimport sys\nsys.path.insert(0, {root!r})\n"
-            f"from bytebench import jsontask as j\n{patch}\n"
+    with open(os.path.join(root, "bytebench", "jsontask.py"), encoding="utf-8") as handle:
+        source = base64.b64encode(zlib.compress(handle.read().encode(), 9))   # fits the size limit
+    return ("#!/usr/bin/python3\nimport base64, sys, types, zlib\n"
+            f"j = types.ModuleType('jsontask')\nexec(zlib.decompress(base64.b64decode({source!r})), j.__dict__)\n"
+            f"{patch}\n"
             "for l in sys.stdin.read().split('\\n')[:-1]: print(j.canonical(l))\n").encode()
 
 

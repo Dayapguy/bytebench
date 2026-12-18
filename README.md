@@ -63,6 +63,7 @@ run the ones that crash, to confirm the real run agrees.
 | **intro** ([TASK.md](tasks/intro/TASK.md)) | 4,096-particle breathing torus plus a stereo synth, in one stream | 4,096 | 512 |
 | **demo** ([TASK.md](tasks/demo/TASK.md)) | 12 s, three scenes (plasma, shaded cube, 16,384-particle torus) plus lead, bass and noise drums | 16,384 | 2,048 |
 | **calc** ([TASK.md](tasks/calc/TASK.md)) | reads expressions from stdin (`+ - *`, brackets, unary minus, numbers up to 50 digits) and prints exact results up to 300 digits | 4,096 | 1,024 |
+| **lisp** ([TASK.md](tasks/lisp/TASK.md)) | an interpreter for a tiny Lisp read from stdin: integers, symbols, pairs, closures, `let`, `set!`, 19 built-ins, `error` and carry on | 16,384 | 4,096 |
 | **json** ([TASK.md](tasks/json/TASK.md)) | reads one JSON document per line and prints its canonical form (strings re-escaped, `\u` hex lowercase) or `error N` at the exact first bad byte | 8,192 | 2,048 |
 | **render** ([TASK.md](tasks/render/TASK.md)) | reads a 3D scene from stdin (camera, lights, fog, up to 8,192 flat or smooth triangles) and writes a greyscale PGM: perspective, near-plane clipping, depth buffer, smooth normals, diffuse and specular light, two-sided faces | 16,384 | 4,096 |
 
@@ -117,6 +118,20 @@ than 45 bytes of code. `lint` found no error in any of the static runs, so
 again there was nothing for it to catch. At this size (about 1.5 KB of
 hand-written code) even Haiku types correct machine code blind. If static
 checks matter, it will be on much larger programs.
+
+**lisp** runs 8 test programs (about 230 output lines) and compares every
+line. A correct stand-in passes both seeds; stand-ins with one classic
+interpreter bug (`()` treated as false, `let` as `let*`, `'x` printed for
+`(quote x)`, floor remainder, `eq?` by content, no list shorthand, stopping at
+the first error, `define` printing its name) fail both, at 0.42–0.996.
+
+**Blind probe (lisp, Haiku, 2026-12-18).** Five Haiku agents were asked to
+write the interpreter once without running it. None tried the whole task: two
+stopped with a 145-byte skeleton or nothing, saying an untested multi-KB
+program was not something they could type reliably, and three wrote 514–775
+byte subsets that only evaluate integers and `+ - *`. Those subsets ran
+without crashing and scored 0.15–0.19. So the first wall is not mistyped
+bytes, which `lint` could catch, but planning a program this large in one go.
 
 Every picture scorer was calibrated before use. Correct implementations that differ in
 legitimate ways (float32, other rounding or fill rules, a sample of audio

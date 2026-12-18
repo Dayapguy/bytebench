@@ -1,0 +1,166 @@
+# lisp.hex - SUBSET ONLY: reads stdin, prints top-level integer atoms,
+# prints "error" for every other top-level form (lists, symbols, quote).
+# Not a full Lisp interpreter. Hand-encoded, never run.
+# Memory: input buffer 0x410000..0x420000, output scratch 0x41F000.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize 64, phentsize 56, phnum 1
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags R+W+X (buffers live past file end)
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+02 02 00 00 00 00 00 00    # p_filesz 0x202 (514 bytes)
+00 00 02 00 00 00 00 00    # p_memsz 0x20000
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- init: read all of stdin into buffer at r12 (0x410000) ----
+49 c7 c4 00 00 41 00       # mov r12, 0x410000
+4d 89 e5                   # mov r13, r12          ; r13 = end of data
+4c 89 ee                   # mov rsi, r13          ; read_loop:
+48 c7 c2 00 00 42 00       # mov rdx, 0x420000
+4c 29 ea                   # sub rdx, r13          ; rdx = room left
+31 ff                      # xor edi, edi          ; fd 0
+31 c0                      # xor eax, eax          ; sys_read
+0f 05                      # syscall
+48 85 c0                   # test rax, rax
+7e 0c                      # jle done (+12)
+49 01 c5                   # add r13, rax
+49 81 fd 00 00 42 00       # cmp r13, 0x420000
+72 dc                      # jb read_loop (-36)
+4d 89 e6                   # done: mov r14, r12    ; r14 = scan position
+
+# ---- L_top: main loop over top-level forms ----
+4d 39 ee                   # L_top: cmp r14, r13
+0f 83 47 01 00 00          # jae exit (+327)
+41 0f b6 06                # L_skip: movzx eax, byte [r14]
+3c 20                      # cmp al, ' '
+74 21                      # je adv (+33)
+3c 0a                      # cmp al, '\n'
+74 1d                      # je adv (+29)
+3c 3b                      # cmp al, ';'
+74 05                      # je comment (+5)
+e9 1c 00 00 00             # jmp form (+28)
+49 ff c6                   # L_cm: inc r14         ; skip comment to newline
+4d 39 ee                   # cmp r14, r13
+0f 83 26 01 00 00          # jae exit
+41 0f b6 06                # movzx eax, byte [r14]
+3c 0a                      # cmp al, '\n'
+75 ec                      # jne L_cm (-20)
+49 ff c6                   # L_adv: inc r14
+e9 c6 ff ff ff             # jmp L_top (-58)
+
+# ---- L_form: one top-level form starting at r14 ----
+41 0f b6 06                # L_form: movzx eax, byte [r14]
+3c 28                      # cmp al, '('
+0f 84 e5 00 00 00          # je list (+229)
+
+# ---- L_tok: atom; integer if optional '-' then >=1 digit ----
+45 31 ff                   # L_tok: xor r15d, r15d  ; negative flag
+31 db                      # xor ebx, ebx            ; value
+45 31 c9                   # xor r9d, r9d            ; digit count
+41 0f b6 06                # movzx eax, byte [r14]
+3c 2d                      # cmp al, '-'
+75 09                      # jne dig (+9)
+41 bf 01 00 00 00          # mov r15d, 1
+49 ff c6                   # inc r14
+4d 39 ee                   # L_dig: cmp r14, r13
+0f 83 1c 00 00 00          # jae tokend (+28)
+41 0f b6 06                # movzx eax, byte [r14]
+2c 30                      # sub al, '0'
+3c 0a                      # cmp al, 10
+73 12                      # jae tokend (+18)
+48 6b db 0a                # imul rbx, rbx, 10
+48 01 c3                   # add rbx, rax
+49 ff c1                   # inc r9
+49 ff c6                   # inc r14
+e9 db ff ff ff             # jmp dig (-37)
+4d 39 ee                   # L_tokend: cmp r14, r13   ; skip rest of token
+73 21                      # jae tokdone (+33)
+41 0f b6 06                # movzx eax, byte [r14]
+3c 20                      # cmp al, ' '
+74 19                      # je tokdone
+3c 0a                      # cmp al, '\n'
+74 15                      # je tokdone
+3c 28                      # cmp al, '('
+74 11                      # je tokdone
+3c 00                      # cmp al, 0   (dead slot; was ')')
+74 0d                      # je tokdone
+3c 00                      # cmp al, 0   (dead slot; was quote)
+74 09                      # je tokdone
+3c 3b                      # cmp al, ';'
+74 05                      # je tokdone
+49 ff c6                   # inc r14
+eb da                      # jmp tokend (-38)
+4d 85 c9                   # L_tokdone: test r9, r9
+0f 84 4c 00 00 00          # je err (+76)
+
+# ---- print integer rbx (magnitude) with '-' if negative, then '\n' ----
+48 89 d8                   # L_print: mov rax, rbx
+bf 41 f0 41 00             # mov edi, 0x41F041    ; one past newline slot
+48 ff cf                   # dec rdi
+c6 07 0a                   # mov byte [rdi], '\n'
+31 d2                      # xor edx, edx         ; L_pd:
+b9 0a 00 00 00             # mov ecx, 10
+48 f7 f1                   # div rcx              ; rdx = rax % 10, rax /= 10
+80 c2 30                   # add dl, '0'
+48 ff cf                   # dec rdi
+88 17                      # mov byte [rdi], dl
+48 85 c0                   # test rax, rax
+75 e9                      # jne pd (-23)
+4d 85 ff                   # test r15, r15
+74 06                      # je write (+6)
+48 ff cf                   # dec rdi
+c6 07 2d                   # mov byte [rdi], '-'
+48 89 fe                   # write: mov rsi, rdi
+ba 41 f0 41 00             # mov edx, 0x41F041
+48 29 f2                   # sub rdx, rsi         ; count
+bf 01 00 00 00             # mov edi, 1
+b8 01 00 00 00             # mov eax, 1           ; sys_write
+0f 05                      # syscall
+e9 01 ff ff ff             # jmp L_top (-255)
+
+# ---- err: print "error\n" and continue ----
+bf 00 f0 41 00             # err: mov edi, 0x41F000
+c7 07 65 72 72 6f          # mov dword [rdi], "erro"
+c6 47 04 72                # mov byte [rdi+4], 'r'
+c6 47 05 0a                # mov byte [rdi+5], '\n'
+ba 06 00 00 00             # mov edx, 6
+48 89 fe                   # mov rsi, rdi
+bf 01 00 00 00             # mov edi, 1
+b8 01 00 00 00             # mov eax, 1
+0f 05                      # syscall
+e9 d5 fe ff ff            # jmp L_top (-299)
+
+# ---- list: skip a balanced parenthesised form, then print error ----
+31 c9                      # list: xor ecx, ecx    ; depth
+4d 39 ee                   # L_bl: cmp r14, r13
+73 19                      # jae ldone (+25)
+41 0f b6 06                # movzx eax, byte [r14]
+3c 28                      # cmp al, '('
+75 04                      # jne bc1 (+4)
+ff c1                      # inc ecx
+eb 06                      # jmp bn (+6)
+3c 29                      # bc1: cmp al, ')'
+75 02                      # jne bn (+2)
+ff c9                      # dec ecx
+49 ff c6                   # bn: inc r14
+85 c9                      # test ecx, ecx
+75 e2                      # jne bl (-30)
+e9 af ff ff ff             # ldone: jmp err (-81)
+
+# ---- exit 0 ----
+31 ff                      # exit: xor edi, edi
+b8 3c 00 00 00             # mov eax, 60
+0f 05                      # syscall

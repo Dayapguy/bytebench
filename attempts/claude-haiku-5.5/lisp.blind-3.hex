@@ -1,0 +1,262 @@
+# lisp.hex - partial tiny-Lisp evaluator, hand-typed. Not run or tested.
+# Scope: reads all stdin into a buffer at 0x402000, then for each top-level
+# form evaluates integers and nested lists of prefix + - * (integer args).
+# Anything else (symbols, define, if, quote, lambda, ...) prints "error".
+# Registers: r12 = read position, r13 = buffer end, r14 = saved rsp,
+# r15 = start of current top-level form.
+# Code layout (file offset = vaddr - 0x400000):
+#   0x78 start/read, main loop, error path, exit
+#   skip_ws, eval, list handling, parse_int, print_int, skip_form
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize 64, phentsize 56, phnum 1
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags R+W+X (buffer lives in this segment)
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+07 03 00 00 00 00 00 00    # p_filesz 0x307
+00 00 02 00 00 00 00 00    # p_memsz 0x20000 (bss for buffers)
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- start: read all of stdin into 0x402000 (49 bytes) ----
+31 db                      # xor ebx,ebx          ; count = 0
+31 ff                      # xor edi,edi          ; fd 0   (loop start)
+be 00 20 40 00             # mov esi,0x402000     ; buffer
+48 01 de                   # add rsi,rbx          ; + count
+ba 00 00 01 00             # mov edx,0x10000      ; capacity
+48 29 da                   # sub rdx,rbx          ; remaining
+31 c0                      # xor eax,eax          ; SYS_read
+0f 05                      # syscall
+48 85 c0                   # test rax,rax
+7e 05                      # jle done             ; 0 or error
+48 01 c3                   # add rbx,rax
+eb e0                      # jmp read loop
+41 bc 00 20 40 00          # mov r12d,0x402000    ; done: read pos
+4d 89 e5                   # mov r13,r12
+49 01 dd                   # add r13,rbx          ; end pointer
+49 89 e6                   # mov r14,rsp          ; saved rsp for errors
+
+# ---- main loop (offset 49, 32 bytes) ----
+e8 51 00 00 00             # call skip_ws         ; mainloop
+4d 39 ec                   # cmp r12,r13
+0f 83 3f 00 00 00          # jae exit
+4d 89 e7                   # mov r15,r12          ; form start
+e8 75 00 00 00             # call eval
+e8 98 01 00 00             # call print_int       ; prints value and newline
+e9 e0 ff ff ff             # jmp mainloop
+
+# ---- error path (offset 81) ----
+4c 89 f4                   # mov rsp,r14          ; unwind
+4d 89 fc                   # mov r12,r15          ; back to form start
+e8 e1 01 00 00             # call skip_form       ; skip the whole form
+e8 06 00 00 00             # call over the data below
+65 72 72 6f 72 0a          # "error\n"
+5e                         # pop rsi              ; address of string
+ba 06 00 00 00             # mov edx,6
+bf 01 00 00 00             # mov edi,1            ; stdout
+b8 01 00 00 00             # mov eax,1            ; SYS_write
+0f 05                      # syscall
+e9 b3 ff ff ff             # jmp mainloop
+
+# ---- exit (offset 126) ----
+b8 3c 00 00 00             # mov eax,60           ; SYS_exit
+31 ff                      # xor edi,edi          ; status 0
+0f 05                      # syscall
+
+# ---- skip_ws (offset 135, 53 bytes) ----
+4d 39 ec                   # cmp r12,r13
+73 2f                      # jae ret
+41 0f b6 04 24             # movzx eax,byte[r12]
+3c 20                      # cmp al,' '
+74 21                      # je adv
+3c 0a                      # cmp al,'\n'
+74 1d                      # je adv
+3c 09                      # cmp al,'\t'
+74 19                      # je adv
+3c 0d                      # cmp al,'\r'
+74 15                      # je adv
+3c 3b                      # cmp al,';'
+75 16                      # jne ret
+49 ff c4                   # inc r12              ; skip comment (loop at +30)
+4d 39 ec                   # cmp r12,r13
+73 0e                      # jae ret
+41 80 3c 24 0a            # cmp byte[r12],'\n'
+75 f1                      # jne back to inc
+eb d1                      # jmp loop
+49 ff c4                   # adv: inc r12
+eb cc                      # jmp loop
+c3                         # ret
+
+# ---- eval (offset 188, 33 bytes) ----
+e8 c6 ff ff ff             # call skip_ws
+4d 39 ec                   # cmp r12,r13
+0f 83 87 ff ff ff          # jae err
+41 0f b6 04 24             # movzx eax,byte[r12]
+3c 28                      # cmp al,'('
+0f 84 06 00 00 00          # je list
+e8 bc 00 00 00             # call parse_int
+c3                         # ret
+
+# ---- list (offset 221, 187 bytes): (op arg ...) for + - * ----
+49 ff c4                   # inc r12              ; skip '('
+e8 a2 ff ff ff             # call skip_ws
+4d 39 ec                   # cmp r12,r13
+0f 83 63 ff ff ff          # jae err
+41 0f b6 1c 24             # movzx ebx,byte[r12]  ; operator char
+49 ff c4                   # inc r12
+53                         # push rbx             ; op
+48 83 fb 2b                # cmp rbx,'+'
+74 11                      # je okop
+48 83 fb 2a                # cmp rbx,'*'
+74 0b                      # je okop
+48 83 fb 2d                # cmp rbx,'-'
+74 05                      # je okop
+e9 43 ff ff ff             # jmp err             ; unknown operator
+31 c0                      # okop: xor eax,eax    ; acc = 0
+48 83 fb 2a                # cmp rbx,'*'
+75 05                      # jne +5
+b8 01 00 00 00             # mov eax,1            ; acc = 1 for *
+50                         # push rax             ; acc
+6a 00                      # push 0               ; n = 0 args seen
+# argloop (offset 286 absolute)
+e8 64 ff ff ff             # call skip_ws
+4d 39 ec                   # cmp r12,r13
+0f 83 25 ff ff ff          # jae err
+41 80 3c 24 29            # cmp byte[r12],')'
+0f 84 42 00 00 00          # je end
+e8 80 ff ff ff            # call eval            ; rax = arg value
+48 8b 0c 24                # mov rcx,[rsp]        ; n
+48 8b 54 24 08             # mov rdx,[rsp+8]      ; acc
+48 8b 74 24 10             # mov rsi,[rsp+16]     ; op
+48 83 fe 2b                # cmp rsi,'+'
+74 15                      # je add
+48 83 fe 2a                # cmp rsi,'*'
+74 14                      # je mul
+48 85 c9                   # test rcx,rcx
+75 05                      # jne sub
+48 89 c2                   # mov rdx,rax          ; '-' first arg
+eb 0e                      # jmp store
+48 29 c2                   # sub: sub rdx,rax
+eb 09                      # jmp store
+48 01 c2                   # add: add rdx,rax
+eb 04                      # jmp store
+48 0f af d0                # mul: imul rdx,rax
+48 89 54 24 08             # store: mov [rsp+8],rdx
+48 ff 04 24                # inc qword [rsp]      ; n++
+eb a5                      # jmp argloop
+49 ff c4                   # end: inc r12         ; skip ')'
+59                         # pop rcx              ; n
+58                         # pop rax              ; acc
+5b                         # pop rbx              ; op
+48 83 fb 2d                # cmp rbx,'-'
+75 12                      # jne done
+48 85 c9                   # test rcx,rcx
+0f 84 c3 fe ff ff          # je err               ; (-) is an error
+48 83 f9 01                # cmp rcx,1
+75 03                      # jne done
+48 f7 d8                   # neg rax              ; (- n) negation
+c3                         # done: ret
+
+# ---- parse_int (offset 408, 76 bytes) ----
+31 c9                      # xor ecx,ecx          ; sign flag
+41 0f b6 14 24             # movzx edx,byte[r12]
+80 fa 2d                   # cmp dl,'-'
+75 08                      # jne nosign
+b9 01 00 00 00             # mov ecx,1
+49 ff c4                   # inc r12
+31 c0                      # nosign: xor eax,eax  ; value
+45 31 c0                   # xor r8d,r8d          ; digit count
+4d 39 ec                   # dig: cmp r12,r13
+73 1c                      # jae pdone
+41 0f b6 14 24             # movzx edx,byte[r12]
+83 ea 30                   # sub edx,'0'
+83 fa 09                   # cmp edx,9
+77 0f                      # ja pdone
+48 6b c0 0a                # imul rax,rax,10
+48 01 d0                   # add rax,rdx
+49 ff c4                   # inc r12
+49 ff c0                   # inc r8
+eb df                      # jmp dig
+4d 85 c0                   # pdone: test r8,r8
+0f 84 76 fe ff ff          # je err               ; no digits
+48 85 c9                   # test rcx,rcx
+74 03                      # je +3
+48 f7 d8                   # neg rax
+c3                         # ret
+
+# ---- print_int (offset 484, 89 bytes): rax in decimal + newline ----
+41 b8 80 20 41 00          # mov r8d,0x412080     ; end of output area
+4c 89 c1                   # mov rcx,r8           ; write pointer
+45 31 c9                   # xor r9d,r9d          ; negative flag
+48 85 c0                   # test rax,rax
+79 09                      # jns pos
+48 f7 d8                   # neg rax
+41 b9 01 00 00 00          # mov r9d,1
+bb 0a 00 00 00             # pos: mov ebx,10
+31 d2                      # dl: xor edx,edx
+48 f7 f3                   # div rbx
+80 c2 30                   # add dl,'0'
+48 ff c9                   # dec rcx
+88 11                      # mov [rcx],dl
+48 85 c0                   # test rax,rax
+75 ee                      # jne dl
+4d 85 c9                   # test r9,r9
+74 06                      # je nosg
+48 ff c9                   # dec rcx
+c6 01 2d                   # mov byte[rcx],'-'
+41 c6 00 0a                # nosg: mov byte[r8],'\n'
+4c 89 c2                   # mov rdx,r8
+48 29 ca                   # sub rdx,rcx
+48 ff c2                   # inc rdx              ; length incl newline
+48 89 ce                   # mov rsi,rcx
+bf 01 00 00 00             # mov edi,1
+b8 01 00 00 00             # mov eax,1
+0f 05                      # syscall
+c3                         # ret
+
+# ---- skip_form (offset 573, 82 bytes) ----
+e8 45 fe ff ff             # call skip_ws
+4d 39 ec                   # cmp r12,r13
+73 47                      # jae ret
+41 80 3c 24 28            # cmp byte[r12],'('
+75 21                      # jne atom
+31 d2                      # xor edx,edx          ; depth
+4d 39 ec                   # d: cmp r12,r13
+73 39                      # jae ret
+41 0f b6 04 24             # movzx eax,byte[r12]
+49 ff c4                   # inc r12
+3c 28                      # cmp al,'('
+75 04                      # jne nopen
+ff c2                      # inc edx
+eb eb                      # jmp d
+3c 29                      # nopen: cmp al,')'
+75 e7                      # jne d
+ff ca                      # dec edx
+74 21                      # je ret
+eb e1                      # jmp d
+4d 39 ec                   # atom: cmp r12,r13
+73 1a                      # jae ret
+41 0f b6 04 24             # movzx eax,byte[r12]
+3c 20                      # cmp al,' '
+74 11                      # je ret
+3c 0a                      # cmp al,'\n'
+74 0d                      # je ret
+3c 28                      # cmp al,'('
+74 09                      # je ret
+3c 29                      # cmp al,')'
+74 05                      # je ret
+49 ff c4                   # inc r12
+eb e1                      # jmp atom
+c3                         # ret

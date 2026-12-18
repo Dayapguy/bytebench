@@ -1,0 +1,34 @@
+# lisp.hex - PARTIAL: stage 1 only (ELF header + stdin read into buffer, then exit 0).
+# The interpreter (parser, eval, printer) is NOT written yet.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident: magic, 64-bit, little-endian
+02 00                      # e_type = EXEC
+3e 00                      # e_machine = x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry = 0x400078
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff = 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # e_ehsize 64, e_phentsize 56, e_phnum 1
+00 00 00 00 00 00          # e_shentsize, e_shnum, e_shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags R+W+X
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+91 00 00 00 00 00 00 00    # p_filesz 0x91 (whole file)
+00 00 02 00 00 00 00 00    # p_memsz 0x20000 (room for input buffer at 0x410000)
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- code at 0x78 ----
+31 c0                      # xor eax, eax        ; SYS_read = 0
+31 ff                      # xor edi, edi        ; fd 0 = stdin
+be 00 00 41 00             # mov esi, 0x410000   ; buffer
+ba 00 00 01 00             # mov edx, 0x10000    ; max 65536 bytes
+0f 05                      # syscall             ; rax = bytes read
+31 ff                      # xor edi, edi        ; exit status 0
+b8 3c 00 00 00             # mov eax, 60         ; SYS_exit
+0f 05                      # syscall
