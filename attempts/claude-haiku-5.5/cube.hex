@@ -1,0 +1,168 @@
+# Rotating wireframe cube, x87 FPU for sin/cos and projection.
+# Layout: ELF header 0x00, phdr 0x40, constants 0x78, code 0xA8 (vaddr 0x4000A8).
+# Bss-like area (memsz 0x6000): buffer 0x401000..0x405000, variables at 0x405000+.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # EXEC, x86-64, version
+a8 00 40 00 00 00 00 00                           # e_entry 0x4000a8
+40 00 00 00 00 00 00 00                           # e_phoff 64
+00 00 00 00 00 00 00 00                           # e_shoff 0
+00 00 00 00                                       # e_flags
+40 00 38 00 01 00 00 00 00 00 00 00               # ehsize, phentsize 1, shentsize/num/strndx 0
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00 07 00 00 00                           # PT_LOAD, R+W+X
+00 00 00 00 00 00 00 00                           # p_offset 0
+00 00 40 00 00 00 00 00                           # p_vaddr 0x400000
+00 00 40 00 00 00 00 00                           # p_paddr
+4f 03 00 00 00 00 00 00                           # p_filesz 847
+00 60 00 00 00 00 00 00                           # p_memsz 0x6000
+00 10 00 00 00 00 00 00                           # p_align
+
+# ---- constants at 0x78 ----
+00 00 00 00 00 00 f0 bf                           # 0x78 double -1.0 (M[0])
+00 00 00 00 00 00 f0 3f                           # 0x80 double +1.0 (M[1])
+00 00 00 00 00 00 50 40                           # 0x88 double 64.0
+00 00 00 00 00 00 10 40                           # 0x90 double 4.0
+18 2d 44 54 fb 21 b9 3f                           # 0x98 double pi/32
+00 00 00 00 00 00 80 3f                           # 0xa0 double 1/128
+
+# ---- code at 0xa8 ----
+# frame loop start
+bf 00 10 40 00             # mov edi, 0x401000
+b9 00 40 00 00             # mov ecx, 0x4000
+31 c0                      # xor eax, eax
+f3 aa                      # rep stosb (clear frame)
+db 04 25 00 50 40 00       # fild dword [FR]
+dc 0c 25 98 00 40 00       # fmul qword [pi/32]      ; theta
+d9 fb                      # fsincos                 ; st0=cos st1=sin
+dd 1c 25 08 50 40 00       # fstp qword [C]
+dd 1c 25 10 50 40 00       # fstp qword [S]
+31 f6                      # xor esi, esi            ; vertex index v
+# vertex loop (L_v)
+89 f0                      # mov eax, esi
+83 e0 01                   # and eax, 1
+dd 04 c5 78 00 40 00       # fld qword [M + rax*8]
+dd 1c 25 18 50 40 00       # fstp qword [X]
+89 f0                      # mov eax, esi
+d1 e8                      # shr eax, 1
+83 e0 01                   # and eax, 1
+dd 04 c5 78 00 40 00       # fld qword [M + rax*8]
+dd 1c 25 20 50 40 00       # fstp qword [Y]
+89 f0                      # mov eax, esi
+c1 e8 02                   # shr eax, 2
+83 e0 01                   # and eax, 1
+dd 04 c5 78 00 40 00       # fld qword [M + rax*8]
+dd 1c 25 28 50 40 00       # fstp qword [Z]
+# A: XP = X*C + Z*S
+dd 04 25 28 50 40 00       # fld [Z]
+dc 0c 25 10 50 40 00       # fmul [S]
+dd 1c 25 58 50 40 00       # fstp [T]
+dd 04 25 18 50 40 00       # fld [X]
+dc 0c 25 08 50 40 00       # fmul [C]
+dc 04 25 58 50 40 00       # fadd [T]
+dd 1c 25 30 50 40 00       # fstp [XP]
+# B: ZP = Z*C - X*S
+dd 04 25 18 50 40 00       # fld [X]
+dc 0c 25 10 50 40 00       # fmul [S]
+dd 1c 25 58 50 40 00       # fstp [T]
+dd 04 25 28 50 40 00       # fld [Z]
+dc 0c 25 08 50 40 00       # fmul [C]
+dc 24 25 58 50 40 00       # fsub [T]
+dd 1c 25 38 50 40 00       # fstp [ZP]
+# C: YP = Y*C - ZP*S
+dd 04 25 38 50 40 00       # fld [ZP]
+dc 0c 25 10 50 40 00       # fmul [S]
+dd 1c 25 58 50 40 00       # fstp [T]
+dd 04 25 20 50 40 00       # fld [Y]
+dc 0c 25 08 50 40 00       # fmul [C]
+dc 24 25 58 50 40 00       # fsub [T]
+dd 1c 25 40 50 40 00       # fstp [YP]
+# D: D = Y*S + ZP*C + 4
+dd 04 25 20 50 40 00       # fld [Y]
+dc 0c 25 10 50 40 00       # fmul [S]
+dd 1c 25 58 50 40 00       # fstp [T]
+dd 04 25 38 50 40 00       # fld [ZP]
+dc 0c 25 08 50 40 00       # fmul [C]
+dc 04 25 58 50 40 00       # fadd [T]
+dc 04 25 90 00 40 00       # fadd [4.0]
+dd 1c 25 48 50 40 00       # fstp [D]
+# E: Q = 64 / D
+dd 04 25 88 00 40 00       # fld [64.0]
+dc 34 25 48 50 40 00       # fdiv [D]
+dd 1c 25 50 50 40 00       # fstp [Q]
+# F: PX[v] = 64 + XP*Q
+dd 04 25 30 50 40 00       # fld [XP]
+dc 0c 25 50 50 40 00       # fmul [Q]
+dc 04 25 88 00 40 00       # fadd [64.0]
+dd 1c f5 00 51 40 00       # fstp qword [PX + rsi*8]
+# G: PY[v] = 64 - YP*Q
+dd 04 25 40 50 40 00       # fld [YP]
+dc 0c 25 50 50 40 00       # fmul [Q]
+dc 2c 25 88 00 40 00       # fsubr [64.0]            ; 64 - st0
+dd 1c f5 40 51 40 00       # fstp qword [PY + rsi*8]
+ff c6                      # inc esi
+83 fe 08                   # cmp esi, 8
+0f 82 9f fe ff ff          # jb L_v
+
+# edge phase
+31 f6                      # xor esi, esi            ; v
+# L_ev:
+31 ed                      # xor ebp, ebp            ; k = 0
+# L_ek:
+bf 01 00 00 00             # mov edi, 1
+89 e9                      # mov ecx, ebp
+d3 e7                      # shl edi, cl             ; bit = 1<<k
+31 f7                      # xor edi, esi            ; p = v ^ bit
+dd 04 f5 00 51 40 00       # fld [PX + esi*8]
+dd 1c 25 60 50 40 00       # fstp [CX]
+dd 04 f5 40 51 40 00       # fld [PY + esi*8]
+dd 1c 25 68 50 40 00       # fstp [CY]
+dd 04 fd 00 51 40 00       # fld [PX + edi*8]
+dc 24 f5 00 51 40 00       # fsub [PX + esi*8]
+dc 0c 25 a0 00 40 00       # fmul [1/128]
+dd 1c 25 70 50 40 00       # fstp [DXs]
+dd 04 fd 40 51 40 00       # fld [PY + edi*8]
+dc 24 f5 40 51 40 00       # fsub [PY + esi*8]
+dc 0c 25 a0 00 40 00       # fmul [1/128]
+dd 1c 25 78 50 40 00       # fstp [DYs]
+bb 81 00 00 00             # mov ebx, 129
+# L_s: plot round(cursor), advance
+dd 04 25 60 50 40 00       # fld [CX]
+db 1c 25 80 50 40 00       # fistp dword [IX]
+dd 04 25 68 50 40 00       # fld [CY]
+db 1c 25 84 50 40 00       # fistp dword [IY]
+8b 04 25 84 50 40 00       # mov eax, [IY]
+c1 e0 07                   # shl eax, 7
+03 04 25 80 50 40 00       # add eax, [IX]
+c6 80 00 10 40 00 01       # mov byte [rax + 0x401000], 1
+dd 04 25 60 50 40 00       # fld [CX]
+dc 04 25 70 50 40 00       # fadd [DXs]
+dd 1c 25 60 50 40 00       # fstp [CX]
+dd 04 25 68 50 40 00       # fld [CY]
+dc 04 25 78 50 40 00       # fadd [DYs]
+dd 1c 25 68 50 40 00       # fstp [CY]
+ff cb                      # dec ebx
+0f 85 9a ff ff ff          # jnz L_s
+ff c5                      # inc ebp
+83 fd 03                   # cmp ebp, 3
+0f 82 2b ff ff ff          # jb L_ek
+ff c6                      # inc esi
+83 fe 08                   # cmp esi, 8
+0f 82 1e ff ff ff          # jb L_ev
+
+# write frame
+b8 01 00 00 00             # mov eax, 1 (write)
+bf 01 00 00 00             # mov edi, 1 (stdout)
+be 00 10 40 00             # mov esi, 0x401000
+ba 00 40 00 00             # mov edx, 16384
+0f 05                      # syscall
+ff 04 25 00 50 40 00       # inc dword [FR]
+83 3c 25 00 50 40 00 40    # cmp dword [FR], 64
+0f 85 62 fd ff ff          # jne L_frame
+
+# exit(0)
+31 ff                      # xor edi, edi
+b8 3c 00 00 00             # mov eax, 60
+0f 05                      # syscall

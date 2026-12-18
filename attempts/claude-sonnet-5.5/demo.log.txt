@@ -1,0 +1,1 @@
+run 1: PASS plasma 1.0000 cube 0.9992 torus 1.0000 audio 0.9888 (L 0.9777 R 0.9998) size 1570; first full version (x87 float32, ray-box cube)

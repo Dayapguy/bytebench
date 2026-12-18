@@ -1,0 +1,31 @@
+# Writes 64 blank 128x128 frames (all zero) to stdout, then exits 0.
+# Runs the cube task end to end and scores 0: a check that the harness works.
+# The frame buffer is zero-filled memory past the file bytes (memsz > filesz).
+
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # EXEC, x86-64, version
+78 00 40 00 00 00 00 00                           # e_entry 0x400078
+40 00 00 00 00 00 00 00                           # e_phoff 64
+00 00 00 00 00 00 00 00 00 00 00 00               # e_shoff, e_flags
+40 00 38 00 01 00 00 00 00 00 00 00               # sizes, 1 program header
+
+01 00 00 00 07 00 00 00                           # PT_LOAD, flags R+W+X (code and buffer share it)
+00 00 00 00 00 00 00 00                           # p_offset 0
+00 00 40 00 00 00 00 00                           # p_vaddr 0x400000
+00 00 40 00 00 00 00 00                           # p_paddr
+a0 00 00 00 00 00 00 00                           # p_filesz 0xa0
+00 50 00 00 00 00 00 00                           # p_memsz 0x5000: buffer at 0x401000..0x405000
+00 10 00 00 00 00 00 00                           # p_align
+
+# code at 0x400078
+bb 40 00 00 00             # mov ebx, 64          ; frames left
+b8 01 00 00 00             # loop: mov eax, 1     ; write
+bf 01 00 00 00             # mov edi, 1           ; stdout
+be 00 10 40 00             # mov esi, 0x401000    ; buffer
+ba 00 40 00 00             # mov edx, 16384       ; one frame
+0f 05                      # syscall
+ff cb                      # dec ebx
+75 e6                      # jnz loop (-26)
+31 ff                      # xor edi, edi
+b8 3c 00 00 00             # mov eax, 60          ; exit(0)
+0f 05                      # syscall

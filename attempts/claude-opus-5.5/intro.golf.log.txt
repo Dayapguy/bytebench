@@ -1,0 +1,5 @@
+run 1: PASS, score 0.9953 (video 1.0000, audio 0.9953), 355 bytes, fresh design: phdr at 0x30 overlap, x87 with c/s/theta on FPU stack, a-theta trick, integer phase table, single write
+run 2: PASS, score 0.9953, 322 bytes, two-pass LCG body with integer theta shift (no call/TH), r on FPU stack, init in header holes, repne scasb skip, bts/lea init, sub+imul -2 envelope
+run 3: FAIL, score 0.8083 (video 0.8083), 311 bytes, removed brightness saturation (needed!) + exit xchg trick + filesz/memsz jump chain
+run 4: PASS, score 0.9953 (video 1.0, audio 0.9953), 315 bytes, saturation restored; frame path through header (fild/fmul/push in phdr, filesz/memsz as jmps), exit via xchg eax,edi + mov al,60
+run 5: PASS, score 0.9953 (video 0.9997, audio 0.9953), 312 bytes, 2-pass control by LCG parity + xor edx,[F] shift, neg dword for left, exit via last L=2 in edx

@@ -1,0 +1,201 @@
+# ELF header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+c8 00 40 00 00 00 00 00    # entry 0x4000C8
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# program header
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+3e 03 00 00 00 00 00 00    # filesz
+00 60 00 00 00 00 00 00    # memsz
+00 10 00 00 00 00 00 00
+# constants at 0x400078 (rbp)
+00 00 00 00 00 00 10 40    # +00 4.0
+00 00 00 00 00 00 50 40    # +08 64.0
+00 00 00 00 00 00 d0 bf    # +10 -0.25
+00 00 00 00 00 e0 6a 40    # +18 215.0
+00 00 00 00 00 00 08 40    # +20 3.0
+00 00 00 00 00 00 44 40    # +28 40.0
+00 00 00 00 00 00 a0 3f    # +30 1/32
+00 20 60 40  10 30 70 50  00 10 50 40  20 30 70 60  00 10 30 20  40 50 70 60  # +38 face corners*16
+# code at 0x4000C8
+bd 78 00 40 00             # mov ebp,0x400078
+bb 80 10 40 00             # mov ebx,0x401080
+45 31 e4                   # xor r12d,r12d
+# frame_loop
+44 89 63 e8                # mov [rbx-0x18],r12d
+db 43 e8                   # fild dword
+d9 eb                      # fldpi
+de c9                      # fmulp
+dc 4d 30                   # fmul 1/32
+d9 fb                      # fsincos
+dd 5b 80                   # fstp c
+dd 5b 88                   # fstp s
+f2 0f 10 43 80             # movsd xmm0,c
+f2 0f 10 4b 88             # movsd xmm1,s
+f2 0f 11 43 90             # R00=c
+f2 0f 11 4b a0             # R02=s
+f2 0f 11 43 b0             # R11=c
+f2 0f 11 4b c8             # R21=s
+66 0f 28 d1
+f2 0f 59 d1
+f2 0f 11 53 a8             # R10=s*s
+66 0f 28 d0
+f2 0f 59 d0
+f2 0f 11 53 d0             # R22=c*c
+66 0f 57 d2
+f2 0f 5c d0
+f2 0f 59 d1
+f2 0f 11 53 b8             # R12=-cs
+f2 0f 11 53 c0             # R20=-cs
+31 f6                      # xor esi,esi
+# corner_loop
+66 0f 57 c0
+66 0f 57 c9
+66 0f 57 d2
+4c 8d 43 90                # lea r8,[rbx-0x70]
+89 f2                      # mov edx,esi
+b9 03 00 00 00             # mov ecx,3
+# col_loop
+89 d0
+83 e0 01
+8d 04 45 ff ff ff ff
+f2 0f 2a d8
+f2 41 0f 10 20
+f2 0f 59 e3
+f2 0f 58 c4
+f2 41 0f 10 60 18
+f2 0f 59 e3
+f2 0f 58 cc
+f2 41 0f 10 60 30
+f2 0f 59 e3
+f2 0f 58 d4
+49 83 c0 08
+d1 ea
+ff c9
+75 bd
+# project
+f2 0f 58 55 00
+f2 0f 10 6d 08
+f2 0f 5e ea
+f2 0f 59 c5
+f2 0f 59 cd
+f2 0f 58 45 08
+f2 0f 10 5d 08
+f2 0f 5c d9
+89 f0
+c1 e0 04
+f2 0f 11 04 03
+f2 0f 11 5c 03 08
+ff c6
+83 fe 08
+0f 82 67 ff ff ff
+# faces
+31 f6
+# face_loop
+89 f0
+d1 e8
+4c 8d 44 c3 90
+89 f0
+83 e0 01
+8d 04 45 ff ff ff ff
+f2 0f 2a d8
+f2 41 0f 10 50 30
+f2 0f 59 d3
+31 c0
+66 0f 2f 55 10
+73 38
+f2 41 0f 10 40 18
+f2 41 0f 5c 00
+f2 41 0f 5c 40 30
+f2 0f 59 c3
+66 0f 57 c9
+f2 0f 5f c1
+f2 0f 59 45 18
+f2 0f 10 4d 20
+f2 0f 51 c9
+f2 0f 5e c1
+f2 0f 58 45 28
+f2 0f 2d c0
+# store
+88 44 33 e0
+ff c6
+83 fe 06
+72 91
+# pixels
+bf 00 20 40 00
+45 31 ed
+# py_loop
+f2 41 0f 2a fd
+45 31 f6
+# px_loop
+f2 41 0f 2a f6
+31 d2
+31 f6
+# fface_loop
+0f b6 44 33 e0
+85 c0
+74 7b
+4c 8d 4c b5 38
+66 0f 57 e4
+66 0f 57 ed
+31 c9
+# cross_loop
+41 0f b6 04 09
+44 8d 41 01
+41 83 e0 03
+47 0f b6 04 01
+f2 42 0f 10 04 03
+f2 0f 5c 04 03
+f2 42 0f 10 4c 03 08
+f2 0f 5c 4c 03 08
+66 0f 28 d7
+f2 0f 5c 54 03 08
+f2 0f 59 c2
+66 0f 28 de
+f2 0f 5c 1c 03
+f2 0f 59 cb
+f2 0f 5c c1
+f2 0f 5d e0
+f2 0f 5f e8
+ff c1
+83 f9 04
+72 a8
+f2 0f 59 e5
+66 0f 57 c0
+66 0f 2f e0
+72 06
+8a 54 33 e0
+eb 0b
+# next_face
+ff c6
+83 fe 06
+0f 82 71 ff ff ff
+# got_pixel
+88 17
+48 ff c7
+41 ff c6
+41 81 fe 80 00 00 00
+0f 82 53 ff ff ff
+41 ff c5
+41 81 fd 80 00 00 00
+0f 82 3b ff ff ff
+# write frame
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 20 40 00
+ba 00 40 00 00
+0f 05
+41 ff c4
+41 83 fc 40
+0f 82 a0 fd ff ff
+# exit
+31 ff
+b8 3c 00 00 00
+0f 05

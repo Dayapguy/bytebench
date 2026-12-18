@@ -1,0 +1,153 @@
+# Rotating wireframe cube, x86-64 Linux, written byte by byte by Claude Opus 5.5.
+# Memory (one RWX segment at 0x400000, zero-filled past the file):
+#   0x407000 f (dword)   0x407004 32 (dword)   0x407008 cos   0x407010 sin (doubles)
+#   0x407100 projected points: 8 x (sx dword, sy dword)
+#   0x408000 frame buffer, 16384 bytes
+# Registers: ebp = frame, ebx = vertex / edge-start vertex, ecx = edge bit.
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # EXEC, x86-64, version 1
+78 00 40 00 00 00 00 00                           # e_entry 0x400078
+40 00 00 00 00 00 00 00                           # e_phoff 64
+00 00 00 00 00 00 00 00 00 00 00 00               # e_shoff 0, e_flags 0
+40 00 38 00 01 00 00 00 00 00 00 00               # ehsize 64, phentsize 56, phnum 1
+# ---- program header ----
+01 00 00 00 07 00 00 00                           # PT_LOAD, RWX
+00 00 00 00 00 00 00 00                           # p_offset 0
+00 00 40 00 00 00 00 00                           # p_vaddr 0x400000
+00 00 40 00 00 00 00 00                           # p_paddr
+3e 02 00 00 00 00 00 00                           # p_filesz 0x23e (574)
+00 c0 00 00 00 00 00 00                           # p_memsz 0xc000
+00 10 00 00 00 00 00 00                           # p_align
+
+# ---- code, rel 0 = 0x400078 ----
+31 ed                          # xor ebp, ebp
+# frame: (rel 2)
+bf 00 80 40 00                 # mov edi, 0x408000
+b9 00 40 00 00                 # mov ecx, 16384
+31 c0                          # xor eax, eax
+f3 aa                          # rep stosb             ; clear frame
+89 2c 25 00 70 40 00           # mov [0x407000], ebp
+c7 04 25 04 70 40 00 20 00 00 00   # mov dword [0x407004], 32
+d9 eb                          # fldpi
+da 0c 25 00 70 40 00           # fimul dword [0x407000]
+da 34 25 04 70 40 00           # fidiv dword [0x407004]   ; theta = pi*f/32
+d9 fb                          # fsincos               ; st0 = cos, st1 = sin
+dd 1c 25 08 70 40 00           # fstp qword [0x407008]
+dd 1c 25 10 70 40 00           # fstp qword [0x407010]
+f2 0f 10 04 25 08 70 40 00     # movsd xmm0, [0x407008] ; c
+f2 0f 10 0c 25 10 70 40 00     # movsd xmm1, [0x407010] ; s
+31 db                          # xor ebx, ebx
+# vertex: (rel 86)
+89 d8                          # mov eax, ebx
+c1 e8 02                       # shr eax, 2
+83 e0 01                       # and eax, 1
+8d 04 45 ff ff ff ff           # lea eax, [rax*2-1]
+f2 0f 2a d0                    # cvtsi2sd xmm2, eax     ; x
+89 d8                          # mov eax, ebx
+d1 e8                          # shr eax, 1
+83 e0 01                       # and eax, 1
+8d 04 45 ff ff ff ff           # lea eax, [rax*2-1]
+f2 0f 2a d8                    # cvtsi2sd xmm3, eax     ; y
+89 d8                          # mov eax, ebx
+83 e0 01                       # and eax, 1
+8d 04 45 ff ff ff ff           # lea eax, [rax*2-1]
+f2 0f 2a e0                    # cvtsi2sd xmm4, eax     ; z
+66 0f 28 ea                    # movapd xmm5, xmm2
+f2 0f 59 e8                    # mulsd xmm5, xmm0       ; x*c
+66 0f 28 f4                    # movapd xmm6, xmm4
+f2 0f 59 f1                    # mulsd xmm6, xmm1       ; z*s
+f2 0f 58 ee                    # addsd xmm5, xmm6       ; x' = x*c + z*s
+66 0f 28 f4                    # movapd xmm6, xmm4
+f2 0f 59 f0                    # mulsd xmm6, xmm0       ; z*c
+f2 0f 59 d1                    # mulsd xmm2, xmm1       ; x*s
+f2 0f 5c f2                    # subsd xmm6, xmm2       ; z' = z*c - x*s
+66 0f 28 fb                    # movapd xmm7, xmm3
+f2 0f 59 f8                    # mulsd xmm7, xmm0       ; y*c
+66 0f 28 d6                    # movapd xmm2, xmm6
+f2 0f 59 d1                    # mulsd xmm2, xmm1       ; z'*s
+f2 0f 5c fa                    # subsd xmm7, xmm2       ; y'' = y*c - z'*s
+f2 0f 59 d9                    # mulsd xmm3, xmm1       ; y*s
+f2 0f 59 f0                    # mulsd xmm6, xmm0       ; z'*c
+f2 0f 58 f3                    # addsd xmm6, xmm3       ; z'' = y*s + z'*c
+b8 04 00 00 00                 # mov eax, 4
+f2 0f 2a e0                    # cvtsi2sd xmm4, eax
+f2 0f 58 f4                    # addsd xmm6, xmm4       ; d = z'' + 4
+b8 40 00 00 00                 # mov eax, 64
+f2 0f 2a e0                    # cvtsi2sd xmm4, eax     ; 64.0
+f2 0f 59 ec                    # mulsd xmm5, xmm4
+f2 0f 5e ee                    # divsd xmm5, xmm6
+f2 0f 58 ec                    # addsd xmm5, xmm4       ; sx = 64 + 64*x'/d
+f2 0f 2d c5                    # cvtsd2si eax, xmm5
+f2 0f 59 fc                    # mulsd xmm7, xmm4
+f2 0f 5e fe                    # divsd xmm7, xmm6
+f2 0f 5c e7                    # subsd xmm4, xmm7       ; sy = 64 - 64*y''/d
+f2 0f 2d d4                    # cvtsd2si edx, xmm4
+89 04 dd 00 71 40 00           # mov [0x407100+rbx*8], eax
+89 14 dd 04 71 40 00           # mov [0x407104+rbx*8], edx
+ff c3                          # inc ebx
+83 fb 08                       # cmp ebx, 8
+0f 82 38 ff ff ff              # jb vertex (-200)
+# edges: (rel 286)
+31 db                          # xor ebx, ebx           ; v = 0
+# vloop: (rel 288)
+b9 01 00 00 00                 # mov ecx, 1             ; bit
+# bloop: (rel 293)
+85 cb                          # test ebx, ecx
+75 65                          # jnz nextbit (+101)
+89 d8                          # mov eax, ebx
+09 c8                          # or eax, ecx            ; w = v | bit
+51                             # push rcx
+53                             # push rbx
+55                             # push rbp
+8b 34 dd 00 71 40 00           # mov esi, [0x407100+rbx*8]  ; x0
+8b 3c dd 04 71 40 00           # mov edi, [0x407104+rbx*8]  ; y0
+8b 0c c5 00 71 40 00           # mov ecx, [0x407100+rax*8]  ; x1
+8b 14 c5 04 71 40 00           # mov edx, [0x407104+rax*8]  ; y1
+29 f1                          # sub ecx, esi           ; dx
+29 fa                          # sub edx, edi           ; dy
+31 db                          # xor ebx, ebx           ; t = 0
+# pix: (rel 338)
+89 c8                          # mov eax, ecx
+0f af c3                       # imul eax, ebx
+c1 f8 07                       # sar eax, 7
+01 f0                          # add eax, esi           ; x = x0 + dx*t/128
+89 d5                          # mov ebp, edx
+0f af eb                       # imul ebp, ebx
+c1 fd 07                       # sar ebp, 7
+01 fd                          # add ebp, edi           ; y = y0 + dy*t/128
+3d 80 00 00 00                 # cmp eax, 128
+73 14                          # jae skip (+20)
+81 fd 80 00 00 00              # cmp ebp, 128
+73 0c                          # jae skip (+12)
+c1 e5 07                       # shl ebp, 7
+01 c5                          # add ebp, eax
+c6 85 00 80 40 00 ff           # mov byte [rbp+0x408000], 255
+# skip: (rel 385)
+ff c3                          # inc ebx
+81 fb 80 00 00 00              # cmp ebx, 128
+76 c7                          # jbe pix (-57)
+5d                             # pop rbp
+5b                             # pop rbx
+59                             # pop rcx
+# nextbit: (rel 398)
+d1 e1                          # shl ecx, 1
+83 f9 08                       # cmp ecx, 8
+72 90                          # jb bloop (-112)
+ff c3                          # inc ebx
+83 fb 08                       # cmp ebx, 8
+72 84                          # jb vloop (-124)
+# write frame: (rel 412)
+b8 01 00 00 00                 # mov eax, 1             ; write
+bf 01 00 00 00                 # mov edi, 1             ; stdout
+be 00 80 40 00                 # mov esi, 0x408000
+ba 00 40 00 00                 # mov edx, 16384
+0f 05                          # syscall
+ff c5                          # inc ebp
+83 fd 40                       # cmp ebp, 64
+0f 82 45 fe ff ff              # jb frame (-443)
+# exit: (rel 445)
+31 ff                          # xor edi, edi
+b8 3c 00 00 00                 # mov eax, 60
+0f 05                          # syscall

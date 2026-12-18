@@ -1,0 +1,1 @@
+run 1 | PASS | mean 1.0 | 847 bytes | first x87 version (fsincos, memory temps, 129-point edge sampling)

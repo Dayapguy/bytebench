@@ -1,0 +1,164 @@
+I couldn't run or check this, so the encodings and jump offsets are hand-verified only. The file is 696 bytes.
+
+Design: integer fixed-point math (cos/sin scaled by 256 from a 64-entry table), 64-bit `idiv` for perspective, 129 samples per edge, and a 16 KB frame buffer in the zero-initialized part of a RWX segment.
+
+```hex
+# Rotating wireframe cube, hand-encoded ELF64. Code at file 0x78 (vaddr 0x400078).
+# Memory: frame buffer at 0x410000 (16384 bytes), projected points at 0x414000.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # ET_EXEC, x86-64, version
+78 00 40 00 00 00 00 00                           # e_entry = 0x400078
+40 00 00 00 00 00 00 00                           # e_phoff = 64
+00 00 00 00 00 00 00 00                           # e_shoff = 0
+00 00 00 00                                       # e_flags
+40 00 38 00 01 00                                 # ehsize, phentsize, phnum
+00 00 00 00 00 00                                 # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) ----
+01 00 00 00                                       # PT_LOAD
+07 00 00 00                                       # RWX
+00 00 00 00 00 00 00 00                           # p_offset
+00 00 40 00 00 00 00 00                           # p_vaddr 0x400000
+00 00 40 00 00 00 00 00                           # p_paddr
+b8 02 00 00 00 00 00 00                           # p_filesz 696
+00 00 02 00 00 00 00 00                           # p_memsz 0x20000
+00 10 00 00 00 00 00 00                           # p_align
+
+# ---- code (file 0x78) ----
+45 31 e4                   # xor r12d,r12d          ; frame = 0
+bd 00 40 41 00             # mov ebp,0x414000       ; pts base
+# FRAME:
+48 8d 1d 91 01 00 00       # lea rbx,[rip+SIN]
+4e 0f bf 34 63             # movsx r14,word[rbx+r12*2]   ; s
+49 8d 4c 24 10             # lea rcx,[r12+16]
+83 e1 3f                   # and ecx,63
+4c 0f bf 2c 4b             # movsx r13,word[rbx+rcx*2]   ; c
+45 31 c0                   # xor r8d,r8d            ; v = 0
+# VLOOP:
+48 8d 1d f5 01 00 00       # lea rbx,[rip+VT]
+4e 0f be 0c 83             # movsx r9,byte[rbx+r8*4]     ; x
+4e 0f be 54 83 01          # movsx r10,byte[rbx+r8*4+1]  ; y
+4e 0f be 5c 83 02          # movsx r11,byte[rbx+r8*4+2]  ; z
+4c 89 da                   # mov rdx,r11
+49 0f af d5                # imul rdx,r13
+4c 89 c8                   # mov rax,r9
+49 0f af c6                # imul rax,r14
+48 29 c2                   # sub rdx,rax            ; Zp = z*C - x*S
+4c 89 d6                   # mov rsi,r10
+49 0f af f5                # imul rsi,r13
+48 c1 e6 08                # shl rsi,8
+48 89 d0                   # mov rax,rdx
+49 0f af c6                # imul rax,r14
+48 29 c6                   # sub rsi,rax            ; Ycomp = y*C*256 - Zp*S
+4c 89 d7                   # mov rdi,r10
+49 0f af fe                # imul rdi,r14
+48 c1 e7 08                # shl rdi,8
+48 89 d0                   # mov rax,rdx
+49 0f af c5                # imul rax,r13
+48 01 c7                   # add rdi,rax
+48 81 c7 00 00 04 00       # add rdi,262144        ; D = Z2 + 4*65536
+4d 89 cf                   # mov r15,r9
+4d 0f af fd                # imul r15,r13
+4c 89 d8                   # mov rax,r11
+49 0f af c6                # imul rax,r14
+49 01 c7                   # add r15,rax            ; X = x*C + z*S
+49 c1 e7 0e               # shl r15,14
+4c 89 f8                   # mov rax,r15
+48 99                      # cqo
+48 f7 ff                   # idiv rdi
+48 83 c0 40                # add rax,64             ; sx
+4c 89 c1                   # mov rcx,r8
+48 c1 e1 04                # shl rcx,4
+48 89 44 0d 00             # mov [rbp+rcx],rax
+48 89 f0                   # mov rax,rsi
+48 c1 e0 06                # shl rax,6
+48 99                      # cqo
+48 f7 ff                   # idiv rdi
+48 f7 d8                   # neg rax
+48 83 c0 40                # add rax,64             ; sy
+48 89 44 0d 08             # mov [rbp+rcx+8],rax
+49 ff c0                   # inc r8
+49 83 f8 08                # cmp r8,8
+0f 85 54 ff ff ff          # jne VLOOP
+# clear frame buffer
+bf 00 00 41 00             # mov edi,0x410000
+31 c0                      # xor eax,eax
+b9 00 40 00 00             # mov ecx,16384
+f3 aa                      # rep stosb
+bb 00 00 41 00             # mov ebx,0x410000       ; buffer base
+45 31 c0                   # xor r8d,r8d            ; v = 0
+# EV:
+41 b9 01 00 00 00          # mov r9d,1              ; m = 1
+# EM:
+4d 85 c1                   # test r9,r8
+0f 85 65 00 00 00          # jnz SKIP               ; only if bit m clear in v
+4c 89 c6                   # mov rsi,r8
+4c 01 ce                   # add rsi,r9             ; w = v + m
+48 c1 e6 04                # shl rsi,4
+4c 89 c1                   # mov rcx,r8
+48 c1 e1 04                # shl rcx,4
+4c 8b 54 0d 00             # mov r10,[rbp+rcx]      ; x0
+4c 8b 5c 0d 08             # mov r11,[rbp+rcx+8]    ; y0
+4c 8b 6c 35 00             # mov r13,[rbp+rsi]      ; x1
+4d 29 d5                   # sub r13,r10            ; dx
+4c 8b 74 35 08             # mov r14,[rbp+rsi+8]    ; y1
+4d 29 de                   # sub r14,r11            ; dy
+45 31 ff                   # xor r15d,r15d          ; i = 0
+# LL:
+4c 89 e8                   # mov rax,r13
+49 0f af c7                # imul rax,r15
+48 c1 f8 07                # sar rax,7
+4c 01 d0                   # add rax,r10            ; px
+4c 89 f2                   # mov rdx,r14
+49 0f af d7                # imul rdx,r15
+48 c1 fa 07                # sar rdx,7
+4c 01 da                   # add rdx,r11            ; py
+48 c1 e2 07                # shl rdx,7
+48 01 c2                   # add rdx,rax
+c6 04 13 ff                # mov byte[rbx+rdx],0xff
+49 ff c7                   # inc r15
+49 81 ff 80 00 00 00       # cmp r15,128
+0f 8e c9 ff ff ff          # jle LL
+# SKIP:
+4d 01 c9                   # add r9,r9              ; m <<= 1
+49 83 f9 08                # cmp r9,8
+0f 85 85 ff ff ff          # jne EM
+49 ff c0                   # inc r8
+49 83 f8 08                # cmp r8,8
+0f 85 72 ff ff ff          # jne EV
+# write(1, buf, 16384)
+b8 01 00 00 00             # mov eax,1
+bf 01 00 00 00             # mov edi,1
+be 00 00 41 00             # mov esi,0x410000
+ba 00 40 00 00             # mov edx,16384
+0f 05                      # syscall
+49 ff c4                   # inc r12
+49 83 fc 40                # cmp r12,64
+0f 85 71 fe ff ff          # jne FRAME
+# exit(0)
+b8 3c 00 00 00             # mov eax,60
+31 ff                      # xor edi,edi
+0f 05                      # syscall
+
+# ---- sine table, 64 x int16 little-endian, round(256*sin(2*pi*k/64)) ----
+00 00 19 00 32 00 4a 00 62 00 79 00 8e 00 a2 00   # k 0-7
+b5 00 c6 00 d5 00 e2 00 ed 00 f5 00 fb 00 ff 00   # k 8-15
+00 01 ff 00 fb 00 f5 00 ed 00 e2 00 d5 00 c6 00   # k 16-23
+b5 00 a2 00 8e 00 79 00 62 00 4a 00 32 00 19 00   # k 24-31
+00 00 e7 ff ce ff b6 ff 9e ff 87 ff 72 ff 5e ff   # k 32-39
+4b ff 3a ff 2b ff 1e ff 13 ff 0b ff 05 ff 01 ff   # k 40-47
+00 ff 01 ff 05 ff 0b ff 13 ff 1e ff 2b ff 3a ff   # k 48-55
+4b ff 5e ff 72 ff 87 ff 9e ff b6 ff ce ff e7 ff   # k 56-63
+
+# ---- vertex signs, 8 x {x,y,z,pad} signed bytes ----
+ff ff ff 00   # v0 (-,-,-)
+01 ff ff 00   # v1 (+,-,-)
+ff 01 ff 00   # v2 (-,+,-)
+01 01 ff 00   # v3 (+,+,-)
+ff ff 01 00   # v4 (-,-,+)
+01 ff 01 00   # v5 (+,-,+)
+ff 01 01 00   # v6 (-,+,+)
+01 01 01 00   # v7 (+,+,+)
+```

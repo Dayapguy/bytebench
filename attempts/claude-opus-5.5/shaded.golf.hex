@@ -1,0 +1,126 @@
+# Shaded cube by per-pixel ray casting (slab test in object space), x87.
+# Header: phdr at 0x30 overlapping the ELF header. The whole header is executable as a
+# "slide": its fixed bytes decode to harmless ops on [rax] (rax = 0x2000xx scratch), and the
+# free fields hold the per-frame setup subroutine (entered at 0x04, returns from rot3).
+# Memory: file at 0x10000, rbx = 0x10150 data base, out buffer 0x100000 (1 MB, one write).
+# Arrays (stride s = 0x3c): D_a at rbx+a*s, O_a at rbx+4+a*s, L_a at rbx+8+a*s; axis order y,x,z
+# ---- header / setup slide ----
+7f 45 4c 46
+d9 eb                      # 0x04 setup: fldpi
+de 4b c8                   # fimul word [F]
+de 73 d0                   # fidiv word [K32]   theta = pi*F/32
+d9 fb                      # fsincos -> c s 1
+d9 e8                      # fld1
+02 00 3e 00                # e_type, e_machine (add al,[rax] ; add al,al with next byte)
+c0                         # e_version[0] = modrm
+8d 53 08                   # 0x15 lea edx, [rbx+8]  (L array)
+8c 00 01 00 00 00 00 00    # 0x18 e_entry 0x1008c  (mov [rax],es ; add [rax],eax ; ...)
+30 00 00 00 00 00 00 00    # 0x20 e_phoff 0x30
+d9 e0                      # 0x28 fchs
+d9 e8                      # fld1
+d9 c1                      # fld st1   -> -1 1 -1 c s 1
+d9 d0                      # fnop
+01 00 00 00                # 0x30 e_flags / p_type = LOAD
+0f ba 38 00                # 0x34 p_flags 0x38ba0f (RWX) / ehsize, phentsize 0x38 ; btc [rax],0
+01 00 00 00 00 00 00 00    # 0x38 p_offset 1 (phnum 1)
+01 00 01 00 00 00 00 00    # 0x40 p_vaddr 0x10001
+e8 1a 00 00 00             # 0x48 call rot3 (0x67)  -> L
+8d 53 04                   # lea edx, [rbx+4]  (O array)
+04 02 00 00 00 00 00 00    # 0x50 p_filesz 0x204 ; add al,2
+00 00 20 00 00 00 00 00    # 0x58 p_memsz 0x200000
+# ---- 0x60 main ----
+d9 ee                      # fldz
+d9 ee                      # fldz
+df 43 cb                   # fild word [Km4]  -> -4 0 0 c s 1, fall into rot3 -> O
+# 0x67 rot3: in z'' y'' x'' c s 1 ; out [rdx]=y [rdx+s]=x [rdx+2s]=z
+6a 02                      # push 2
+59                         # pop rcx
+d9 c0                      # 0x6a r: fld st0
+d8 cc                      # fmul st0, st4  ac
+d9 c2                      # fld st2        b
+d8 ce                      # fmul st0, st6  bs
+de e9                      # fsubp          A=ac-bs
+d9 ca                      # fxch st2
+d8 cc                      # fmul st0, st4  bc
+d9 c9                      # fxch st1
+d8 cd                      # fmul st0, st5  as
+de c1                      # faddp          B=bc+as
+d9 ca                      # fxch st2
+e2 e8                      # loop r
+d9 1a                      # fstp [rdx]
+d9 5a 3c                   # fstp [rdx+s]
+d9 5a 78                   # fstp [rdx+2s]
+c3                         # ret
+90                         # pad
+# 0x8c entry
+bb 50 01 01 00             # mov ebx, 0x10150
+0f ba ef 14                # bts edi, 20  -> 0x100000
+8d 04 3f                   # lea eax, [rdi+rdi]  scratch for header slide
+d9 e8                      # fld1
+# 0x9a frame
+e8 65 ff ff ff             # call setup (0x04)
+# 0x9f pixel
+df 43 ce                   # fild word [X]
+df 43 d1                   # fild word [Y]
+df 43 c9                   # fild word [K]
+89 da                      # mov edx, ebx
+e8 b8 ff ff ff             # call rot3 -> D
+# 0xaf axis
+d9 02                      # fld [rdx]  Da
+d9 c0                      # fld st0
+d9 e1                      # fabs
+de f9                      # fdivp -> g
+d9 c0                      # fld st0
+d8 42 04                   # fadd [rdx+4]
+d8 32                      # fdiv [rdx]   t' g
+89 d9                      # mov ecx, ebx
+# 0xc0 bl
+39 d1                      # cmp ecx, edx
+74 0d                      # je skip
+d9 01                      # fld [rcx]
+d8 c9                      # fmul st0, st1
+d8 69 04                   # fsubr [rcx+4]
+d9 e1                      # fabs
+df f5                      # fcomip st0, st5
+77 18                      # ja fail
+# 0xd1 skip
+80 c1 3c                   # add cl, s
+73 ea                      # jnc bl
+# 0xd6 hit
+d9 c1                      # fld st1
+d8 4a 08                   # fmul [rdx+8]
+d9 c0                      # fld st0
+d9 e1                      # fabs
+de e1                      # fsubrp  |u|-u
+de 4b cd                   # fimul word [K62]
+df 1f                      # fistp word [rdi]
+80 07 28                   # add byte [rdi], 40
+# 0xe9 fail
+de d9                      # fcompp
+80 c2 3c                   # add dl, s
+73 bf                      # jnc axis
+ae                         # scasb (rdi++)
+80 43 cf 02                # add byte [X+1], 2
+71 a8                      # jno pixel
+80 6b d2 02                # sub byte [Y+1], 2
+71 a2                      # jno pixel
+de d9                      # fcompp
+fe 43 c8                   # inc byte [F]
+75 96                      # jnz frame
+# 0x104 write + exit
+d1 ef                      # shr edi, 1
+89 fe                      # mov esi, edi
+89 fa                      # mov edx, edi
+6a 01                      # push 1
+58                         # pop rax
+89 c7                      # mov edi, eax
+0f 05                      # syscall
+6a 3c                      # push 60
+58                         # pop rax
+31 ff                      # xor edi, edi
+0f 05                      # syscall
+# 0x118 data
+c0 ff 7f                   # F=-64 ; K=[F+1]=32767
+fc ff                      # Km4
+3e 00 80                   # K62 ; X=[+1] = -64*512
+20 00 7f                   # K32 ; Y=[+1] = 63.5*512

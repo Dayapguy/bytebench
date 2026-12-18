@@ -1,0 +1,1 @@
+run 1: PASS, mean 0.9978, size 992 bytes, first full hand-encoded version (cube corners, per-face edge tests, shading)

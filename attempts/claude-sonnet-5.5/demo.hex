@@ -1,0 +1,125 @@
+# demo: plasma / shaded cube (ray-box) / torus + 3-voice audio. x87 float32 data, rbp = 0x400120 (data block 0x4000a0..0x40019f)
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+a0 01 40 00 00 00 00 00      # entry 0x4001a0
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+22 06 00 00 00 00 00 00      # filesz 0x622
+00 00 02 00 00 00 00 00      # memsz 0x20000
+00 10 00 00 00 00 00 00
+# ---- tables at 0x400078 ----
+00 03 07 0c 07 03 00 fb 00 03 07 0c 0f 0c 07 03 05 08 0c 11 0c 08 05 00   # lead semitones
+00 fc f9 fe 00 fb                                                        # bass semitones (0x400090)
+00 00 00 00 00 00 00 00 00 00                                            # pad to 0xa0
+# ---- data block at 0x4000a0 (offsets 0x00..0xff) ----
+02 00 00 00  03 00 00 00  04 00 00 00  05 00 00 00     # c2 c3 c4 c5
+06 00 00 00  08 00 00 00  0c 00 00 00  20 00 00 00     # c6 c8 c12 c32
+40 00 00 00  28 00 00 00  d7 00 00 00  dc 00 00 00     # c64 c40 c215 c220
+d0 07 00 00  c4 09 00 00  a0 0f 00 00  88 13 00 00     # 2000 2500 4000 5000
+40 1f 00 00  00 7d 00 00  e8 03 00 00  18 fc ff ff     # 8000 32000 1000 -1000
+00 00 fe 41  00 00 ff 42  00 00 80 30  00 00 00 4f     # 31.75 127.5 2^-30 2^31(->2pi/2^31)
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00         # vF vX vY tmp
+39 30 00 00                                             # vW = 12345
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+01 00 00 00 00 00 00 00 00 00 00 00                    # 0xf4: c1, pad
+# ---- code at 0x4001a0 ----
+# startup
+bd 20 01 40 00
+d9 eb d8 c0 d8 75 dc d9 5d dc
+db 45 84 d9 fa d9 5d 10
+31 db
+# FRAME:
+89 d8 83 e0 3f 89 45 e0
+db 45 e0 d9 eb de c9 da 75 9c
+d9 55 04 d8 c0 d9 55 08 d9 fe da 45 80 da 75 8c d9 5d 0c
+d9 45 04 d9 fb
+d9 55 38 d9 55 48 d8 c8 d9 5d 58
+d9 55 40 d9 55 54 d8 c8 d9 5d 44
+d9 45 40 d8 4d 38 d9 e0 d9 55 4c d9 5d 50
+31 f6
+# KL:
+d9 44 b5 50 da 4d 88 d9 5c b5 5c d9 44 b5 44 d8 64 b5 38 d8 64 b5 50 d8 75 10 d9 5c b5 68 ff c6 83 fe 03 72 db
+83 fb 40 0f 83 7b 00 00 00
+# ---- PLASMA ----
+bf 00 00 41 00 31 d2
+31 c9
+89 4d e4 89 55 e8
+db 45 e4 da 75 94 d8 45 04 d9 fe
+db 45 e8 da 75 90 d8 65 04 d9 fe de c1
+db 45 e4 da 45 e8 da 75 98 d8 45 08 d9 fe de c1
+db 45 e4 da 65 a0 d8 c8 db 45 e8 da 65 a0 d8 c8 de c1 d9 fa da 75 90 d8 65 04 d9 fe de c1
+d8 4d d0 d8 45 d4 db 5d ec 8a 45 ec aa
+ff c1 81 f9 80 00 00 00 72 9d
+ff c2 81 fa 80 00 00 00 72 91
+e9 d7 01 00 00
+# ---- CUBE ----
+81 fb 80 00 00 00 0f 83 e9 00 00 00
+bf 00 00 41 00 31 d2
+89 55 e8 db 45 a0 da 65 e8 d8 45 d8 da 75 a0 d9 5d 34 31 c9
+89 4d e4 db 45 e4 da 65 a0 d8 45 d8 da 75 a0 d9 5d 30
+db 45 cc d9 5d 1c db 45 c8 d9 5d 20 31 f6
+# AX:
+d9 45 30 d8 4c b5 38 d9 45 34 d8 4c b5 44 de c1 d8 44 b5 50 d9 5d 28
+d9 e8 d8 75 28 d9 55 2c d8 4c b5 5c d9 45 2c d9 e1 d9 c1 d8 e1 d9 ca de c1
+d8 55 20 df e0 9e 73 03 d9 55 20 dd d8
+d8 55 1c df e0 9e 76 13 d9 55 1c d9 44 b5 68 8b 45 2c 85 c0 78 02 d9 e0 d9 5d 24 dd d8
+ff c6 83 fe 03 72 9f
+d9 45 20 d9 45 1c de d9 df e0 9e 77 1c
+d9 45 24 8b 45 24 85 c0 79 04 dd d8 d9 ee da 4d a8 da 45 a4 db 5d ec 8a 45 ec eb 02
+31 c0
+aa ff c1 81 f9 80 00 00 00 0f 82 45 ff ff ff
+ff c2 81 fa 80 00 00 00 0f 82 23 ff ff ff
+e9 e2 00 00 00
+# ---- TORUS ----
+31 c0 bf 00 00 41 00 b9 00 10 00 00 f3 ab be 01 00 00 00 b9 00 40 00 00
+# PL:
+69 f6 6d 4e c6 41 81 c6 39 30 00 00 81 e6 ff ff ff 7f 89 75 ec db 45 ec d8 4d dc d9 fb
+69 f6 6d 4e c6 41 81 c6 39 30 00 00 81 e6 ff ff ff 7f 89 75 ec db 45 ec d8 4d dc d9 fb
+d8 4d 0c d9 e8 de c1 d9 c0 dc cb de cc dd d8 d8 4d 0c
+d9 c1 d8 4d 50 d9 c1 d8 4d 54 de c1 d9 c3 d8 4d 58 de c1 da 45 88
+d9 c1 d8 4d 48 d9 c3 d8 4d 44 de c1 d9 c4 d8 4d 4c de c1 d8 f1 da 4d a0 da 6d a0 db 5d e8
+d9 c2 d8 4d 38 d9 c4 d8 4d 40 de c1 d8 f1 da 4d a0 da 45 a0 db 5d e4
+de d9 de d9
+8b 45 e4 8b 55 e8 83 f8 7f 77 1c 83 fa 7f 77 17
+c1 e2 07 01 c2 8a 82 00 00 41 00 04 10 73 02 b0 ff 88 82 00 00 41 00
+ff c9 0f 85 36 ff ff ff
+# ---- AUDIO ----
+69 c3 f4 01 00 00 89 45 f4
+89 d8 83 e0 07 69 c0 f4 01 00 00 f7 d8 05 a0 0f 00 00 89 45 f8
+89 d8 83 e0 03 69 c0 f4 01 00 00 f7 d8 05 d0 07 00 00 89 45 fc
+89 d8 83 e0 1f 69 c0 f4 01 00 00 f7 d8 05 00 7d 00 00 89 45 00
+89 d8 c1 e8 03 0f be 80 78 00 40 00 89 45 ec db 45 ec da 75 98
+d9 c0 d9 fc d9 c9 d8 e1 d9 f0 d9 e8 de c1 d9 fd dd d9
+da 4d ac da 75 c0 d9 5d 14
+89 d8 c1 e8 05 0f be 80 90 00 40 00 89 45 ec db 45 ec da 75 98 da 65 74
+d9 c0 d9 fc d9 c9 d8 e1 d9 f0 d9 e8 de c1 d9 fd dd d9
+da 4d ac da 75 c0 d9 5d 18
+bf 00 40 41 00 8b 75 f0 31 c9
+# S:
+69 f6 6d 4e c6 41 81 c6 39 30 00 00 81 e6 ff ff ff 7f
+8d 86 00 00 00 c0 89 45 ec db 45 ec d8 4d d8
+8b 45 fc 29 c8 89 45 ec db 45 ec da 75 b0 d8 c8 de c9 da 4d b4
+8b 45 f4 01 c8 89 45 ec db 45 ec d8 4d 14 d9 c0 d9 fc d8 e9 dd d9 d9 5d ec 8b 55 ec
+8b 45 f8 29 c8 89 45 ec db 45 ec da 75 b8 85 d2 79 02 d9 e0 da 4d bc d8 c1 df 1f
+8b 45 f4 01 c8 89 45 ec db 45 ec d8 4d 18 d9 c0 d9 fc d8 e9 dd d9
+d9 eb d8 c0 de c9 d9 fe
+8b 45 00 29 c8 89 45 ec db 45 ec da 75 c4 de c9 da 4d bc de c1 df 5f 02
+83 c7 04 ff c1 81 f9 f4 01 00 00 0f 82 4c ff ff ff
+89 75 f0
+b8 01 00 00 00 bf 01 00 00 00 be 00 00 41 00 ba d0 47 00 00 0f 05
+ff c3 81 fb c0 00 00 00 0f 82 a0 fb ff ff
+31 ff b8 3c 00 00 00 0f 05

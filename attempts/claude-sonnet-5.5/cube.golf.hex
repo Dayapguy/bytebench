@@ -1,0 +1,62 @@
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+51 01 00 00 00 00 00 00
+00 50 00 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# code 0x78
+bb 00 10 40 00   # mov ebx,buf
+bd 45 01 40 00   # mov ebp,data
+6a 40            # push 64 frames
+d9 ee            # fldz theta
+# top 0x86
+89 df            # mov edi,ebx
+31 c9            # xor ecx,ecx
+b5 40            # mov ch,0x40
+f3 aa            # rep stosb
+d9 c0            # fld st0
+d9 fb            # fsincos
+d9 5d 0c         # fstp C
+d9 5d 10         # fstp S
+d8 45 00         # fadd step
+b5 10            # mov ch,0x10
+# sample 0x9d
+89 ce            # mov esi,ecx
+c1 e6 16         # shl esi,22
+c1 fe 19         # sar esi,25  (u)
+6a 02 5a         # push 2; pop rdx
+0f a3 d1         # bt ecx,edx
+19 c0            # sbb eax,eax
+c1 e0 07         # shl eax,7
+83 c0 40         # add eax,64
+89 44 95 1c      # mov [rbp+rdx*4+V],eax
+ff ca            # dec edx
+79 ed            # jns
+89 c8            # mov eax,ecx
+c1 e8 0a         # shr eax,10
+89 74 85 1c      # mov [rbp+rax*4+V],esi
+db 45 24 d8 4d 0c db 45 1c d8 4d 10 de e9      # Z'
+db 45 20 d9 c0 d8 4d 0c d9 c2 d8 4d 10 de e9   # Y''
+d9 c9 d8 4d 10 d9 ca d8 4d 0c de c2            # Z''
+db 45 1c d8 4d 0c db 45 24 d8 4d 10 de c1      # X'
+d9 ca da 45 08 d8 7d 04 dc c9 de ca            # persp
+d8 6d 04 db 5d 18 d8 45 04 db 5d 14
+8b 45 18 c1 e0 07 03 45 14
+c6 04 03 01
+ff c9
+0f 85 75 ff ff ff
+6a 01 58 89 c7 89 de 31 d2 b6 40 0f 05
+ff 0c 24
+0f 85 48 ff ff ff
+6a 3c 58 31 ff 0f 05
+# data 0x145
+db 0f c9 3d
+00 00 80 42
+00 01 00 00

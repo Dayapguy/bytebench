@@ -1,0 +1,1 @@
+run 1: PASS, mean 0.9997, 875 bytes, first version (SSE per-pixel quad test)

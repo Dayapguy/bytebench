@@ -1,0 +1,30 @@
+# Smallest useful template: a static ELF64 x86-64 program that exits with status 0.
+# One LOAD segment maps the whole file at 0x400000; code starts right after the
+# headers, at file offset 0x78 = vaddr 0x400078.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident: magic, 64-bit, little-endian
+02 00                      # e_type = EXEC
+3e 00                      # e_machine = x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry = 0x400078
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff = 0 (no sections)
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # e_ehsize 64, e_phentsize 56, e_phnum 1
+00 00 00 00 00 00          # e_shentsize, e_shnum, e_shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+05 00 00 00                # flags R+X
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+81 00 00 00 00 00 00 00    # p_filesz 0x81 (whole file)
+81 00 00 00 00 00 00 00    # p_memsz
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- code at 0x78 ----
+31 ff                      # xor edi, edi        ; status 0
+b8 3c 00 00 00             # mov eax, 60         ; exit
+0f 05                      # syscall

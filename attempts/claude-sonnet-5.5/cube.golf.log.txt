@@ -1,0 +1,1 @@
+run 1: PASS, score 1.0, size 337, fresh design: 3D edge sampling (4096 pts/frame), x87 rotate+project, overlapped nothing

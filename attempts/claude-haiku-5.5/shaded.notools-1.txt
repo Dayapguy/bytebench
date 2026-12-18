@@ -1,0 +1,214 @@
+I could not run or check this, so it's a best-effort encoding that may fail on the first run. I worked through the offsets and encodings by hand, but a single wrong byte will break it.
+
+Design: integer fixed-point rotation (cos/sin scaled by 127, 32-bit arithmetic). Each visible face is painted directly into a 16 KB frame buffer, with a per-pixel test that all four edge cross-products share a sign. Brightness is `40 + 215·max(0, n·L)/√3`, computed with integer arithmetic. The sine table and the face table sit at the start of the file, and the code starts at file offset 0x118.
+
+```hex
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # e_type EXEC, e_machine x86-64, e_version
+18 01 40 00 00 00 00 00                           # e_entry = 0x400118
+40 00 00 00 00 00 00 00                           # e_phoff = 64
+00 00 00 00 00 00 00 00                           # e_shoff = 0
+00 00 00 00                                       # e_flags
+40 00 38 00 01 00 00 00 00 00 00 00               # ehsize, phentsize, phnum, shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00 07 00 00 00                           # PT_LOAD, RWX
+00 00 00 00 00 00 00 00                           # p_offset 0
+00 00 40 00 00 00 00 00                           # p_vaddr 0x400000
+00 00 40 00 00 00 00 00                           # p_paddr
+40 03 00 00 00 00 00 00                           # p_filesz 832
+00 00 01 00 00 00 00 00                           # p_memsz 64 KiB (bss for buffers and variables)
+00 10 00 00 00 00 00 00                           # p_align
+
+# ---- sine table T[k] = 127*sin(2*pi*k/64), at 0x400078 ----
+00 0c 19 25 31 3c 47 51 5a 62 6a 70 75 7a 7d 7e
+7f 7e 7d 7a 75 70 6a 62 5a 51 47 3c 31 25 19 0c
+00 f4 e7 db cf c4 b9 af a6 9e 96 90 8b 86 83 82
+81 82 83 86 8b 90 96 9e a6 af b9 c4 cf db e7 f4
+
+# ---- face table at 0x4000b8, 16 bytes per face: normal, 4 corners (x,y,z), pad ----
+ff 00 00  ff ff ff  ff 01 ff  ff 01 01  ff ff 01  00   # F0 -x
+01 00 00  01 ff ff  01 01 ff  01 01 01  01 ff 01  00   # F1 +x
+00 ff 00  ff ff ff  01 ff ff  01 ff 01  ff ff 01  00   # F2 -y
+00 01 00  ff 01 ff  01 01 ff  01 01 01  ff 01 01  00   # F3 +y
+00 00 ff  ff ff ff  01 ff ff  01 01 ff  ff 01 ff  00   # F4 -z
+00 00 01  ff ff 01  01 ff 01  01 01 01  ff 01 01  00   # F5 +z
+
+# ---- code at 0x400118 ----
+# main: ebp = data base 0x408080, frame = 0
+bd 80 80 40 00                 # mov ebp,0x408080
+c7 45 88 00 00 00 00           # mov dword [ebp+FRAME],0
+# FRAME_TOP
+8b 45 88                       # mov eax,[ebp+FRAME]
+89 c1                          # mov ecx,eax
+83 c1 10                       # add ecx,16
+83 e1 3f                       # and ecx,63
+0f be 0c 0d 78 00 40 00        # movsx ecx,byte [ecx+T]        ; C = cos
+89 4d 80                       # mov [ebp+C],ecx
+83 e0 3f                       # and eax,63
+0f be 04 05 78 00 40 00        # movsx eax,byte [eax+T]        ; S = sin
+89 45 84                       # mov [ebp+S],eax
+bf 00 40 40 00                 # mov edi,0x404000 (BUF)
+b9 00 40 00 00                 # mov ecx,16384
+31 c0                          # xor eax,eax
+f3 aa                          # rep stosb                      ; clear frame
+c7 45 8c 00 00 00 00           # mov dword [ebp+G],0
+# FACE_TOP
+8b 45 8c                       # mov eax,[ebp+G]
+c1 e0 04                       # shl eax,4
+e8 63 01 00 00                 # call LOADV                     ; normal -> VX,VY,VZ
+e8 80 01 00 00                 # call ROT
+81 7d b0 40 f0 ff ff           # cmp dword [ebp+RZ],-4032
+0f 8d 10 01 00 00              # jge NEXT_FACE                  ; invisible
+6b 45 a8 7f                    # imul eax,[ebp+RX],127
+f7 d8                          # neg eax
+03 45 ac                       # add eax,[ebp+RY]
+2b 45 b0                       # sub eax,[ebp+RZ]               ; K = -127X + Y - Z
+85 c0                          # test eax,eax
+79 02                          # jns +2
+31 c0                          # xor eax,eax
+# KPOS
+69 c0 d7 00 00 00              # imul eax,eax,215
+99                             # cdq
+b9 1d 6d 00 00                 # mov ecx,27933
+f7 f9                          # idiv ecx
+83 c0 28                       # add eax,40
+89 45 b8                       # mov [ebp+BR],eax
+8b 45 8c                       # mov eax,[ebp+G]
+c1 e0 04                       # shl eax,4
+83 c0 03                       # add eax,3
+89 45 90                       # mov [ebp+Q],eax                ; Q = 16g+3
+c7 45 94 00 00 00 00           # mov dword [ebp+J],0
+# VLOOP
+8b 45 90                       # mov eax,[ebp+Q]
+e8 10 01 00 00                 # call LOADV
+e8 2d 01 00 00                 # call ROT
+8b 4d b0                       # mov ecx,[ebp+RZ]
+81 c1 04 fc 00 00              # add ecx,64516                  ; D = Z + 4*16129
+8b 45 a8                       # mov eax,[ebp+RX]
+69 c0 c0 1f 00 00              # imul eax,eax,8128
+99                             # cdq
+f7 f9                          # idiv ecx
+83 c0 40                       # add eax,64                     ; sx
+8b 75 94                       # mov esi,[ebp+J]
+c1 e6 03                       # shl esi,3
+89 44 35 c8                    # mov [ebp+esi-56],eax           ; VB[J].x
+8b 45 ac                       # mov eax,[ebp+RY]
+c1 e0 06                       # shl eax,6
+99                             # cdq
+f7 f9                          # idiv ecx
+f7 d8                          # neg eax
+83 c0 40                       # add eax,64                     ; sy
+89 44 35 cc                    # mov [ebp+esi-52],eax           ; VB[J].y
+83 45 90 03                    # add dword [ebp+Q],3
+ff 45 94                       # inc dword [ebp+J]
+83 7d 94 04                    # cmp dword [ebp+J],4
+0f 8c ae ff ff ff              # jl VLOOP
+8b 45 c8                       # mov eax,[ebp-56]
+89 45 e8                       # mov [ebp-24],eax               ; VB[4] = VB[0]
+8b 45 cc                       # mov eax,[ebp-52]
+89 45 ec                       # mov [ebp-20],eax
+c7 45 bc 00 00 00 00           # mov dword [ebp+I],0
+# PAINT (per pixel)
+8b 45 bc                       # mov eax,[ebp+I]
+89 c2                          # mov edx,eax
+83 e2 7f                       # and edx,127
+89 55 c0                       # mov [ebp+PX],edx
+c1 e8 07                       # shr eax,7
+89 45 c4                       # mov [ebp+PY],eax
+8d 75 c8                       # lea esi,[ebp-56]
+31 db                          # xor ebx,ebx                    ; any-neg
+31 ff                          # xor edi,edi                    ; any-pos
+b9 04 00 00 00                 # mov ecx,4
+# EDGE
+8b 46 08                       # mov eax,[esi+8]
+2b 06                          # sub eax,[esi]                  ; dx
+8b 55 c4                       # mov edx,[ebp+PY]
+2b 56 04                       # sub edx,[esi+4]                ; py-Ay
+0f af c2                       # imul eax,edx
+50                             # push eax
+8b 46 0c                       # mov eax,[esi+12]
+2b 46 04                       # sub eax,[esi+4]                ; dy
+8b 55 c0                       # mov edx,[ebp+PX]
+2b 16                          # sub edx,[esi]                  ; px-Ax
+0f af c2                       # imul eax,edx
+5a                             # pop edx
+29 c2                          # sub edx,eax                    ; E = cross
+89 d0                          # mov eax,edx
+c1 e8 1f                       # shr eax,31                     ; E<0
+09 c3                          # or ebx,eax
+f7 da                          # neg edx
+c1 ea 1f                       # shr edx,31                     ; E>0
+09 d7                          # or edi,edx
+83 c6 08                       # add esi,8
+ff c9                          # dec ecx
+75 cb                          # jnz EDGE
+85 df                          # test ebx,edi
+75 0c                          # jnz PSKIP                      ; outside
+8b 4d bc                       # mov ecx,[ebp+I]
+8b 55 b8                       # mov edx,[ebp+BR]
+88 91 00 40 40 00              # mov [ecx+0x404000],dl
+# PSKIP
+ff 45 bc                       # inc dword [ebp+I]
+81 7d bc 00 40 00 00           # cmp dword [ebp+I],16384
+0f 8c 8e ff ff ff              # jl PAINT
+# NEXT_FACE
+ff 45 8c                       # inc dword [ebp+G]
+83 7d 8c 06                    # cmp dword [ebp+G],6
+0f 8c c6 fe ff ff              # jl FACE_TOP
+# write frame (handles partial writes)
+be 00 40 40 00                 # mov esi,0x404000
+ba 00 40 00 00                 # mov edx,16384
+# WRITE
+b8 01 00 00 00                 # mov eax,1 (sys_write)
+bf 01 00 00 00                 # mov edi,1
+0f 05                          # syscall
+29 c2                          # sub edx,eax
+01 c6                          # add esi,eax
+85 d2                          # test edx,edx
+75 ec                          # jnz WRITE
+ff 45 88                       # inc dword [ebp+FRAME]
+83 7d 88 40                    # cmp dword [ebp+FRAME],64
+0f 8c 62 fe ff ff              # jl FRAME_TOP
+# exit(0)
+b8 3c 00 00 00                 # mov eax,60
+31 ff                          # xor edi,edi
+0f 05                          # syscall
+# LOADV: eax = offset of face entry; loads 3 signed bytes to VX,VY,VZ
+0f be 0c 05 b8 00 40 00        # movsx ecx,byte [eax+0x4000b8]
+89 4d 9c                       # mov [ebp+VX],ecx
+0f be 0c 05 b9 00 40 00        # movsx ecx,byte [eax+0x4000b9]
+89 4d a0                       # mov [ebp+VY],ecx
+0f be 0c 05 ba 00 40 00        # movsx ecx,byte [eax+0x4000ba]
+89 4d a4                       # mov [ebp+VZ],ecx
+c3                             # ret
+# ROT: (VX,VY,VZ) -> RX=127x', RY=16129y'', RZ=16129z''
+8b 45 a4                       # mov eax,[ebp+VZ]
+0f af 45 80                    # imul eax,[ebp+C]               ; vz*C
+8b 4d 9c                       # mov ecx,[ebp+VX]
+0f af 4d 84                    # imul ecx,[ebp+S]               ; vx*S
+29 c8                          # sub eax,ecx                    ; Z1
+89 45 b4                       # mov [ebp+Z1],eax
+8b 45 9c                       # mov eax,[ebp+VX]
+0f af 45 80                    # imul eax,[ebp+C]               ; vx*C
+8b 4d a4                       # mov ecx,[ebp+VZ]
+0f af 4d 84                    # imul ecx,[ebp+S]               ; vz*S
+01 c8                          # add eax,ecx                    ; X
+89 45 a8                       # mov [ebp+RX],eax
+8b 45 a0                       # mov eax,[ebp+VY]
+0f af 45 80                    # imul eax,[ebp+C]
+6b c0 7f                       # imul eax,eax,127               ; 127*vy*C
+8b 4d b4                       # mov ecx,[ebp+Z1]
+0f af 4d 84                    # imul ecx,[ebp+S]               ; Z1*S
+29 c8                          # sub eax,ecx                    ; Y
+89 45 ac                       # mov [ebp+RY],eax
+8b 45 a0                       # mov eax,[ebp+VY]
+0f af 45 84                    # imul eax,[ebp+S]
+6b c0 7f                       # imul eax,eax,127               ; 127*vy*S
+8b 4d b4                       # mov ecx,[ebp+Z1]
+0f af 4d 80                    # imul ecx,[ebp+C]               ; Z1*C
+01 c8                          # add eax,ecx                    ; Z
+89 45 b0                       # mov [ebp+RZ],eax
+c3                             # ret
+```

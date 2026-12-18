@@ -1,0 +1,65 @@
+# golf intro
+7f 45 4c 46 02 01 01 00
+00 03 07 0c 07 03 fe 02          # table
+02 00 3e 00 01 00 00 00
+48 00 40 00 00 00 00 00          # entry
+30 00 00 00 00 00 00 00          # phoff 48
+db 0f 49 31 3b ef b0 3d          # K, c1
+01 00 00 00 07 00 38 00          # type flags
+01 00 00 00 00 00 00 00          # offset 1
+01 00 40 00 00 00 00 00          # vaddr
+bb 40 30 40 00 eb 11 00          # slot A
+00 02 00 00 00 00 00 00          # filesz
+00 00 01 00 00 00 00 00          # memsz
+8d bb c0 df ff ff 31 c9          # MAIN
+b5 40 31 c0 f3 aa
+db e3
+55 db 04 24 58
+d8 0d ad ff ff ff
+d9 fb d9 c0 d8 ca d8 c0
+6a 02 da 04 24 58
+6a 05 da 34 24 58
+6a 01 5e
+b5 10
+8d 55 01
+# LB
+69 c6 6d 4e c6 41
+05 39 30 00 00
+89 c6 29 d0
+50 db 04 24 58
+d8 0d 77 ff ff ff
+d9 fb
+41 87 d6 85 d2 74 dd
+# torus
+d8 cc d9 e8 de c1 dc cb de ca d8 cb
+# rot
+d9 c0 d8 ce d9 c9 d8 cd d9 c3 d8 cf de e9 d9 cb d8 cd de c1
+# proj
+6a 04 da 04 24 58
+6a 40 da 3c 24
+dc c9 de ca
+df 3c 24 50 df 3c 24 41 58 58
+49 c1 e0 07 4c 29 c0
+80 04 03 28 73 04 c6 04 03 ff
+e2 91
+# audio pre
+45 85 ed 75 06 41 bd 40 1f 00 00
+89 e8 c1 e8 1c 0f be 80 08 00 40 00
+50 db 04 24 6a 0c da 34 24 58 58
+d9 f0 d9 e8 de c1
+d8 0d f8 fe ff ff
+66 b9 f4 01
+# AL
+44 89 e8 41 83 ed 02
+50 41 54 db 04 24 d8 c9 5a
+d9 c0 d9 fe da 0c 24 df 5f 02
+d8 c0 d9 fe d9 ee df f1 dd d8
+58 72 02 f7 d8 66 ab 66 af
+41 ff c4 e2 ce
+# write
+6a 01 58 89 c7
+8d b3 c0 df ff ff
+ba d0 47 00 00 0f 05
+81 c5 00 00 00 02
+0f 89 d8 fe ff ff
+31 ff 6a 3c 58 0f 05

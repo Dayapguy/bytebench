@@ -1,0 +1,159 @@
+The program ray-casts every pixel against the cube instead of filling the projected quadrilaterals. I could not assemble, run or score it, so the encodings, offsets and jump distances are checked by hand only.
+
+**Why ray-casting gives the same picture as the face rule.**
+- A face with outward normal `n` has its plane at distance 1 from the centre. The camera sits at `z = −4`.
+- The camera sees the face exactly when `1 + 4·n_z < 0`, which is `n_z < −1/4`, the task's visibility rule.
+- So the first face each pixel's ray hits is the visible face covering that pixel.
+
+**Per frame:**
+- x87 computes `θ = f·π/32` and `c, s` with `fsincos`.
+- Then it builds the transpose of the rotation, `M = Rᵀ`, as three rows: `(c, s², −cs)`, `(0, c, s)` and `(s, −cs, c²)`.
+
+**Per pixel `(px, py)`:**
+- Set `u = (px−64)/64` and `v = (64−py)/64`.
+- In cube space the ray starts at `O_i = −4·M_i2` and has direction `D_i = M_i0·u + M_i1·v + M_i2`.
+- For each axis, with `σ = D/|D|`:
+  - entry `t_n = (4·M_i2 − σ)/D`
+  - exit `t_f = (4·M_i2 + σ)/D`
+- Keep the largest `t_n` and the smallest `t_f`. When an axis has the largest `t_n`, also keep its brightness factor `b = σ·(M0 − M1 + M2)`. This equals `√3 · (n·L)` for the face the ray enters.
+- If the largest entry is smaller than the smallest exit, the pixel is `round(40 + 124.125·max(0, b))`. Otherwise it is 0.
+
+**Edge case:** when `D = 0` exactly (a ray parallel to a face), the result is NaN. The operand order of `minss` and the `jbe` branch make that axis be ignored rather than spoil the pixel.
+
+**Output:** each frame is written with one `write` of 16384 bytes, then the program exits with status 0. The file is 0x235 (565) bytes.
+
+```hex
+# ELF header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+c0 00 40 00 00 00 00 00      # entry 0x4000C0
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# program header
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+35 02 00 00 00 00 00 00      # filesz
+00 60 00 00 00 00 00 00      # memsz
+00 10 00 00 00 00 00 00
+# data at 0x78 (rbp)
+00 00 00 00 00 00 00 00 00 00 00 00   # M row0
+00 00 00 00 00 00 00 00 00 00 00 00   # M row1
+00 00 00 00 00 00 00 00 00 00 00 00   # M row2
+00 00 00 00   # 0x24 cos
+00 00 00 00   # 0x28 sin
+00 00 00 00   # 0x2C frame
+20 00 00 00   # 0x30 int 32
+00 00 80 40   # 0x34 4.0
+00 00 00 7f   # 0x38 big
+00 40 f8 42   # 0x3C 124.125
+00 00 20 42   # 0x40 40.0
+00 00 80 3c   # 0x44 1/64
+# code at 0xC0
+bd 78 00 40 00             # mov ebp,0x400078
+# frame_loop 0xC5
+db 45 2c                   # fild [rbp+2c]
+d9 eb                      # fldpi
+de c9                      # fmulp
+da 75 30                   # fidiv [rbp+30]
+d9 fb                      # fsincos
+d9 5d 24                   # fstp cos
+d9 5d 28                   # fstp sin
+f3 0f 10 45 24             # movss xmm0,c
+f3 0f 10 4d 28             # movss xmm1,s
+f3 0f 11 45 00             # M00=c
+f3 0f 11 45 10             # M11=c
+f3 0f 11 4d 14             # M12=s
+f3 0f 11 4d 18             # M20=s
+0f 28 d1                   # movaps xmm2,xmm1
+f3 0f 59 d1                # mulss xmm2,xmm1
+f3 0f 11 55 04             # M01=s*s
+0f 28 d0                   # movaps xmm2,xmm0
+f3 0f 59 d0                # mulss xmm2,xmm0
+f3 0f 11 55 20             # M22=c*c
+0f 57 d2                   # xorps xmm2,xmm2
+f3 0f 59 c1                # mulss xmm0,xmm1
+f3 0f 5c d0                # subss xmm2,xmm0
+f3 0f 11 55 08             # M02=-cs
+f3 0f 11 55 1c             # M21=-cs
+bf 00 10 40 00             # mov edi,0x401000
+31 db                      # xor ebx,ebx
+# row_loop 0x129
+b8 40 00 00 00             # mov eax,64
+29 d8                      # sub eax,ebx
+f3 0f 2a f8                # cvtsi2ss xmm7,eax
+f3 0f 59 7d 44             # mulss xmm7,1/64
+31 c9                      # xor ecx,ecx
+# col_loop 0x13B
+8d 41 c0                   # lea eax,[rcx-64]
+f3 0f 2a f0                # cvtsi2ss xmm6,eax
+f3 0f 59 75 44             # mulss xmm6,1/64
+0f 57 e4                   # xorps xmm4,xmm4
+f3 0f 10 6d 38             # movss xmm5,big
+48 89 ee                   # mov rsi,rbp
+ba 03 00 00 00             # mov edx,3
+# axis_loop 0x157
+f3 0f 10 06                # movss xmm0,[rsi]
+f3 0f 59 c6                # mulss xmm0,xmm6
+f3 0f 10 4e 04             # movss xmm1,[rsi+4]
+f3 0f 59 cf                # mulss xmm1,xmm7
+f3 0f 58 c1                # addss xmm0,xmm1
+f3 0f 58 46 08             # addss xmm0,[rsi+8]  D
+0f 28 c8                   # movaps xmm1,xmm0
+f3 0f 59 c8                # mulss xmm1,xmm0
+f3 0f 51 c9                # sqrtss xmm1,xmm1
+0f 28 d0                   # movaps xmm2,xmm0
+f3 0f 5e d1                # divss xmm2,xmm1  sign
+f3 0f 10 4e 08             # movss xmm1,[rsi+8]
+f3 0f 59 4d 34             # mulss xmm1,4
+f3 0f 58 ca                # addss xmm1,xmm2
+f3 0f 5e c8                # divss xmm1,xmm0  tf
+f3 0f 5d cd                # minss xmm1,xmm5
+0f 28 e9                   # movaps xmm5,xmm1
+f3 0f 10 4e 08             # movss xmm1,[rsi+8]
+f3 0f 59 4d 34             # mulss xmm1,4
+f3 0f 5c ca                # subss xmm1,xmm2
+f3 0f 5e c8                # divss xmm1,xmm0  tn
+0f 2f cc                   # comiss xmm1,xmm4
+76 15                      # jbe skip
+0f 28 e1                   # movaps xmm4,xmm1
+f3 0f 10 1e                # movss xmm3,[rsi]
+f3 0f 5c 5e 04             # subss xmm3,[rsi+4]
+f3 0f 58 5e 08             # addss xmm3,[rsi+8]
+f3 0f 59 da                # mulss xmm3,xmm2
+# skip 0x1C8
+48 83 c6 0c                # add rsi,12
+ff ca                      # dec edx
+75 87                      # jnz axis_loop
+31 c0                      # xor eax,eax
+0f 2f e5                   # comiss xmm4,xmm5
+73 15                      # jae store
+0f 57 c0                   # xorps xmm0,xmm0
+f3 0f 5f d8                # maxss xmm3,xmm0
+f3 0f 59 5d 3c             # mulss xmm3,K
+f3 0f 58 5d 40             # addss xmm3,40
+f3 0f 2d c3                # cvtss2si eax,xmm3
+# store 0x1EC
+aa                         # stosb
+ff c1                      # inc ecx
+81 f9 80 00 00 00          # cmp ecx,128
+0f 85 40 ff ff ff          # jne col_loop
+ff c3                      # inc ebx
+81 fb 80 00 00 00          # cmp ebx,128
+0f 85 20 ff ff ff          # jne row_loop
+b8 01 00 00 00             # mov eax,1
+bf 01 00 00 00             # mov edi,1
+be 00 10 40 00             # mov esi,0x401000
+ba 00 40 00 00             # mov edx,16384
+0f 05                      # syscall
+ff 45 2c                   # inc dword [rbp+2c]
+83 7d 2c 40                # cmp dword [rbp+2c],64
+0f 85 99 fe ff ff          # jne frame_loop
+31 ff                      # xor edi,edi
+b8 3c 00 00 00             # mov eax,60
+0f 05                      # syscall
+```

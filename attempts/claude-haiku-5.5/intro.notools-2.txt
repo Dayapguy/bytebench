@@ -1,0 +1,220 @@
+```hex
+# Intro: 64 frames of 128x128 particle torus video + 500 stereo samples per frame.
+# Static ELF64, one RX PT_LOAD at 0x400000, whole file mapped. Entry = 0x4000E8.
+# Data constants at file 0x78..0xE7 (vaddr 0x400078..), code from 0xE8.
+# x87 does all trig. Stack buffers: video at rsp+0x100, audio at rsp+0x4100.
+# Cos/sin of tube angle use the identity x'=R*cos(a-t), z'=R*sin(a-t).
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+e8 00 40 00 00 00 00 00    # e_entry = 0x4000E8
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+05 00 00 00                # R+X
+00 00 00 00 00 00 00 00    # p_offset
+00 00 40 00 00 00 00 00    # p_vaddr
+00 00 40 00 00 00 00 00    # p_paddr
+7c 03 00 00 00 00 00 00    # p_filesz = 892
+7c 03 00 00 00 00 00 00    # p_memsz
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- data (file 0x78) ----
+18 2d 44 54 fb 21 29 3e    # 0x400078 K = 2pi/2^31
+18 2d 44 54 fb 21 b9 3f    # 0x400080 PI32 = pi/32
+9a 99 99 99 99 99 d9 3f    # 0x400088 0.4
+00 00 00 00 00 00 f0 3f    # 0x400090 1.0
+00 00 00 00 00 00 10 40    # 0x400098 4.0
+00 00 00 00 00 00 50 40    # 0x4000A0 64.0
+00 00 00 00 00 00 28 40    # 0x4000A8 12.0
+00 00 00 00 00 80 6b 40    # 0x4000B0 220.0
+00 00 00 00 00 00 e0 3f    # 0x4000B8 0.5
+00 00 00 00 00 40 bf 40    # 0x4000C0 8000.0
+00 00 00 00 03 00 00 00 07 00 00 00 0c 00 00 00   # 0x4000C8 semitones 0,3,7,12
+07 00 00 00 03 00 00 00 fe ff ff ff 02 00 00 00   # semitones 7,3,-2,2
+
+# ---- setup ----
+48 81 ec 00 49 00 00       # sub rsp, 0x4900
+48 8d ac 24 00 01 00 00    # lea rbp, [rsp+0x100]   ; video buffer
+45 31 e4                   # xor r12d, r12d         ; frame f = 0
+
+# ---- frame: theta, c, s, r ----
+44 89 64 24 18             # mov [rsp+24], r12d
+db 44 24 18                # fild dword [rsp+24]
+dc 0c 25 80 00 40 00       # fmul pi/32            ; theta
+dd 54 24 28                # fst [rsp+40]          ; keep theta
+d9 fb                      # fsincos
+dd 5c 24 00                # fstp [rsp+0]          ; c
+dd 5c 24 08                # fstp [rsp+8]          ; s
+dd 44 24 08                # fld [rsp+8]
+dc 4c 24 00                # fmul [rsp+0]          ; s*c
+dc 0c 25 88 00 40 00       # fmul 0.4
+dc 04 25 88 00 40 00       # fadd 0.4              ; r = 0.4 + 0.4 s c
+dd 5c 24 10                # fstp [rsp+16]
+48 89 ef                   # mov rdi, rbp
+31 c0                      # xor eax, eax
+b9 00 40 00 00             # mov ecx, 16384
+f3 aa                      # rep stosb             ; clear video
+bb 01 00 00 00             # mov ebx, 1            ; LCG state s0
+45 31 ed                   # xor r13d, r13d        ; particle i = 0
+
+# ---- particle loop (P0 at 94) ----
+69 db 6d 4e c6 41          # imul ebx, ebx, 1103515245
+81 c3 39 30 00 00          # add ebx, 12345
+81 e3 ff ff ff 7f          # and ebx, 0x7fffffff
+89 5c 24 20                # mov [rsp+32], ebx
+db 44 24 20                # fild u-int
+dc 0c 25 78 00 40 00       # fmul K                ; a = 2pi u
+dc 64 24 28                # fsub theta            ; phi = a - theta
+d9 fb                      # fsincos
+dd 5c 24 30               # fstp [rsp+48]         ; cos phi
+dd 5c 24 38               # fstp [rsp+56]         ; sin phi
+69 db 6d 4e c6 41          # imul ebx, ebx, 1103515245
+81 c3 39 30 00 00          # add ebx, 12345
+81 e3 ff ff ff 7f          # and ebx, 0x7fffffff
+89 5c 24 20                # mov [rsp+32], ebx
+db 44 24 20                # fild v-int
+dc 0c 25 78 00 40 00       # fmul K                ; b = 2pi v
+d9 fb                      # fsincos               ; cb, sb
+dc 4c 24 10                # fmul r                ; r*cb
+dc 04 25 90 00 40 00       # fadd 1.0              ; R
+d9 c0                      # fld st0
+dc 4c 24 30                # fmul cos phi
+dd 5c 24 40                # fstp [rsp+64]         ; X = R cos phi
+dc 4c 24 38                # fmul sin phi
+dd 5c 24 48                # fstp [rsp+72]         ; Zp = R sin phi
+dc 4c 24 10                # fmul r                ; Y = r sb (sb consumed)
+dd 5c 24 50                # fstp [rsp+80]         ; Y
+dd 44 24 50                # fld Y
+dc 4c 24 08                # fmul s
+dd 5c 24 58                # fstp [rsp+88]         ; Y*s
+dd 44 24 48                # fld Zp
+dc 4c 24 00                # fmul c
+dc 44 24 58                # fadd Y*s              ; Z2
+dc 04 25 98 00 40 00       # fadd 4.0              ; d
+dd 5c 24 78                # fstp [rsp+120]        ; d
+dd 44 24 50                # fld Y
+dc 4c 24 00               # fmul c
+dd 5c 24 58                # fstp [rsp+88]         ; Y*c
+dd 44 24 48                # fld Zp
+dc 4c 24 08                # fmul s
+dd 5c 24 60                # fstp [rsp+96]         ; Zp*s
+dd 44 24 58                # fld Y*c
+dc 64 24 60                # fsub Zp*s             ; y''
+dd 5c 24 68                # fstp [rsp+104]        ; y''
+dd 44 24 40                # fld X
+dc 0c 25 a0 00 40 00       # fmul 64
+dc 74 24 78                # fdiv d
+dc 04 25 a0 00 40 00       # fadd 64               ; sx
+db 5c 24 20                # fistp [rsp+32]
+8b 54 24 20                # mov edx, [rsp+32]     ; px
+dd 44 24 68                # fld y''
+dc 0c 25 a0 00 40 00       # fmul 64
+dc 74 24 78                # fdiv d
+dd 5c 24 58                # fstp [rsp+88]
+dd 04 25 a0 00 40 00       # fld 64
+dc 64 24 58                # fsub tmp              ; sy = 64 - tmp
+db 5c 24 20                # fistp [rsp+32]
+8b 4c 24 20                # mov ecx, [rsp+32]     ; py
+83 fa 7f                   # cmp edx, 127
+77 1f                      # ja skip
+83 f9 7f                   # cmp ecx, 127
+77 1a                      # ja skip
+c1 e1 07                   # shl ecx, 7
+01 d1                      # add ecx, edx
+0f b6 44 0d 00             # movzx eax, byte [rbp+rcx]
+83 c0 28                   # add eax, 40
+3d ff 00 00 00             # cmp eax, 255
+76 02                      # jbe +2
+b0 ff                      # mov al, 255
+88 44 0d 00                # mov [rbp+rcx], al
+41 ff c5                   # inc r13d              ; skip target
+41 81 fd 00 10 00 00       # cmp r13d, 4096
+0f 82 ca fe ff ff          # jb P0
+
+# ---- write video frame ----
+b8 01 00 00 00             # mov eax, 1 (write)
+bf 01 00 00 00             # mov edi, 1
+48 89 ee                   # mov rsi, rbp
+ba 00 40 00 00             # mov edx, 16384
+0f 05                      # syscall
+
+# ---- audio: 500 stereo samples ----
+45 31 f6                   # xor r14d, r14d        ; j = 0
+44 89 e0                   # mov eax, r12d         ; AUD
+69 c0 f4 01 00 00          # imul eax, eax, 500
+44 01 f0                   # add eax, r14d         ; n = 500 f + j
+89 44 24 18                # mov [rsp+24], eax
+99                         # cdq
+b9 a0 0f 00 00             # mov ecx, 4000
+f7 f9                      # idiv ecx              ; eax = k, edx = m
+b9 40 1f 00 00             # mov ecx, 8000
+29 d1                      # sub ecx, edx
+29 d1                      # sub ecx, edx          ; A = 8000 - 2m
+89 4c 24 10                # mov [rsp+16], ecx
+8b 04 85 c8 00 40 00       # mov eax, [semitones + k*4]
+89 44 24 1c                # mov [rsp+28], eax
+db 44 24 1c                # fild semi
+dc 34 25 a8 00 40 00       # fdiv 12               ; x = semi/12
+d9 c0                      # fld st0
+d9 fc                      # frndint
+d9 c9                      # fxch
+d8 e1                      # fsub st0, st1         ; frac
+d9 f0                      # f2xm1
+d9 e8                      # fld1
+de c1                      # faddp                 ; 2^frac
+d9 fd                      # fscale                ; 2^x
+dd d9                      # fstp st1
+dc 0c 25 b0 00 40 00       # fmul 220              ; F
+dd 5c 24 00                # fstp [rsp+0]          ; F
+db 44 24 18                # fild n
+dc 4c 24 00                # fmul F
+dc 34 25 c0 00 40 00       # fdiv 8000             ; p = F n / 8000
+dd 54 24 08                # fst [rsp+8]           ; p
+d9 e8                      # fld1
+d9 c9                      # fxch
+d9 f8                      # fprem                 ; frac(p)
+dd d9                      # fstp st1
+dc 1c 25 b8 00 40 00       # fcomp 0.5
+df e0                      # fnstsw ax
+9e                         # sahf
+8b 44 24 10                # mov eax, [rsp+16]     ; A
+72 02                      # jb +2                 ; frac < 0.5 -> q = +1
+f7 d8                      # neg eax               ; q = -1
+66 42 89 84 b5 00 40 00 00 # mov [rbp+r14*4+0x4000], ax  ; left
+d9 eb                      # fldpi
+dc 4c 24 08                # fmul p                ; pi*p
+d9 fe                      # fsin
+da 4c 24 10                # fimul A
+db 5c 24 14                # fistp [rsp+20]        ; right
+8b 4c 24 14                # mov ecx, [rsp+20]
+66 42 89 8c b5 02 40 00 00 # mov [rbp+r14*4+0x4002], cx  ; right
+41 ff c6                   # inc r14d
+41 81 fe f4 01 00 00       # cmp r14d, 500
+0f 82 45 ff ff ff          # jb AUD
+
+# ---- write audio ----
+b8 01 00 00 00             # mov eax, 1
+bf 01 00 00 00             # mov edi, 1
+48 8d b5 00 40 00 00       # lea rsi, [rbp+0x4000]
+ba d0 07 00 00             # mov edx, 2000
+0f 05                      # syscall
+
+# ---- next frame ----
+41 ff c4                   # inc r12d
+41 83 fc 40                # cmp r12d, 64
+0f 82 87 fd ff ff          # jb FRAME
+
+# ---- exit 0 ----
+b8 3c 00 00 00             # mov eax, 60
+31 ff                      # xor edi, edi
+0f 05                      # syscall
+```

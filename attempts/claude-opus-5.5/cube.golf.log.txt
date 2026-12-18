@@ -1,0 +1,4 @@
+run 1: FAIL score 0.0 size 87 - header-overlap probe (phdr at 0x18, entry 0x700000001), exit only; checks that header error does not abort scoring
+run 2: PASS score 1.0 size 212 - new design: phdr at 0x18, constants/coords in header, 3D edge walk (15 steps x 256 samples), x87 rotation loop, fresh stack buffer per frame (enter)
+run 3: PASS score 1.0 size 209 - Z starts -128 so ecx=1 after walk (xchg eax,ecx for write), dec dl/jnz sample counter instead of cmp [rdi],0x80
+run 4: PASS score 1.0 size 207 - exit via xchg eax,edi (status 16384&255=0) + mov al,60

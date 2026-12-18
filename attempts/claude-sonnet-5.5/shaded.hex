@@ -1,0 +1,200 @@
+# shaded cube, hand-encoded
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # EXEC, x86-64
+3e 01 40 00 00 00 00 00                           # entry 0x40013e
+40 00 00 00 00 00 00 00                           # phoff
+00 00 00 00 00 00 00 00 00 00 00 00               # shoff, flags
+40 00 38 00 01 00 00 00 00 00 00 00
+01 00 00 00 07 00 00 00                           # PT_LOAD RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+6b 03 00 00 00 00 00 00                           # filesz 0x36b
+00 70 00 00 00 00 00 00                           # memsz 0x7000
+00 10 00 00 00 00 00 00
+
+# table at 0x78: vertices k0..k7 (x,y,z dwords), then normals
+ff ff ff ff ff ff ff ff ff ff ff ff
+01 00 00 00 ff ff ff ff ff ff ff ff
+ff ff ff ff 01 00 00 00 ff ff ff ff
+01 00 00 00 01 00 00 00 ff ff ff ff
+ff ff ff ff ff ff ff ff 01 00 00 00
+01 00 00 00 ff ff ff ff 01 00 00 00
+ff ff ff ff 01 00 00 00 01 00 00 00
+01 00 00 00 01 00 00 00 01 00 00 00
+# normals at 0xd8
+ff ff ff ff 00 00 00 00 00 00 00 00
+01 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 ff ff ff ff 00 00 00 00
+00 00 00 00 01 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 ff ff ff ff
+00 00 00 00 00 00 00 00 01 00 00 00
+# face index table at 0x120
+00 02 06 04 00
+01 03 07 05 01
+00 01 05 04 00
+02 03 07 06 02
+00 01 03 02 00
+04 05 07 06 04
+
+# code at 0x13e
+bd 80 10 40 00             # mov ebp,0x401080
+c7 45 90 00 00 80 42       # [rbp-70]=64.0
+c7 45 94 00 00 80 40       # [rbp-6c]=4.0
+c7 45 98 00 00 80 be       # [rbp-68]=-0.25
+c7 45 9c b7 42 f8 42       # [rbp-64]=K
+c7 45 a0 00 00 20 42       # [rbp-60]=40.0
+c7 45 a4 db 0f c9 3d       # [rbp-5c]=pi/32
+# frame: 0x16d
+db 45 88                   # fild [rbp-78]
+d8 4d a4                   # fmul [rbp-5c]
+d9 fb                      # fsincos
+d9 5d 80                   # fstp [rbp-80] c
+d9 5d 84                   # fstp [rbp-7c] s
+f3 0f 10 75 80             # movss xmm6,c
+f3 0f 10 7d 84             # movss xmm7,s
+be d8 00 40 00             # mov esi,normals
+bf 30 11 40 00             # mov edi,0x401130
+b9 06 00 00 00             # mov ecx,6
+# nloop 0x194
+f3 0f 2a 06
+f3 0f 2a 4e 04
+f3 0f 2a 56 08
+83 c6 0c                   # add esi,12
+e8 84 01 00 00             # call rot
+31 c0                      # xor eax,eax
+0f 2e 55 98                # ucomiss xmm2,[rbp-68]
+73 1d                      # jae skipn
+f3 0f 5c eb                # subss xmm5,xmm3
+f3 0f 5c ea                # subss xmm5,xmm2
+0f 57 c0                   # xorps xmm0,xmm0
+f3 0f 5f e8                # maxss xmm5,xmm0
+f3 0f 59 6d 9c             # mulss xmm5,[rbp-64]
+f3 0f 58 6d a0             # addss xmm5,[rbp-60]
+f3 0f 2d c5                # cvtss2si eax,xmm5
+# skipn 0x1cf
+89 07                      # mov [rdi],eax
+83 c7 40                   # add edi,64
+ff c9                      # dec ecx
+75 bc                      # jnz nloop
+# vertices 0x1d8
+be 78 00 40 00             # mov esi,table
+bf 30 10 40 00             # mov edi,SX
+b9 08 00 00 00             # mov ecx,8
+# vloop 0x1e7
+f3 0f 2a 06
+f3 0f 2a 4e 04
+f3 0f 2a 56 08
+83 c6 0c
+e8 31 01 00 00             # call rot
+f3 0f 58 55 94             # addss xmm2,[rbp-6c]
+f3 0f 59 5d 90             # mulss xmm3,[rbp-70]
+f3 0f 5e da                # divss xmm3,xmm2
+f3 0f 58 5d 90             # addss xmm3,[rbp-70]
+f3 0f 11 1f                # movss [rdi],xmm3
+f3 0f 59 6d 90             # mulss xmm5,[rbp-70]
+f3 0f 5e ea                # divss xmm5,xmm2
+f3 0f 10 45 90             # movss xmm0,[rbp-70]
+f3 0f 5c c5                # subss xmm0,xmm5
+f3 0f 11 47 20             # movss [rdi+32],xmm0
+83 c7 04                   # add edi,4
+ff c9                      # dec ecx
+75 b5                      # jnz vloop
+# faces 0x232
+be 20 01 40 00             # mov esi,faceidx
+bf 00 11 40 00             # mov edi,0x401100
+# floop 0x23c
+83 7f 30 00                # cmp dword [rdi+48],0
+74 4f                      # je fnext
+31 c9                      # xor ecx,ecx
+# eloop 0x244
+0f b6 04 0e                # movzx eax,byte [rsi+rcx]
+0f b6 54 0e 01             # movzx edx,byte [rsi+rcx+1]
+f3 0f 10 44 85 b0          # movss xmm0,[rbp+rax*4-50]
+f3 0f 10 4c 85 d0          # movss xmm1,[rbp+rax*4-30]
+f3 0f 10 54 95 b0          # movss xmm2,[rbp+rdx*4-50]
+f3 0f 10 5c 95 d0          # movss xmm3,[rbp+rdx*4-30]
+f3 0f 5c d0                # subss xmm2,xmm0
+f3 0f 5c d9                # subss xmm3,xmm1
+f3 0f 59 c3                # mulss xmm0,xmm3
+f3 0f 59 ca                # mulss xmm1,xmm2
+f3 0f 5c c1                # subss xmm0,xmm1
+f3 0f 11 14 8f             # movss [rdi+rcx*4],xmm2
+f3 0f 11 5c 8f 10          # movss [rdi+rcx*4+16],xmm3
+f3 0f 11 44 8f 20          # movss [rdi+rcx*4+32],xmm0
+ff c1                      # inc ecx
+83 f9 04                   # cmp ecx,4
+75 b3                      # jne eloop
+# fnext 0x291
+83 c6 05                   # add esi,5
+83 c7 40                   # add edi,64
+81 ff 80 12 40 00          # cmp edi,0x401280
+75 9d                      # jne floop
+# pixels 0x29f
+bf 00 20 40 00             # mov edi,0x402000
+31 db                      # xor ebx,ebx
+# rowloop 0x2a6
+f3 0f 2a db                # cvtsi2ss xmm3,ebx
+0f c6 db 00                # shufps xmm3,xmm3,0
+31 c9                      # xor ecx,ecx
+# pixloop 0x2b0
+f3 0f 2a d1                # cvtsi2ss xmm2,ecx
+0f c6 d2 00                # shufps xmm2,xmm2,0
+31 d2                      # xor edx,edx
+be 00 11 40 00             # mov esi,0x401100
+# fcloop 0x2bf
+83 7e 30 00                # cmp dword [rsi+48],0
+74 20                      # je fcnext
+0f 28 06                   # movaps xmm0,[rsi]
+0f 59 c3                   # mulps xmm0,xmm3
+0f 28 66 10                # movaps xmm4,[rsi+16]
+0f 59 e2                   # mulps xmm4,xmm2
+0f 5c c4                   # subps xmm0,xmm4
+0f 58 46 20                # addps xmm0,[rsi+32]
+0f 50 c0                   # movmskps eax,xmm0
+ff c0                      # inc eax
+a8 0e                      # test al,0xe
+75 03                      # jnz fcnext
+8b 56 30                   # mov edx,[rsi+48]
+# fcnext 0x2e5
+83 c6 40                   # add esi,64
+81 fe 80 12 40 00          # cmp esi,0x401280
+75 cf                      # jne fcloop
+88 17                      # mov [rdi],dl
+ff c7                      # inc edi
+ff c1                      # inc ecx
+80 f9 80                   # cmp cl,0x80
+75 b5                      # jne pixloop
+ff c3                      # inc ebx
+80 fb 80                   # cmp bl,0x80
+75 a4                      # jne rowloop
+# write 0x302
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 20 40 00
+ba 00 40 00 00
+0f 05
+ff 45 88                   # inc dword [rbp-78]
+83 7d 88 40                # cmp dword [rbp-78],64
+0f 85 48 fe ff ff          # jne frame
+31 ff
+b8 3c 00 00 00
+0f 05
+# rot 0x32e
+0f 28 d8
+f3 0f 59 de
+0f 28 e2
+f3 0f 59 e7
+f3 0f 58 dc
+f3 0f 59 c7
+f3 0f 59 d6
+f3 0f 5c d0
+0f 28 e2
+f3 0f 59 e7
+0f 28 e9
+f3 0f 59 ee
+f3 0f 5c ec
+f3 0f 59 cf
+f3 0f 59 d6
+f3 0f 58 d1
+c3

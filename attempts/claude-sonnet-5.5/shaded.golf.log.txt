@@ -1,0 +1,1 @@
+run 1: PASS score 1.0 size 608 - full rewrite: byte tables, consts in ELF header slack, winding-only visibility, merged transform loop, packed projection

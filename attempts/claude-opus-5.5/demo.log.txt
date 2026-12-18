@@ -1,0 +1,1 @@
+run 1: PASS (TIGHT) - plasma 1.0000, cube 1.0000, torus 1.0000, audio 0.9990 (L 0.9981, R 1.0000), size 1941 bytes - first full version: all 3 scenes + audio written at once (cube by ray casting against the box in object space)

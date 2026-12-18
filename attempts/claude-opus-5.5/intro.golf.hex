@@ -1,0 +1,117 @@
+# intro v4. rbx = 0x400000 (scratch = bytes 0..4 at runtime), phdr at 0x30.
+# data: F @0x14 = (f-64)*2^25, FOUR word @0x18, K64 word @0x1a, KA=pi/2^30 @0x28, P4=0.4 @0x2c,
+#       ONE word @0x30, W table @0x60. FPU permanents during a frame: r c s.
+# regs: ebx base, edi out ptr, ebp n, esi 4000, ecx counter, eax lcg, edx temp
+# frame path: 0x0c -> 0x48 -> 0x58 -> 0x70 (filesz/memsz bytes double as jumps)
+
+7f 45 4c 46                      # magic
+0f ba eb 16                      # 0x04 bts ebx, 22        ; ebx = 0x400000
+8d 3c 1b                         # 0x08 lea edi, [rbx+rbx] ; B = 0x800000
+57                               # 0x0b push rdi
+b5 10                            # 0x0c frame: mov ch, 0x10
+eb 38                            # 0x0e jmp 0x48
+02 00 3e 00                      # 0x10 e_type, e_machine
+00 00 00 80                      # 0x14 F = -64*2^25
+04 00 40 00 00 00 00 00          # 0x18 e_entry 0x400004 (FOUR, K64)
+30 00 00 00 00 00 00 00          # 0x20 e_phoff
+db 0f 49 31                      # 0x28 KA = pi/2^30
+cd cc cc 3e                      # 0x2c P4 = 0.4
+01 00 00 00                      # 0x30 p_type (ONE)
+07 00 38 00                      # 0x34 p_flags rwx
+01 00 00 00 00 00 00 00          # 0x38 p_offset 1
+01 00 40 00 00 00 00 00          # 0x40 p_vaddr 0x400001
+db 43 14                         # 0x48 fild dword [F]
+d8 4b 28                         # 0x4b fmul dword [KA]    ; theta
+6a 01                            # 0x4e push 1
+eb 06 00 00 00 00 00 00          # 0x50 p_filesz 0x6eb = jmp 0x58
+58                               # 0x58 pop rax            ; lcg = 1
+eb 15                            # 0x59 jmp 0x70
+01 00 00 00 00                   # 0x5b p_memsz = 0x0115eb58
+# 0x60 W table: 2^20*F/8000 for semis 0 3 7 12 7 3 -2 2
+a4 70 f4 85 c5 a8 48 e1 c5 a8 f4 85 5a 64 6f 7e
+# 0x70
+66 be a0 0f                      # mov si, 4000
+d9 fb                            # fsincos            ; c s
+d9 c0                            # fld st0
+d8 ca                            # fmul st0, st2      ; cs
+d8 4b 2c                         # fmul dword [P4]
+d8 43 2c                         # fadd dword [P4]    ; r c s
+# particle/body: 0x80 (runs twice: a then b). shift = edx ^ F (pass a: ~F, pass b: small)
+33 53 14                         # xor edx, [F]
+69 c0 6d 4e c6 41                # imul eax, eax, 1103515245
+05 39 30 00 00                   # add eax, 12345
+89 03                            # mov [rbx], eax
+29 13                            # sub [rbx], edx
+db 03                            # fild dword [rbx]
+d8 4b 28                         # fmul dword [KA]
+d9 fb                            # fsincos
+a8 01                            # test al, 1         ; s(2i+1) even, s(2i+2) odd
+74 e3                            # jz body
+# cb sb ca sa | r c s
+d8 cc                            # fmul st0, st4      ; r cb
+de 43 30                         # fiadd word [ONE]   ; Rr
+dc ca                            # fmul st2, st0      ; Rr sb x' sa
+de cb                            # fmulp st3, st0     ; sb x' z'
+d8 cb                            # fmul st0, st3      ; y x' z' r c s
+d9 c0                            # fld st0
+d8 ce                            # fmul st0, st6      ; ys y x' z' r c s
+d9 c3                            # fld st3
+d8 ce                            # fmul st0, st6      ; z'c ys y x' z' r c s
+de c1                            # faddp              ; z'' y x' z'
+de 43 18                         # fiadd word [FOUR]  ; d
+de 7b 1a                         # fidivr word [K64]  ; k y x' z'
+dc ca                            # fmul st2, st0      ; k y x'k z'
+d9 cb                            # fxch st3           ; z' y x'k k r c s
+d8 ce                            # fmul st0, st6      ; z's
+d9 c9                            # fxch               ; y z's x'k k r c s
+d8 cd                            # fmul st0, st5      ; yc
+de e1                            # fsubrp st1, st0    ; y'' x'k k
+de ca                            # fmulp st2, st0     ; x'k y''k r c s
+de 43 1a                         # fiadd word [K64]   ; sx
+df 1b                            # fistp word [rbx]
+de 6b 1a                         # fisubr word [K64]  ; sy
+db 5b 01                         # fistp dword [rbx+1]
+8b 13                            # mov edx, [rbx]     ; sx + 256 sy
+00 d2                            # add dl, dl
+d1 ea                            # shr edx, 1         ; sx + 128 sy
+80 04 17 28                      # add byte [rdi+rdx], 40
+73 04                            # jnc +4
+c6 04 17 ff                      # mov byte [rdi+rdx], 255
+e2 9d                            # loop particle
+b5 40                            # mov ch, 0x40
+f2 ae                            # repne scasb        ; rdi += 16384 (al odd)
+66 b9 f4 01                      # mov cx, 500
+# sample: 0xec
+89 e8                            # mov eax, ebp
+99                               # cdq
+f7 f6                            # div esi            ; eax k, edx m
+29 f2                            # sub edx, esi
+6b d2 fe                         # imul edx, edx, -2  ; L = 8000-2m
+0f b7 44 43 60                   # movzx eax, word [rbx+rax*2+W]
+0f af c5                         # imul eax, ebp
+c1 e0 0a                         # shl eax, 10        ; p*2^30
+89 07                            # mov [rdi], eax
+db 07                            # fild dword [rdi]
+d8 4b 28                         # fmul dword [KA]    ; pi p
+d9 fe                            # fsin
+89 17                            # mov [rdi], edx
+da 0f                            # fimul dword [rdi]
+c1 e0 03                         # shl eax, 3         ; CF = bit 29
+73 02                            # jnc +2
+f7 1f                            # neg dword [rdi]    ; left (high word overwritten next)
+df 5f 02                         # fistp word [rdi+2] ; right
+af                               # scasd
+ff c5                            # inc ebp
+e2 cf                            # loop sample
+db e3                            # fninit
+80 43 17 02                      # add byte [F+3], 2
+0f 85 e4 fe ff ff                # jnz frame (0x0c)
+5e                               # pop rsi
+87 fa                            # xchg edx, edi      ; edi = last L = 2
+29 f2                            # sub edx, esi       ; len
+ff cf                            # dec edi            ; 1
+89 f8                            # mov eax, edi
+0f 05                            # syscall            ; write
+97                               # xchg eax, edi      ; edi = 0x11f400 (status 0)
+b0 3c                            # mov al, 60
+0f 05                            # syscall            ; exit

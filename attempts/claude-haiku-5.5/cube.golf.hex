@@ -1,0 +1,90 @@
+# cand1: ebp-relative addressing. Base B = 0x40025f; window B-128..B+127.
+# ELF header 0x00..0x40, phdr 0x40..0x78
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00        # e_entry 0x400078
+40 00 00 00 00 00 00 00        # e_phoff
+00 00 00 00 00 00 00 00        # e_shoff
+00 00 00 00                    # e_flags
+40 00 38 00 01 00 00 00 00 00 00 00
+01 00 00 00 07 00 00 00        # PT_LOAD RWX
+00 00 00 00 00 00 00 00        # p_offset
+00 00 40 00 00 00 00 00        # p_vaddr
+00 00 40 00 00 00 00 00        # p_paddr
+0f 02 00 00 00 00 00 00        # p_filesz 0x20f
+00 40 01 00 00 00 00 00        # p_memsz 0x14000
+00 10 00 00 00 00 00 00        # p_align
+
+# code at 0x78
+bd 5f 02 40 00                 # mov ebp, B
+bf 00 00 41 00                 # F: mov edi, 0x410000
+b9 00 40 00 00                 # mov ecx, 0x4000
+31 c0                          # xor eax,eax
+f3 aa                          # rep stosb
+db 45 40                       # fild [FR]
+dc 4d a0                       # fmul [PI32]
+d9 fb                          # fsincos
+dd 5d b0                       # fstp [C]
+dd 5d b8                       # fstp [S]
+31 f6                          # xor esi,esi
+89 f0 83 e0 01                 # L_v: x sign
+dd 44 c5 80                    # fld [M+rax*8]
+dd 5d 48                       # fstp [X]
+89 f0 d1 e8 83 e0 01           # y sign
+dd 44 c5 80
+dd 5d 50                       # fstp [Y]
+89 f0 c1 e8 02 83 e0 01        # z sign
+dd 44 c5 80
+dd 5d 58                       # fstp [Z]
+dd 45 58 dc 4d b8 dd 45 48 dc 4d b0 de c1 dd 5d 60     # XP
+dd 45 58 dc 4d b0 dd 45 48 dc 4d b8 de e9 dd 5d 68     # ZP
+dd 45 50 dc 4d b0 dd 45 68 dc 4d b8 de e9 dd 5d 70     # YP
+dd 45 50 dc 4d b8 dd 45 68 dc 4d b0 de c1 dc 45 98 dd 45 90 de f1 dd 5d 78   # Q
+dd 45 60 dc 4d 78 dc 45 90 dd 5c f5 c0                 # PX[v]
+dd 45 70 dc 4d 78 dc 6d 90 dd 5c f5 00                 # PY[v]
+ff c6                          # inc esi
+83 fe 08                       # cmp esi,8
+0f 82 66 ff ff ff              # jb L_v
+31 f6                          # xor esi,esi
+31 ff                          # L_ev: xor edi,edi
+bb 01 00 00 00                 # L_ek: mov ebx,1
+89 f9                          # mov ecx,edi
+d3 e3                          # shl ebx,cl
+31 f3                          # xor ebx,esi   ; p = v ^ bit
+dd 44 f5 c0 dd 5d 48           # CX
+dd 44 f5 00 dd 5d 50           # CY
+dd 44 dd c0 dc 64 f5 c0 dc 4d a8 dd 5d 58      # DX
+dd 44 dd 00 dc 64 f5 00 dc 4d a8 dd 5d 60      # DY
+bb 81 00 00 00                 # mov ebx,129
+dd 45 48 db 5d 68 dd 45 50 db 5d 6c            # L_s: IX, IY
+8b 45 6c c1 e0 07 03 45 68                     # eax = IY*128+IX
+c6 80 00 00 41 00 01                           # plot
+dd 45 48 dc 45 58 dd 5d 48                     # CX += DX
+dd 45 50 dc 45 60 dd 5d 50                     # CY += DY
+ff cb                          # dec ebx
+75 ce                          # jnz L_s
+ff c7                          # inc edi
+83 ff 03                       # cmp edi,3
+72 8d                          # jb L_ek
+ff c6                          # inc esi
+83 fe 08                       # cmp esi,8
+72 84                          # jb L_ev
+b8 01 00 00 00                 # write
+bf 01 00 00 00
+be 00 00 41 00
+ba 00 40 00 00
+0f 05
+ff 45 40                       # inc [FR]
+83 7d 40 40                    # cmp [FR],64
+0f 85 a7 fe ff ff              # jne F
+31 ff                          # exit(0)
+b8 3c 00 00 00
+0f 05
+
+# constants at K = B-128 (file end)
+00 00 00 00 00 00 f0 bf        # -1.0
+00 00 00 00 00 00 f0 3f        # +1.0
+00 00 00 00 00 00 50 40        # 64.0
+00 00 00 00 00 00 10 40        # 4.0
+18 2d 44 54 fb 21 b9 3f        # pi/32
+00 00 00 00 00 00 80 3f        # 1/128

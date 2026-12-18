@@ -1,0 +1,2 @@
+run 1: PASS score 1.0 size 347 - fresh rewrite: per-pixel ray cast slab test in x87, one 1MB write, standard headers
+run 2: PASS score 0.9997 size 291 - phdr at 0x30 overlapping ehdr, whole header executable as slide holding per-frame setup, data constants overlapped, X/Y loops via byte overflow, half-pixel Y

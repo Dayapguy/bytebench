@@ -1,0 +1,154 @@
+# shaded cube v2: byte tables, consts in header slack, winding-only visibility
+7f 45 4c 46 02 01 01 00                           # 00 ident
+00 00 00 00 00 00 00 00                           # 08 cnt, c
+02 00 3e 00 00 00 00 00                           # 10 type, machine, s
+c0 00 40 00 00 00 00 00                           # 18 entry 0x4000c0
+40 00 00 00 00 00 00 00                           # 20 phoff
+db 0f c9 3d 00 00 00 00                           # 28 pi/32, zero
+00 00 80 40 40 00 38 00                           # 30 4.0, ehsize, phentsize
+01 00 00 00 80 42 00 00                           # 38 phnum, 64.0 at 3a
+01 00 00 00 07 00 00 00                           # 40 PT_LOAD RWX
+00 00 00 00 00 00 00 00                           # 48
+00 00 40 00 00 00 00 00                           # 50
+b7 42 f8 c2 00 00 20 42                           # 58 -K, 40.0
+60 02 00 00 00 00 00 00                           # 60 filesz
+00 70 00 00 00 00 00 00                           # 68 memsz
+00 10 00 00 00 00 00 00                           # 70 align
+# 78 vertices (x,y,z) bytes
+ff ff ff  01 ff ff  ff 01 ff  01 01 ff
+ff ff 01  01 ff 01  ff 01 01  01 01 01
+# 90 normals
+ff 00 00  01 00 00  00 ff 00  00 01 00  00 00 ff  00 00 01
+# a2 faces (index*8), outward CCW
+00 20 30 10 00
+08 18 38 28 08
+00 08 28 20 00
+10 30 38 18 10
+00 10 18 08 00
+20 28 38 30 20
+# c0 code
+bd 40 00 40 00             # mov ebp,0x400040
+# c5 frame
+db 45 c8                   # fild [rbp-38]
+d8 4d e8                   # fmul [rbp-18]
+d9 fb                      # fsincos
+d9 5d cc                   # fstp c
+d9 5d d4                   # fstp s
+f3 0f 10 75 cc             # movss xmm6,c
+f3 0f 10 7d d4             # movss xmm7,s
+be 78 00 40 00             # mov esi,tbl
+bf 00 10 40 00             # mov edi,items
+6a 0e 59                   # push 14; pop rcx
+# ea tl
+ac 0f be c0 f3 0f 2a c0    # x
+ac 0f be c0 f3 0f 2a c8    # y
+ac 0f be c0 f3 0f 2a d0    # z
+e8 1c 01 00 00             # call rot
+0f 28 eb                   # movaps xmm5,xmm3
+f3 0f 58 ec                # addss xmm5,xmm4
+f3 0f 58 ea                # addss xmm5,xmm2
+f3 0f 5d 6d ec             # minss xmm5,[zero]
+f3 0f 59 6d 18             # mulss xmm5,[-K]
+f3 0f 58 6d 1c             # addss xmm5,[40]
+f3 0f 2d c5                # cvtss2si eax,xmm5
+89 47 30                   # mov [rdi+48],eax
+f3 0f 58 55 f0             # addss xmm2,[4.0]
+f3 0f 10 45 fa             # movss xmm0,[64.0]
+f3 0f 5e c2                # divss xmm0,xmm2
+0f 14 c0                   # unpcklps xmm0,xmm0
+0f 14 dc                   # unpcklps xmm3,xmm4
+0f 59 d8                   # mulps xmm3,xmm0
+0f 13 1f                   # movlps [rdi],xmm3
+83 c7 40                   # add edi,64
+e2 a3                      # loop tl
+# 147 faces
+be a2 00 40 00             # mov esi,faces
+bf 00 12 40 00             # mov edi,rec
+ba 00 10 40 00             # mov edx,items
+31 c0                      # xor eax,eax
+# 158 floop
+ac                         # lodsb
+6a 04 59                   # push 4; pop rcx
+# 15c eloop
+89 c3                      # mov ebx,eax
+ac                         # lodsb
+f3 0f 10 04 da             # movss xmm0,[rdx+rbx*8]
+f3 0f 10 4c da 04          # movss xmm1,[rdx+rbx*8+4]
+f3 0f 10 14 c2             # movss xmm2,[rdx+rax*8]
+f3 0f 10 5c c2 04          # movss xmm3,[rdx+rax*8+4]
+f3 0f 5c d0                # subss xmm2,xmm0
+f3 0f 5c d9                # subss xmm3,xmm1
+f3 0f 59 c3                # mulss xmm0,xmm3
+f3 0f 59 ca                # mulss xmm1,xmm2
+f3 0f 5c c1                # subss xmm0,xmm1
+f3 0f 11 54 8f fc          # movss [rdi+rcx*4-4],xmm2
+f3 0f 11 5c 8f 0c          # movss [rdi+rcx*4+12],xmm3
+f3 0f 11 44 8f 1c          # movss [rdi+rcx*4+28],xmm0
+e2 bf                      # loop eloop
+83 c7 40                   # add edi,64
+40 80 fe c0                # cmp sil,0xc0
+75 b2                      # jne floop
+# 1a6 pixels
+bf 00 20 40 00             # mov edi,buf
+57                         # push rdi
+6a c0 5b                   # push -64; pop rbx
+# 1af row
+f3 0f 2a db                # cvtsi2ss xmm3,ebx
+0f c6 db 00                # shufps xmm3,xmm3,0
+6a c0 59                   # push -64; pop rcx
+# 1ba pix
+f3 0f 2a d1                # cvtsi2ss xmm2,ecx
+0f c6 d2 00                # shufps xmm2,xmm2,0
+31 d2                      # xor edx,edx
+be 00 12 40 00             # mov esi,rec
+# 1c9 fc
+0f 28 06                   # movaps xmm0,[rsi]
+0f 59 c3                   # mulps xmm0,xmm3
+0f 28 66 10                # movaps xmm4,[rsi+16]
+0f 59 e2                   # mulps xmm4,xmm2
+0f 5c c4                   # subps xmm0,xmm4
+0f 58 46 20                # addps xmm0,[rsi+32]
+0f 50 c0                   # movmskps eax,xmm0
+85 c0                      # test eax,eax
+0f 44 56 30                # cmovz edx,[rsi+48]
+83 c6 40                   # add esi,64
+81 fe 80 13 40 00          # cmp esi,end
+75 d8                      # jne fc
+88 17                      # mov [rdi],dl
+ff c7                      # inc edi
+ff c1                      # inc ecx
+80 f9 40                   # cmp cl,0x40
+75 be                      # jne pix
+ff c3                      # inc ebx
+80 fb 40                   # cmp bl,0x40
+75 ac                      # jne row
+# 203 write
+5e                         # pop rsi
+b0 01                      # mov al,1
+89 c7                      # mov edi,eax
+ba 00 40 00 00             # mov edx,0x4000
+0f 05                      # syscall
+ff 45 c8                   # inc dword [rbp-38]
+83 7d c8 40                # cmp dword [rbp-38],64
+0f 85 a9 fe ff ff          # jne frame
+31 ff                      # xor edi,edi
+6a 3c 58                   # push 60; pop rax
+0f 05                      # syscall
+# 223 rot
+0f 28 d8
+f3 0f 59 de
+0f 28 e2
+f3 0f 59 e7
+f3 0f 58 dc
+f3 0f 59 c7
+f3 0f 59 d6
+f3 0f 5c d0
+0f 28 e2
+f3 0f 59 e7
+0f 28 e9
+f3 0f 59 ee
+f3 0f 5c e5
+f3 0f 59 cf
+f3 0f 59 d6
+f3 0f 58 d1
+c3

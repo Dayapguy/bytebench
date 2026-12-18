@@ -1,0 +1,162 @@
+The file is hand-assembled and unrun, so none of it has been assembled, disassembled or scored. It renders each pixel by casting a ray into the cube and finding the face it hits first. That gives the same silhouette as the visible-face rule, because a face is geometrically visible exactly when its normal has `n_z < -1/4`.
+
+Per frame, x87 `fsincos` builds the 3×3 rotation matrix. For each pixel the code:
+
+1. Takes the ray direction `(u, v, 1)` with `u = (px-64)/64` and `v = (64-py)/64`, and rotates it into cube space with the transposed matrix. The ray origin is `-4` times the third matrix column.
+2. Intersects the ray with the three slab pairs of the cube, tracking the latest entry `tN` and the earliest exit `tF`. The pixel is lit when `tN < tF`.
+3. Takes the brightness from the entry axis and the sign of the ray direction on that axis. Both values per axis (`40 + max(0, ±n·L·215)`) are precomputed once per frame. The constant 124.125 stands in for 215/√3, which is within the ±12 tolerance.
+
+The segment is RWX, and the buffer and variables live in the zero-filled memory after the file.
+
+```hex
+# ELF header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+# program header
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+fb 01 00 00 00 00 00 00
+00 50 00 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# code at 0x78
+bb fb 01 40 00            # mov ebx, B
+45 31 e4                  # xor r12d,r12d
+# FRAME:
+44 89 63 10               # mov [rbx+16],r12d
+db 43 10                  # fild dword [rbx+16]
+dc 4b e8                  # fmul [rbx-24]  (pi/32)
+d9 fb                     # fsincos
+48 8d 73 20               # lea rsi,[rbx+0x20]
+dd 16                     # fst [rsi]
+dd 56 30                  # fst [rsi+48]
+d9 c0
+d8 c8
+dd 5e 60                  # fstp [rsi+96]
+d9 c9
+dd 56 38
+dd 56 50
+d9 c0
+d8 c8
+dd 5e 08
+de c9
+d9 e0
+dd 56 10
+dd 5e 58
+6a 03 59                  # rcx=3
+# SETUP:
+dd 46 10
+dc 4b d8
+dd 5e 18
+dd 46 08
+dc 26
+dc 66 10
+dc 4b e0
+db 5b 10
+8b 43 10
+89 c2
+c1 fa 1f
+f7 d2
+21 c2
+83 c2 28
+88 56 21
+f7 d8
+89 c2
+c1 fa 1f
+f7 d2
+21 c2
+83 c2 28
+88 56 20
+48 83 c6 28
+ff c9
+75 be
+48 8d bb 00 01 00 00      # lea rdi,[rbx+0x100]
+dd 43 f8
+dd 5b 08
+41 bd 80 00 00 00         # r13d=128
+# ROW:
+dd 43 f8
+d9 e0
+dd 1b
+41 be 80 00 00 00         # r14d=128
+# PIX:
+d9 ee
+dd 43 e0
+48 8d 73 20
+6a 03 59
+# AXIS:
+dd 06
+dc 0b
+dd 46 08
+dc 4b 08
+de c1
+dc 46 10
+dd 53 18
+dc 7b f8
+d9 c0
+dc 4e 18
+d9 c9
+d9 e1
+d9 c0
+d8 e2
+d9 c9
+d9 e0
+d8 e2
+dd da
+d9 ca
+db f2
+db c2
+dd da
+db f2
+76 12
+dd da
+0f b6 56 20
+f6 43 1f 80
+74 04
+0f b6 56 21
+eb 02
+dd d8
+48 83 c6 28
+ff c9
+75 ae
+db f1
+dd d8
+dd d8
+77 02
+31 d2
+88 17
+48 ff c7
+dd 03
+dc 43 f0
+dd 1b
+41 ff ce
+75 87
+dd 43 08
+dc 63 f0
+dd 5b 08
+41 ff cd
+0f 85 68 ff ff ff
+b8 01 00 00 00
+bf 01 00 00 00
+48 8d b3 00 01 00 00
+ba 00 40 00 00
+0f 05
+41 ff c4
+41 83 fc 40
+0f 85 b6 fe ff ff
+31 ff
+b8 3c 00 00 00
+0f 05
+# constants
+00 00 00 00 00 00 10 c0
+00 00 00 00 00 08 5f 40
+18 2d 44 54 fb 21 b9 3f
+00 00 00 00 00 00 90 3f
+00 00 00 00 00 00 f0 3f
+```

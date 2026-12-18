@@ -1,0 +1,83 @@
+# Rotating wireframe cube, hand-written. Page P = 0x700000000 maps the file.
+# Phdr overlaps the ELF header at 0x18; entry = P+1 (45 4c 46 act as REX prefixes).
+# rbx = P+0x4D (data base). Buffer = fresh stack area each frame (enter).
+# The cube edges are walked in 3D: 15 edge steps, 256 samples each, each sample
+# rotated (x87) and projected, then one byte set.
+7f 45 4c 46
+eb 42                # @04 jmp 0x48
+80 00                # @06 word 128
+40 20 00 02          # @08 word 8256, @09 word 32, @0A word 512
+40 00                # @0C word 64
+c0 ff                # @0E frame counter F (-64..-1)
+02 00 3e 00          # e_type, e_machine
+99 67 b6 37          # @14 e_version = walk sequence (2-bit axis codes)
+01 00 00 00 07 00 00 00   # p_type / p_flags = e_entry 0x700000001
+18 00 00 00 00 00 00 00   # e_phoff = p_offset 0x18
+18 00 00 00 07 00 00 00   # e_shoff = p_vaddr 0x700000018
+80 00 80 00 80 ff         # @30 coords X Y Z (words), Z=-128 so last edge delta=+1
+38 00                     # e_phentsize
+01 00 00 00 00 00 00 00   # phnum.. = p_filesz 1
+01 00 00 00 00 00 00 00   # p_memsz 1
+# ---- code @48 (p_align) ----
+e8 00 00 00 00       # @48 call 4D
+5b                   # @4D pop rbx
+b6 40                # @4E mov dh,0x40 (rdx=16384, dh = pixel value)
+# FRAME @50
+c8 00 40 00          # enter 0x4000,0 : fresh zero buffer at rsp
+db e3                # fninit
+d9 eb                # fldpi
+de 4b c1             # fimul word [F]
+de 73 bc             # fidiv word [32]
+d9 fb                # fsincos  st0=c st1=s
+8b 73 c7             # mov esi,[SEQ]
+# EDGE @63
+89 f0                # mov eax,esi
+83 e0 03             # and eax,3
+48 8d 7c 43 e1       # lea rdi,[rbx+rax*2-0x1f]
+0f bf 0f             # movsx ecx,word [rdi]
+c1 f9 07             # sar ecx,7  -> +-1
+# PT @73
+66 29 0f             # sub [rdi],cx
+df 43 e3             # fild X
+df 43 e5             # fild Y
+df 43 e7             # fild Z
+f8                   # clc
+# ROT @80
+d9 ca                # fxch st2
+d9 c0                # fld st0
+d8 cc                # fmul st,st4
+d9 c2                # fld st2
+d8 ce                # fmul st,st6
+de e9                # fsubp st1,st
+d9 ca                # fxch st2
+d8 cc                # fmul st,st4
+d9 c9                # fxch st1
+d8 cd                # fmul st,st5
+de c1                # faddp st1,st
+f5                   # cmc
+72 e7                # jc ROT
+de 43 bd             # fiadd word [512]
+de 7b bf             # fidivr word [64]
+dc c9                # fmul st1,st
+de ca                # fmulp st2,st
+d9 fc                # frndint
+de 4b b9             # fimul word [128]
+de e9                # fsubp st1,st
+de 43 bb             # fiadd word [8256]
+50                   # push rax
+df 3c 24             # fistp qword [rsp]
+58                   # pop rax
+88 34 04             # mov [rsp+rax],dh
+fe ca                # dec dl (256 samples, dl back to 0 for write)
+75 ba                # jnz PT
+c1 ee 02             # shr esi,2
+75 a5                # jnz EDGE
+91                   # xchg eax,ecx (ecx=1 after last edge)
+89 c7                # mov edi,eax
+54 5e                # push rsp / pop rsi
+0f 05                # syscall write
+fe 43 c1             # inc byte [F]
+75 86                # jnz FRAME
+97                   # xchg eax,edi : edi=16384 (status 0), eax=1
+b0 3c                # mov al,60
+0f 05                # syscall exit

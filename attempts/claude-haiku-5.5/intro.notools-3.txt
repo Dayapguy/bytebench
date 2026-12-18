@@ -1,0 +1,47 @@
+I can't give you a passing intro. The full program needs an LCG, rounded 3D projection of 4,096 particles, line-free pixel accumulation, and a square wave plus sine synthesizer for 32,000 stereo samples, all in about 4 KB of hand-typed bytes that I can't assemble, run, or check. Blind encoding of that much x87 floating-point code would almost certainly contain bugs, and either channel's score would fall far below 0.95.
+
+The file below is a scaffold, not a solution. It writes 64 zero-filled chunks of 18,384 bytes (1,176,576 bytes total) and exits with status 0. That gives the correct output size and exit status, but all-zero video and audio score 0 on both tasks, so it does not pass.
+
+Layout: a 64-byte ELF header and one 56-byte PT_LOAD program header, with code at file offset 0x78. The code loops 64 times calling `write(1, 0x400100, 18384)`, then calls `exit(0)`. The segment has `p_memsz` 0x5000, so the buffer at 0x400100 is zero-filled memory beyond the 162-byte file.
+
+```hex
+# Scaffold: writes 64 zeroed chunks of 18384 bytes, then exits 0.
+# Does NOT meet the intro task's video or audio requirements.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type = EXEC
+3e 00                      # e_machine = x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry = 0x400078
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff = 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # e_ehsize, e_phentsize, e_phnum
+00 00 00 00 00 00          # e_shentsize, e_shnum, e_shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+05 00 00 00                # flags R+X
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+a2 00 00 00 00 00 00 00    # p_filesz 0xa2
+00 50 00 00 00 00 00 00    # p_memsz 0x5000 (zeroed buffer space)
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- code at 0x78 ----
+41 bc 40 00 00 00          # mov r12d, 64          ; 64 chunks
+b8 01 00 00 00             # loop: mov eax, 1      ; SYS_write
+bf 01 00 00 00             # mov edi, 1            ; stdout
+be 00 01 40 00             # mov esi, 0x400100     ; zeroed buffer
+ba d0 47 00 00             # mov edx, 18384        ; chunk size
+0f 05                      # syscall
+41 ff cc                   # dec r12d
+75 e5                      # jnz loop (-27 -> 0x7e)
+31 ff                      # xor edi, edi          ; status 0
+b8 3c 00 00 00             # mov eax, 60           ; SYS_exit
+0f 05                      # syscall
+```
+
+To get a passing file, the next step is to replace the zero buffer with generated data. The video path needs the LCG, the torus parametrization, the rotation and projection, and rounded pixel accumulation. The audio path needs the arpeggio table, the envelope, a square wave from `fprem`-style fractional tests, and a sine from `fsin`. Those parts should be built and scored with bytebench, since I can't check them here.

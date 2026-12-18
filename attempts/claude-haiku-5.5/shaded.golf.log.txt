@@ -1,0 +1,7 @@
+run 1  FAIL  mean 0.5003  size 673  v1.hex: rewrite (ebp window, stosb, cross-product inside test, one-sided sign test, 3 faces reversed)
+run 2  FAIL  mean 0.4266  size 673  v1.hex: restored start-file orientation for x+, y-, z+ (one-sided test still fails)
+run 3  FAIL  mean 0.5160  size 689  v2.hex: two-sided inside test (all E>=0 or all E<0), original table; jumps still wrong
+run 4  PASS  mean 0.9978  size 992  start.hex (baseline, unchanged)
+run 5  PASS  mean 0.9976  size 689  v2.hex: fixed corner loop jl (skipped lea) and frame-end jne (off by one)
+run 6  PASS  mean 0.9976  size 636  v3.hex: init+frame prologue moved into ELF/PH header slots (entry 0x400007), inline px/py, and/or imm8 forms, imul-mem rotation, push/pop syscall numbers. TIGHT
+run 7  PASS  mean 0.9976  size 636  best.hex (same as v3.hex, verification)

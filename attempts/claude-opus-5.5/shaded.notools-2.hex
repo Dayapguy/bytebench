@@ -1,0 +1,193 @@
+# ===== ELF header =====
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+80 01 40 00 00 00 00 00    # entry 0x400180
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ===== program header =====
+01 00 00 00
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+93 03 00 00 00 00 00 00    # filesz 0x393
+00 50 00 00 00 00 00 00    # memsz 0x5000
+00 10 00 00 00 00 00 00
+# pad 0x78..0x7f
+00 00 00 00 00 00 00 00
+# ===== data 0x80..0xff : axis blocks A0,A1 and start of A2 (B = 0x400100) =====
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+# B+0x00 nl2
+00 00 00 00 00 00 00 00
+# B+0x08 ONE
+00 00 00 00 00 00 f0 3f
+# B+0x10 SIGN mask (16)
+00 00 00 00 00 00 00 80 00 00 00 00 00 00 00 00
+# B+0x20 40.0
+00 00 00 00 00 00 44 40
+# B+0x28 -inf
+00 00 00 00 00 00 f0 ff
+# B+0x30 +inf
+00 00 00 00 00 00 f0 7f
+# B+0x38 -64.0
+00 00 00 00 00 00 50 c0
+# B+0x40 4.0
+00 00 00 00 00 00 10 40
+# B+0x48 64.0
+00 00 00 00 00 00 50 40
+# B+0x50 -4.0
+00 00 00 00 00 00 10 c0
+# B+0x58 K, B+0x60 KPOS, B+0x68 U/C, B+0x70 V/S, B+0x78 pad
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+# ===== code at 0x180 =====
+bd 00 01 40 00             # mov ebp,0x400100
+b8 03 00 00 00             # mov eax,3
+f2 0f 2a c0                # cvtsi2sd xmm0,eax
+f2 0f 51 c0                # sqrtsd xmm0,xmm0
+b8 d7 00 00 00             # mov eax,215
+f2 0f 2a c8                # cvtsi2sd xmm1,eax
+f2 0f 5e c8                # divsd xmm1,xmm0
+f2 0f 11 4d 60             # movsd [rbp+60],xmm1  KPOS
+66 0f 57 4d 10             # xorpd xmm1,[rbp+10]
+f2 0f 11 4d 58             # movsd [rbp+58],xmm1  K
+31 db                      # xor ebx,ebx
+# --- frame_top ---
+8d 04 1b                   # lea eax,[rbx+rbx]
+89 45 68                   # mov [rbp+68],eax
+d9 eb                      # fldpi
+da 4d 68                   # fimul dword [rbp+68]
+dc 75 48                   # fdiv qword [rbp+48]
+d9 fb                      # fsincos
+dd 5d 68                   # fstp [rbp+68] cos
+dd 5d 70                   # fstp [rbp+70] sin
+f2 0f 10 45 68             # movsd xmm0,c
+f2 0f 10 4d 70             # movsd xmm1,s
+66 0f 28 d0                # movapd xmm2,xmm0
+f2 0f 59 d1                # mulsd xmm2,xmm1  sc
+66 0f 28 d9                # movapd xmm3,xmm1
+f2 0f 59 d9                # mulsd xmm3,xmm1  s2
+66 0f 28 e0                # movapd xmm4,xmm0
+f2 0f 59 e0                # mulsd xmm4,xmm0  c2
+# axis 0
+f2 0f 11 45 80             # M00 = c
+f2 0f 11 5d 88             # M01 = s2
+66 0f 28 f2                # xmm6 = sc
+f2 0f 59 75 38             # *-64
+f2 0f 11 75 90             # M02
+66 0f 28 f2
+f2 0f 59 75 40             # *4
+f2 0f 11 75 98             # o0
+66 0f 28 f3                # s2
+f2 0f 58 f2                # +sc
+f2 0f 5c f0                # -c
+f2 0f 59 75 58             # *K
+f2 0f 11 75 a0             # nl0
+# axis 1
+f2 0f 11 45 b8             # M11 = c
+66 0f 28 f1
+f2 0f 59 75 48             # s*64
+f2 0f 11 75 c0             # M12
+66 0f 28 f1
+f2 0f 59 75 50             # s*-4
+f2 0f 11 75 c8             # o1
+66 0f 28 f0                # c
+f2 0f 5c f1                # -s
+f2 0f 59 75 58             # *K
+f2 0f 11 75 d0             # nl1
+# axis 2
+f2 0f 11 4d e0             # M20 = s
+66 0f 28 f2
+66 0f 57 75 10             # -sc
+f2 0f 11 75 e8             # M21
+66 0f 28 f4
+f2 0f 59 75 48             # c2*64
+f2 0f 11 75 f0             # M22
+66 0f 28 f4
+f2 0f 59 75 50             # c2*-4
+f2 0f 11 75 f8             # o2
+66 0f 28 f1                # s
+f2 0f 58 f2                # +sc
+f2 0f 58 f4                # +c2
+f2 0f 59 75 60             # *KPOS
+f2 0f 11 75 00             # nl2
+# pixels
+bf 00 10 40 00             # mov edi,0x401000
+be 40 00 00 00             # mov esi,64
+# row_top
+f2 0f 2a c6                # cvtsi2sd xmm0,esi
+f2 0f 11 45 70             # V
+ba c0 ff ff ff             # mov edx,-64
+# col_top
+f2 0f 2a c2                # cvtsi2sd xmm0,edx
+f2 0f 11 45 68             # U
+f2 0f 10 65 28             # xmm4 = -inf
+f2 0f 10 6d 30             # xmm5 = +inf
+48 8d 4d 80                # lea rcx,[rbp-80]
+b8 03 00 00 00             # mov eax,3
+# axis_top
+f2 0f 10 01                # movsd xmm0,[rcx]
+f2 0f 59 45 68             # *U
+f2 0f 10 49 08             # movsd xmm1,[rcx+8]
+f2 0f 59 4d 70             # *V
+f2 0f 58 c1                # addsd xmm0,xmm1
+f2 0f 58 41 10             # addsd xmm0,[rcx+16]  d
+66 0f 28 c8                # movapd xmm1,xmm0
+66 0f 54 4d 10             # andpd xmm1,SIGN
+f2 0f 10 55 08             # movsd xmm2,ONE
+66 0f 56 d1                # orpd xmm2,xmm1  sigma
+66 0f 57 49 20             # xorpd xmm1,[rcx+32] candidate
+66 0f 28 f2                # movapd xmm6,xmm2
+f2 0f 5c 71 18             # subsd xmm6,[rcx+24]
+f2 0f 5e f0                # divsd xmm6,xmm0  tf
+f2 0f 5d ee                # minsd xmm5,xmm6
+f2 0f 58 51 18             # addsd xmm2,[rcx+24]
+f2 0f 5e d0                # divsd xmm2,xmm0
+66 0f 57 55 10             # xorpd xmm2,SIGN  tn
+66 0f 2f d4                # comisd xmm2,xmm4
+76 08                      # jbe skip
+66 0f 28 e2                # movapd xmm4,xmm2
+66 0f 28 d9                # movapd xmm3,xmm1
+# skip
+48 83 c1 30                # add rcx,48
+ff c8                      # dec eax
+75 98                      # jnz axis_top
+66 0f 2f e5                # comisd xmm4,xmm5
+73 11                      # jae miss
+66 0f 57 ff                # xorpd xmm7,xmm7
+f2 0f 5f df                # maxsd xmm3,xmm7
+f2 0f 58 5d 20             # addsd xmm3,40
+f2 0f 2d c3                # cvtsd2si eax,xmm3
+# miss
+88 07                      # mov [rdi],al
+ff c7                      # inc edi
+ff c2                      # inc edx
+83 fa 40                   # cmp edx,64
+0f 85 56 ff ff ff          # jne col_top
+ff ce                      # dec esi
+83 fe c0                   # cmp esi,-64
+0f 85 3d ff ff ff          # jne row_top
+b8 01 00 00 00             # mov eax,1
+bf 01 00 00 00             # mov edi,1
+be 00 10 40 00             # mov esi,0x401000
+ba 00 40 00 00             # mov edx,0x4000
+0f 05                      # syscall
+ff c3                      # inc ebx
+83 fb 40                   # cmp ebx,64
+0f 85 26 fe ff ff          # jne frame_top
+31 ff                      # xor edi,edi
+b8 3c 00 00 00             # mov eax,60
+0f 05                      # syscall

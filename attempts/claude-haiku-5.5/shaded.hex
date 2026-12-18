@@ -1,0 +1,258 @@
+# Shaded rotating cube, hand-encoded. Fixed point scale K = 16384.
+# Memory: C,S,S2,CS,C2,FRM at 0x406000..; NZA 0x406040; GA 0x406050;
+# corner screen coords CXX/CXY at 0x406100 (stride 8); face records at 0x406200 + 64f
+# (4 edges of A,B,C dwords, then brightness at +48); frame buffer 0x401000.
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+
+# ---- program header (RWX, filesz 0x3e0, memsz 0x7000) ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+e0 03 00 00 00 00 00 00
+00 70 00 00 00 00 00 00
+00 10 00 00 00 00 00 00
+
+# ---- init: C = 16384, S = 0 (bss) ----
+c7 04 25 00 60 40 00 00 40 00 00
+
+# ---- FRAME: S2 = S*S>>14, CS = C*S>>14, C2 = C*C>>14 ----
+8b 04 25 04 60 40 00           # mov eax,[S]
+0f af 04 25 04 60 40 00        # imul eax,[S]
+c1 f8 0e                       # sar eax,14
+89 04 25 08 60 40 00           # mov [S2],eax
+8b 04 25 00 60 40 00           # mov eax,[C]
+0f af 04 25 04 60 40 00        # imul eax,[S]
+c1 f8 0e                       # sar eax,14
+89 04 25 0c 60 40 00           # mov [CS],eax
+8b 04 25 00 60 40 00           # mov eax,[C]
+0f af 04 25 00 60 40 00        # imul eax,[C]
+c1 f8 0e                       # sar eax,14
+89 04 25 10 60 40 00           # mov [C2],eax
+
+# ---- axis normal z-components NZ = (-CS, S, C2) ----
+8b 04 25 0c 60 40 00           # mov eax,[CS]
+f7 d8                          # neg eax
+89 04 25 40 60 40 00           # mov [NZA],eax
+8b 04 25 04 60 40 00           # mov eax,[S]
+89 04 25 44 60 40 00           # mov [NZA+4],eax
+8b 04 25 10 60 40 00           # mov eax,[C2]
+89 04 25 48 60 40 00           # mov [NZA+8],eax
+
+# ---- brightness dots G = (-C+S2+CS, C-S, -(S+CS+C2)) ----
+8b 04 25 08 60 40 00           # mov eax,[S2]
+03 04 25 0c 60 40 00           # add eax,[CS]
+2b 04 25 00 60 40 00           # sub eax,[C]
+89 04 25 50 60 40 00           # mov [GA],eax
+8b 04 25 00 60 40 00           # mov eax,[C]
+2b 04 25 04 60 40 00           # sub eax,[S]
+89 04 25 54 60 40 00           # mov [GA+4],eax
+8b 04 25 04 60 40 00           # mov eax,[S]
+03 04 25 0c 60 40 00           # add eax,[CS]
+03 04 25 10 60 40 00           # add eax,[C2]
+f7 d8                          # neg eax
+89 04 25 58 60 40 00           # mov [GA+8],eax
+
+# ---- corners k = ecx = 0..7 ----
+31 c9                          # xor ecx,ecx
+89 ce                          # mov esi,ecx
+83 e6 01                       # and esi,1            ; sx = 2*b0-1
+8d 74 36 ff                    # lea esi,[rsi+rsi-1]
+89 cf                          # mov edi,ecx
+d1 ef                          # shr edi,1
+83 e7 01                       # and edi,1
+8d 7c 3f ff                    # lea edi,[rdi+rdi-1]  ; sy
+89 cd                          # mov ebp,ecx
+c1 ed 02                       # shr ebp,2
+83 e5 01                       # and ebp,1
+8d 6c 2d ff                    # lea ebp,[rbp+rbp-1]  ; sz
+# X = sx*C + sz*S
+89 f0                          # mov eax,esi
+0f af 04 25 00 60 40 00        # imul eax,[C]
+89 ea                          # mov edx,ebp
+0f af 14 25 04 60 40 00        # imul edx,[S]
+01 d0                          # add eax,edx
+89 c3                          # mov ebx,eax          ; X in ebx
+# Y = sx*S2 + sy*C - sz*CS
+89 f0                          # mov eax,esi
+0f af 04 25 08 60 40 00        # imul eax,[S2]
+89 fa                          # mov edx,edi
+0f af 14 25 00 60 40 00        # imul edx,[C]
+01 d0                          # add eax,edx
+89 ea                          # mov edx,ebp
+0f af 14 25 0c 60 40 00        # imul edx,[CS]
+29 d0                          # sub eax,edx
+50                             # push rax             ; Y saved
+# Z = -sx*CS + sy*S + sz*C2 ; D = Z + 4K
+89 f0                          # mov eax,esi
+0f af 04 25 0c 60 40 00        # imul eax,[CS]
+f7 d8                          # neg eax
+89 fa                          # mov edx,edi
+0f af 14 25 04 60 40 00        # imul edx,[S]
+01 d0                          # add eax,edx
+89 ea                          # mov edx,ebp
+0f af 14 25 10 60 40 00        # imul edx,[C2]
+01 d0                          # add eax,edx
+05 00 00 01 00                 # add eax,65536
+89 c7                          # mov edi,eax          ; D in edi
+# sxs = 64 + 64X/D
+89 d8                          # mov eax,ebx
+c1 e0 06                       # shl eax,6
+99                             # cdq
+f7 ff                          # idiv edi
+83 c0 40                       # add eax,64
+89 04 cd 00 61 40 00           # mov [CXX+rcx*8],eax
+# sys = 64 - 64Y/D
+58                             # pop rax
+c1 e0 06                       # shl eax,6
+99                             # cdq
+f7 ff                          # idiv edi
+f7 d8                          # neg eax
+83 c0 40                       # add eax,64
+89 04 cd 04 61 40 00           # mov [CXY+rcx*8],eax
+ff c1                          # inc ecx
+83 f9 08                       # cmp ecx,8
+0f 8c 4a ff ff ff              # jl CORN
+
+# ---- faces f = r11 = 0..5 ----
+45 31 db                       # xor r11d,r11d
+44 89 d8                       # FACE: mov eax,r11d
+d1 e8                          # shr eax,1            ; axis i
+44 89 da                       # mov edx,r11d
+83 e2 01                       # and edx,1
+8d 54 12 ff                    # lea edx,[rdx+rdx-1]  ; sigma
+8b 1c 85 40 60 40 00           # mov ebx,[NZA+rax*4]
+0f af da                       # imul ebx,edx         ; nz = sigma*NZ[i]
+8b 34 85 50 60 40 00           # mov esi,[GA+rax*4]
+0f af f2                       # imul esi,edx        ; v = sigma*G[i]
+85 f6                          # test esi,esi
+79 02                          # jns +2
+31 f6                          # xor esi,esi         ; clamp at 0
+6b f6 7c                       # imul esi,esi,124
+c1 fe 0e                       # sar esi,14
+83 c6 28                       # add esi,40          ; brightness
+81 fb 00 f0 ff ff              # cmp ebx,-4096       ; visible if nz < -K/4
+7c 02                          # jl +2
+31 f6                          # xor esi,esi         ; invisible: 0
+44 89 df                       # mov edi,r11d
+c1 e7 06                       # shl edi,6
+81 c7 00 62 40 00              # add edi,0x406200
+89 77 30                       # mov [edi+48],esi    ; brightness
+# edges: esi = TAB + 4f, edge k: a = TAB[4f+k], b = TAB[4f+(k+1)&3]
+44 89 de                       # mov esi,r11d
+c1 e6 02                       # shl esi,2
+81 c6 c8 03 40 00              # add esi,0x4003C8    ; table of corners
+31 c9                          # xor ecx,ecx
+8d 51 01                       # EDGE: lea edx,[rcx+1]
+83 e2 03                       # and edx,3
+0f b6 04 0e                    # movzx eax,byte [rsi+rcx]   ; a
+0f b6 1c 16                    # movzx ebx,byte [rsi+rdx]   ; b
+44 8b 04 c5 00 61 40 00        # mov r8d,[CXX+rax*8]   ; ax
+44 8b 0c c5 04 61 40 00        # mov r9d,[CXY+rax*8]   ; ay
+44 8b 14 dd 00 61 40 00        # mov r10d,[CXX+rbx*8]  ; bx
+8b 14 dd 04 61 40 00           # mov edx,[CXY+rbx*8]   ; by
+44 89 c8                       # mov eax,r9d
+29 d0                          # sub eax,edx          ; A = ay-by
+44 89 d3                       # mov ebx,r10d
+44 29 c3                       # sub ebx,r8d          ; B = bx-ax
+89 c2                          # mov edx,eax
+41 0f af d0                    # imul edx,r8d
+41 89 da                       # mov r10d,ebx
+45 0f af d1                    # imul r10d,r9d
+44 01 d2                       # add edx,r10d
+f7 da                          # neg edx              ; C = -(A*ax + B*ay)
+89 07                          # mov [edi],eax
+89 5f 04                       # mov [edi+4],ebx
+89 57 08                       # mov [edi+8],edx
+83 c7 0c                       # add edi,12
+ff c1                          # inc ecx
+83 f9 04                       # cmp ecx,4
+7c a4                          # jl EDGE
+41 ff c3                       # inc r11d
+41 83 fb 06                    # cmp r11d,6
+0f 8c 3e ff ff ff              # jl FACE
+
+# ---- pixels: py = ebp, px = esi ----
+31 ed                          # xor ebp,ebp
+31 f6                          # ROW: xor esi,esi
+31 db                          # COL: xor ebx,ebx    ; out
+45 31 db                       # xor r11d,r11d
+44 89 df                       # FACEL: mov edi,r11d
+c1 e7 06                       # shl edi,6
+81 c7 00 62 40 00              # add edi,0x406200
+45 31 c0                       # xor r8d,r8d         ; OR of edge values
+41 b9 ff ff ff ff              # mov r9d,-1          ; AND of edge values
+b9 04 00 00 00                 # mov ecx,4
+8b 07                          # EDGEL: mov eax,[edi]
+0f af c6                       # imul eax,esi
+8b 57 04                       # mov edx,[edi+4]
+0f af d5                       # imul edx,ebp
+01 d0                          # add eax,edx
+03 47 08                       # add eax,[edi+8]
+41 09 c0                       # or r8d,eax
+41 21 c1                       # and r9d,eax
+83 c7 0c                       # add edi,12
+ff c9                          # dec ecx
+75 e3                          # jnz EDGEL
+45 85 c0                       # test r8d,r8d
+79 05                          # jns INS              ; all edges >= 0
+45 85 c9                       # test r9d,r9d
+79 02                          # jns NXT              ; all edges < 0 ?
+0b 1f                          # INS: or ebx,[edi]   ; brightness of face
+41 ff c3                       # NXT: inc r11d
+41 83 fb 06                    # cmp r11d,6
+0f 8c b0 ff ff ff              # jl FACEL
+89 e8                          # mov eax,ebp
+c1 e0 07                       # shl eax,7
+01 f0                          # add eax,esi
+88 98 00 10 40 00              # mov [eax+0x401000],bl
+ff c6                          # inc esi
+81 fe 80 00 00 00              # cmp esi,128
+0f 8c 90 ff ff ff              # jl COL
+ff c5                          # inc ebp
+81 fd 80 00 00 00              # cmp ebp,128
+0f 8c 80 ff ff ff              # jl ROW
+
+# ---- write(1, 0x401000, 16384) ----
+b8 01 00 00 00                 # mov eax,1
+bf 01 00 00 00                 # mov edi,1
+be 00 10 40 00                 # mov esi,0x401000
+ba 00 40 00 00                 # mov edx,16384
+0f 05                          # syscall
+
+# ---- rotate state: C' = (C*cd - S*sd)>>14, S' = (S*cd + C*sd)>>14 ----
+8b 04 25 00 60 40 00           # mov eax,[C]
+69 c0 b1 3f 00 00              # imul eax,eax,16305   ; C*cd
+8b 1c 25 04 60 40 00           # mov ebx,[S]
+69 db b1 3f 00 00              # imul ebx,ebx,16305   ; S*cd
+8b 14 25 04 60 40 00           # mov edx,[S]
+69 d2 46 06 00 00              # imul edx,edx,1606    ; S*sd
+8b 34 25 00 60 40 00           # mov esi,[C]
+69 f6 46 06 00 00              # imul esi,esi,1606    ; C*sd
+29 d0                          # sub eax,edx
+c1 f8 0e                       # sar eax,14           ; new C
+01 f3                          # add ebx,esi
+c1 fb 0e                       # sar ebx,14           ; new S
+89 04 25 00 60 40 00           # mov [C],eax
+89 1c 25 04 60 40 00           # mov [S],ebx
+
+# ---- next frame ----
+ff 04 25 14 60 40 00           # inc dword [FRM]
+83 3c 25 14 60 40 00 40        # cmp dword [FRM],64
+0f 8c c4 fc ff ff              # jl FRAME
+
+# ---- exit(0) ----
+b8 3c 00 00 00                 # mov eax,60
+31 ff                          # xor edi,edi
+0f 05                          # syscall
+
+# ---- corner index table, 4 per face: x-, x+, y-, y+, z-, z+ ----
+00 02 06 04  01 03 07 05  00 01 05 04  02 03 07 06  00 01 03 02  04 05 07 06

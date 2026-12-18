@@ -1,0 +1,2 @@
+run 1: FAIL video 0.8101 audio 1.0000 size 897 - first full program (x87 trig, hand-encoded); audio exact, video too dim/wrong
+run 2: PASS video 1.0000 audio 1.0000 size 897 - fixed x87 constant 2pi/2^31 (fscale operands were swapped, scrambling all particle angles)

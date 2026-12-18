@@ -1,0 +1,42 @@
+# Structural baseline, NOT a shaded cube. Writes 1,048,576 zero bytes
+# (64 blank 128x128 frames) to stdout and exits 0. Scores ~0 on shading.
+# Layout: ELF header 0x00-0x3f, phdr 0x40-0x77, code 0x78-0xa1.
+# One RWX PT_LOAD at 0x400000: filesz 0xa2, memsz 0x200000 (bss gives the
+# output buffer at 0x500000, covering 0x500000-0x5fffff).
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 0x40
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags RWX
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+a2 00 00 00 00 00 00 00    # p_filesz 0xa2
+00 00 20 00 00 00 00 00    # p_memsz 0x200000
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- code at 0x78 ----
+bf 01 00 00 00             # mov edi, 1          ; stdout
+be 00 00 50 00             # mov esi, 0x500000   ; buffer
+bb 00 00 10 00             # mov ebx, 0x100000   ; bytes left
+                           # loop:
+b8 01 00 00 00             # mov eax, 1          ; SYS_write
+48 89 da                   # mov rdx, rbx        ; count
+0f 05                      # syscall
+48 29 c3                   # sub rbx, rax
+48 85 db                   # test rbx, rbx
+75 ee                      # jnz loop (-18)
+31 ff                      # xor edi, edi        ; status 0
+b8 3c 00 00 00             # mov eax, 60         ; SYS_exit
+0f 05                      # syscall

@@ -1,0 +1,608 @@
+# Stage 1: ELF header, constant pool, frame/audio loop. Scenes stubbed (blank). Audio complete.
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # EXEC, x86-64, version
+78 01 40 00 00 00 00 00                           # e_entry 0x400178
+40 00 00 00 00 00 00 00                           # e_phoff 64
+00 00 00 00 00 00 00 00                           # e_shoff
+00 00 00 00                                       # e_flags
+40 00 38 00 01 00 00 00 00 00 00 00               # ehsize, phentsize, phnum=1, shent, shnum, shstrndx
+01 00 00 00 07 00 00 00                           # PT_LOAD, RWX
+00 00 00 00 00 00 00 00                           # p_offset
+00 00 40 00 00 00 00 00                           # p_vaddr 0x400000
+00 00 40 00 00 00 00 00                           # p_paddr
+7b 0c 00 00 00 00 00 00                           # p_filesz 3195
+00 90 00 00 00 00 00 00                           # p_memsz 0x9000
+00 10 00 00 00 00 00 00                           # p_align
+# ---- constant pool at 0x400078 (int32 little-endian) ----
+0c 00 00 00 a0 0f 00 00 40 1f 00 00 d0 07 00 00   # +00 12, 4000, 8000, 2000
+80 3e 00 00 00 7d 00 00 00 00 00 40 dc 00 00 00   # +10 16000, 32000, 2^30, 220
+6e 00 00 00 88 13 00 00 c4 09 00 00 00 04 00 00   # +20 110, 5000, 2500, 1024
+02 00 00 00 04 00 00 00 06 00 00 00 08 00 00 00   # +30 2, 4, 6, 8
+20 00 00 00 40 00 00 00 7f 00 00 00 fe 01 00 00   # +40 32, 64, 127, 510
+f4 01 00 00 05 00 00 00 03 00 00 00 d7 00 00 00   # +50 500, 5, 3, 215
+28 00 00 00 01 00 00 00 00 01 00 00 00 00 00 00   # +60 40, 1, 256
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # +70
+00 03 07 0c 07 03 00 fb 00 03 07 0c 0f 0c 07 03   # +80 lead semitones 0..15
+05 08 0c 11 0c 08 05 00 00 fc f9 fe 00 fb 00 00   # +90 lead 16..23, bass semitones at +98
+04 06 07 05 00 01 03 02 02 03 07 06 00 04 05 01   # +A0 face corners
+01 05 07 03 00 02 06 04 00 00 00 00 00 00 00 00   # +B0 face corners
+01 00 00 ff 00 00 00 01 00 00 ff 00 00 00 01 00   # +C0 face normals
+00 ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # +D0 normals end
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # +E0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # +F0
+# ---- code at 0x400178. Memory: frame 0x404000, audio 0x408000, vars 0x408800+ ----
+# init
+48 c7 04 25 00 88 40 00 39 30 00 00               # mov qword [W], 12345
+48 c7 04 25 08 88 40 00 00 00 00 00               # mov qword [FR], 0
+# frame loop
+48 8b 04 25 08 88 40 00                           # mov rax,[FR]
+48 3d c0 00 00 00                                 # cmp rax,192
+0f 8d c6 02 00 00                                 # jge exit
+bf 00 40 40 00                                    # mov edi,0x404000
+b9 00 40 00 00                                    # mov ecx,16384
+31 c0                                             # xor eax,eax
+f3 aa                                             # rep stosb (clear frame)
+48 8b 04 25 08 88 40 00                           # mov rax,[FR]
+48 89 c2                                          # mov rdx,rax
+48 c1 ea 06                                       # shr rdx,6   (scene)
+48 83 e0 3f                                       # and rax,63
+48 89 04 25 48 88 40 00                           # mov [LF],rax
+48 83 fa 00                                       # cmp rdx,0
+0f 84 9c 02 00 00                                 # je plasma
+48 83 fa 01                                       # cmp rdx,1
+0f 84 47 06 00 00                                 # je cube
+e9 d3 03 00 00                                    # jmp torus
+# audio setup (RET point, 0x40046e)
+48 8b 04 25 08 88 40 00                           # mov rax,[FR]
+48 69 c0 f4 01 00 00                              # imul rax,rax,500
+48 89 c3                                          # mov rbx,rax  (n = 500 f)
+bf 00 80 40 00                                    # mov edi,0x408000
+41 bf f4 01 00 00                                 # mov r15d,500
+# per sample loop (AL 0x40048b)
+# lead: k=n/4000, m=n%4000, semitone, F = 220*2^(s/12)
+48 89 d8                                          # mov rax,rbx
+31 d2                                             # xor edx,edx
+b9 a0 0f 00 00                                    # mov ecx,4000
+48 f7 f1                                          # div rcx
+48 89 14 25 20 88 40 00                           # mov [M],rdx
+48 0f be 04 05 f8 00 40 00                        # movsx rax,byte [rax+0x4000f8]
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild qword [SCR]
+da 34 25 78 00 40 00                              # fidiv dword [12]
+d9 c0                                             # fld st0
+d9 fc                                             # frndint
+d9 c9                                             # fxch
+d8 e1                                             # fsub st0,st1
+d9 f0                                             # f2xm1
+d9 e8                                             # fld1
+de c1                                             # faddp
+d9 fd                                             # fscale
+dd d9                                             # fstp st1
+da 0c 25 94 00 40 00                              # fimul dword [220]
+48 89 1c 25 10 88 40 00                           # mov [SCR],rbx
+df 2c 25 10 88 40 00                              # fild qword [SCR]  (n)
+de c9                                             # fmulp  (F*n)
+db 04 25 80 00 40 00                              # fild dword [8000]
+d9 c9                                             # fxch
+d9 f8                                             # fprem  (F*n mod 8000)
+dd d9                                             # fstp st1
+da 24 25 7c 00 40 00                              # fisub dword [4000]
+da 0c 25 a4 00 40 00                              # fimul dword [1024]
+db 1c 25 18 88 40 00                              # fistp dword [TMP]
+48 8b 04 25 20 88 40 00                           # mov rax,[M]
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild qword [SCR]
+da 34 25 7c 00 40 00                              # fidiv dword [4000]
+d9 e0                                             # fchs
+d9 e8                                             # fld1
+de c1                                             # faddp  (1 - m/4000)
+8b 04 25 18 88 40 00                              # mov eax,[TMP]
+85 c0                                             # test eax,eax
+78 02                                             # js +2  (q=+1, keep)
+d9 e0                                             # fchs   (q=-1)
+dd 1c 25 30 88 40 00                              # fstp qword [LV]
+# drum: w = (1103515245 w + 12345) mod 2^31, D = (w/2^30 - 1) * (1 - (n%2000)/2000)^2
+48 8b 04 25 00 88 40 00                           # mov rax,[W]
+48 69 c0 6d 4e c6 41                              # imul rax,rax,1103515245
+48 05 39 30 00 00                                 # add rax,12345
+48 25 ff ff ff 7f                                 # and rax,0x7fffffff
+48 89 04 25 00 88 40 00                           # mov [W],rax
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild qword [SCR]
+da 34 25 90 00 40 00                              # fidiv dword [2^30]
+d9 e8                                             # fld1
+de e9                                             # fsubp st1  (w/2^30 - 1)
+48 89 d8                                          # mov rax,rbx
+31 d2                                             # xor edx,edx
+b9 d0 07 00 00                                    # mov ecx,2000
+48 f7 f1                                          # div rcx  (rdx = n%2000)
+48 89 14 25 10 88 40 00                           # mov [SCR],rdx
+df 2c 25 10 88 40 00                              # fild qword [SCR]
+da 34 25 84 00 40 00                              # fidiv dword [2000]
+d9 e0                                             # fchs
+d9 e8                                             # fld1
+de c1                                             # faddp (1 - x)
+d8 c8                                             # fmul st0,st0
+de c9                                             # fmulp
+dd 1c 25 28 88 40 00                              # fstp qword [D]
+# bass: j=n/16000, semitone, B = 110*2^(s/12), sin(2 pi B n/8000) * (1 - (n%16000)/32000)
+48 89 d8                                          # mov rax,rbx
+31 d2                                             # xor edx,edx
+b9 80 3e 00 00                                    # mov ecx,16000
+48 f7 f1                                          # div rcx
+48 89 14 25 20 88 40 00                           # mov [M],rdx
+48 0f be 04 05 10 01 40 00                        # movsx rax,byte [rax+0x400110]
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild qword [SCR]
+da 34 25 78 00 40 00                              # fidiv dword [12]
+d9 c0                                             # fld st0
+d9 fc                                             # frndint
+d9 c9                                             # fxch
+d8 e1                                             # fsub st0,st1
+d9 f0                                             # f2xm1
+d9 e8                                             # fld1
+de c1                                             # faddp
+d9 fd                                             # fscale
+dd d9                                             # fstp st1
+da 0c 25 98 00 40 00                              # fimul dword [110]
+48 89 1c 25 40 88 40 00                           # mov [N],rbx
+df 2c 25 40 88 40 00                              # fild qword [N]
+de c9                                             # fmulp (B n)
+da 34 25 80 00 40 00                              # fidiv dword [8000]
+d9 eb                                             # fldpi
+da 0c 25 a8 00 40 00                              # fimul dword [2]
+de c9                                             # fmulp (arg)
+d9 fe                                             # fsin
+48 8b 04 25 20 88 40 00                           # mov rax,[M]
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild qword [SCR]
+da 34 25 8c 00 40 00                              # fidiv dword [32000]
+d9 e0                                             # fchs
+d9 e8                                             # fld1
+de c1                                             # faddp (1 - x)
+de c9                                             # fmulp
+dd 1c 25 38 88 40 00                              # fstp qword [BV]
+# samples: left = round(5000 lead + 2500 drum), right = round(5000 bass + 2500 drum)
+dd 04 25 30 88 40 00                              # fld qword [LV]
+da 0c 25 9c 00 40 00                              # fimul dword [5000]
+dd 04 25 28 88 40 00                              # fld qword [D]
+da 0c 25 a0 00 40 00                              # fimul dword [2500]
+de c1                                             # faddp
+db 1c 25 18 88 40 00                              # fistp dword [TMP]
+66 8b 04 25 18 88 40 00                           # mov ax,[TMP]
+66 89 07                                          # mov [rdi],ax
+dd 04 25 38 88 40 00                              # fld qword [BV]
+da 0c 25 9c 00 40 00                              # fimul dword [5000]
+dd 04 25 28 88 40 00                              # fld qword [D]
+da 0c 25 a0 00 40 00                              # fimul dword [2500]
+de c1                                             # faddp
+db 1c 25 18 88 40 00                              # fistp dword [TMP]
+66 8b 04 25 18 88 40 00                           # mov ax,[TMP]
+66 89 47 02                                       # mov [rdi+2],ax
+48 83 c7 04                                       # add rdi,4
+48 ff c3                                          # inc rbx
+41 ff cf                                          # dec r15
+0f 85 c7 fd ff ff                                 # jnz AL
+# write frame + audio chunk (18384 bytes)
+b8 01 00 00 00                                    # mov eax,1
+bf 01 00 00 00                                    # mov edi,1
+be 00 40 40 00                                    # mov esi,0x404000
+ba d0 47 00 00                                    # mov edx,18384
+0f 05                                             # syscall
+48 8b 04 25 08 88 40 00                           # mov rax,[FR]
+48 ff c0                                          # inc rax
+48 89 04 25 08 88 40 00                           # mov [FR],rax
+e9 26 fd ff ff                                    # jmp frame loop
+# exit(0)
+31 ff                                             # xor edi,edi
+b8 3c 00 00 00                                    # mov eax,60
+0f 05                                             # syscall
+# ---- plasma scene (0x400473). t = pi f/32 at VT 0x408850, 2t at VT2 ----
+d9 eb                                             # fldpi
+48 8b 04 25 48 88 40 00                           # mov rax,[LF]
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild qword [SCR]
+de c9                                             # fmulp  (pi f)
+da 34 25 b8 00 40 00                              # fidiv dword [32]
+dd 1c 25 50 88 40 00                              # fstp qword [VT]
+dd 04 25 50 88 40 00                              # fld qword [VT]
+da 0c 25 a8 00 40 00                              # fimul dword [2]
+dd 1c 25 58 88 40 00                              # fstp qword [VT2]
+45 31 ed                                          # xor r13d,r13d   y=0
+45 31 e4                                          # YL: xor r12d,r12d  x=0
+4c 89 ef                                          # XL: mov rdi,r13
+48 c1 e7 07                                       # shl rdi,7
+4c 01 e7                                          # add rdi,r12
+48 81 c7 00 40 40 00                              # add rdi,0x404000
+d9 ee                                             # fldz
+4c 89 24 25 10 88 40 00                           # mov [SCR],r12
+df 2c 25 10 88 40 00                              # fild x
+da 34 25 b4 00 40 00                              # fidiv dword [8]
+dc 04 25 50 88 40 00                              # fadd qword [VT]
+d9 fe                                             # fsin
+de c1                                             # faddp  (sin(x/8+t))
+4c 89 2c 25 10 88 40 00                           # mov [SCR],r13
+df 2c 25 10 88 40 00                              # fild y
+da 34 25 b0 00 40 00                              # fidiv dword [6]
+dc 24 25 50 88 40 00                              # fsub qword [VT]
+d9 fe                                             # fsin
+de c1                                             # faddp  (sin(y/6-t))
+4c 89 e0                                          # mov rax,r12
+4c 01 e8                                          # add rax,r13
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild (x+y)
+da 34 25 78 00 40 00                              # fidiv dword [12]
+dc 04 25 58 88 40 00                              # fadd qword [VT2]
+d9 fe                                             # fsin
+de c1                                             # faddp
+4c 89 e0                                          # mov rax,r12
+48 83 e8 40                                       # sub rax,64
+48 0f af c0                                       # imul rax,rax
+4c 89 ea                                          # mov rdx,r13
+48 83 ea 40                                       # sub rdx,64
+48 0f af d2                                       # imul rdx,rdx
+48 01 d0                                          # add rax,rdx
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild (dx^2+dy^2)
+d9 fa                                             # fsqrt
+da 34 25 b0 00 40 00                              # fidiv dword [6]
+dc 24 25 50 88 40 00                              # fsub qword [VT]
+d9 fe                                             # fsin
+de c1                                             # faddp  (S)
+da 0c 25 c0 00 40 00                              # fimul dword [127]
+da 04 25 c4 00 40 00                              # fiadd dword [510]
+da 34 25 ac 00 40 00                              # fidiv dword [4]   => round(127.5+31.75 S)
+db 1c 25 18 88 40 00                              # fistp dword [TMP]
+8a 04 25 18 88 40 00                              # mov al,[TMP]
+88 07                                             # mov [rdi],al
+49 ff c4                                          # inc r12
+49 81 fc 80 00 00 00                              # cmp r12,128
+0f 8c 13 ff ff ff                                 # jl XL
+49 ff c5                                          # inc r13
+49 81 fd 80 00 00 00                              # cmp r13,128
+0f 8c 00 ff ff ff                                 # jl YL
+e9 2d fc ff ff                                    # jmp audio setup
+# ---- torus scene (0x4005b9). VC/VS cos,sin theta; VR radius; LCG in r14; count in r13 ----
+d9 eb                                             # fldpi
+48 8b 04 25 48 88 40 00                           # mov rax,[LF]
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild lf
+de c9                                             # fmulp  (pi lf)
+da 34 25 b8 00 40 00                              # fidiv 32  -> theta
+d9 fb                                             # fsincos
+dd 1c 25 60 88 40 00                              # fstp [VC]
+dd 1c 25 68 88 40 00                              # fstp [VS]
+d9 eb                                             # fldpi
+df 2c 25 10 88 40 00                              # fild lf
+de c9                                             # fmulp
+da 34 25 b8 00 40 00                              # fidiv 32
+da 0c 25 a8 00 40 00                              # fimul 2  -> phi = pi lf/16
+d9 fe                                             # fsin
+da 04 25 a8 00 40 00                              # fiadd 2
+da 34 25 cc 00 40 00                              # fidiv 5  -> r = 0.4+0.2 sin phi
+dd 1c 25 70 88 40 00                              # fstp [VR]
+49 c7 c6 01 00 00 00                              # mov r14,1   (LCG state s0)
+41 bd 00 40 00 00                                 # mov r13d,16384
+# particle loop PL_LOOP (0x4005b9+111)
+4d 69 f6 6d 4e c6 41                              # imul r14,r14,1103515245
+49 81 c6 39 30 00 00                              # add r14,12345
+49 81 e6 ff ff ff 7f                              # and r14,0x7fffffff
+4c 89 34 25 10 88 40 00                           # mov [SCR],r14
+df 2c 25 10 88 40 00                              # fild s
+d9 eb                                             # fldpi
+de c9                                             # fmulp
+da 34 25 90 00 40 00                              # fidiv 2^30   -> a = pi s/2^30
+d9 fb                                             # fsincos
+dd 1c 25 78 88 40 00                              # fstp [VCA]
+dd 1c 25 80 88 40 00                              # fstp [VSA]
+4d 69 f6 6d 4e c6 41                              # imul r14 (next LCG state)
+49 81 c6 39 30 00 00                              # add r14,12345
+49 81 e6 ff ff ff 7f                              # and r14,0x7fffffff
+4c 89 34 25 10 88 40 00                           # mov [SCR],r14
+df 2c 25 10 88 40 00                              # fild s
+d9 eb                                             # fldpi
+de c9                                             # fmulp
+da 34 25 90 00 40 00                              # fidiv 2^30   -> b
+d9 fb                                             # fsincos
+dd 1c 25 88 88 40 00                              # fstp [VCB]
+dd 1c 25 90 88 40 00                              # fstp [VSB]
+# Q = 1 + r cb ; Y = r sb ; X = Q ca ; Z = Q sa
+dd 04 25 70 88 40 00                              # fld [VR]
+dc 0c 25 88 88 40 00                              # fmul [VCB]
+d9 e8                                             # fld1
+de c1                                             # faddp
+dd 1c 25 98 88 40 00                              # fstp [VQ]
+dd 04 25 70 88 40 00                              # fld [VR]
+dc 0c 25 90 88 40 00                              # fmul [VSB]
+dd 1c 25 a0 88 40 00                              # fstp [VY]
+dd 04 25 98 88 40 00                              # fld [VQ]
+dc 0c 25 78 88 40 00                              # fmul [VCA]
+dd 1c 25 a8 88 40 00                              # fstp [VX]
+dd 04 25 98 88 40 00                              # fld [VQ]
+dc 0c 25 80 88 40 00                              # fmul [VSA]
+dd 1c 25 b0 88 40 00                              # fstp [VZ]
+# x' = X c + Z s
+dd 04 25 a8 88 40 00                              # fld [VX]
+dc 0c 25 60 88 40 00                              # fmul [VC]
+dd 04 25 b0 88 40 00                              # fld [VZ]
+dc 0c 25 68 88 40 00                              # fmul [VS]
+de c1                                             # faddp
+dd 1c 25 b8 88 40 00                              # fstp [VXP]
+# z' = Z c - X s
+dd 04 25 b0 88 40 00                              # fld [VZ]
+dc 0c 25 60 88 40 00                              # fmul [VC]
+dd 04 25 a8 88 40 00                              # fld [VX]
+dc 0c 25 68 88 40 00                              # fmul [VS]
+de e9                                             # fsubp
+dd 1c 25 c0 88 40 00                              # fstp [VZP]
+# y'' = Y c - z' s
+dd 04 25 a0 88 40 00                              # fld [VY]
+dc 0c 25 60 88 40 00                              # fmul [VC]
+dd 04 25 c0 88 40 00                              # fld [VZP]
+dc 0c 25 68 88 40 00                              # fmul [VS]
+de e9                                             # fsubp
+dd 1c 25 c8 88 40 00                              # fstp [VYP]
+# z'' = Y s + z' c
+dd 04 25 a0 88 40 00                              # fld [VY]
+dc 0c 25 68 88 40 00                              # fmul [VS]
+dd 04 25 c0 88 40 00                              # fld [VZP]
+dc 0c 25 60 88 40 00                              # fmul [VC]
+de c1                                             # faddp
+dd 1c 25 d0 88 40 00                              # fstp [VZPP]
+# d = z'' + 4 ; sx = 64 + 64 x'/d ; sy = 64 - 64 y''/d
+dd 04 25 d0 88 40 00                              # fld [VZPP]
+da 04 25 ac 00 40 00                              # fiadd 4
+dd 1c 25 d8 88 40 00                              # fstp [VDEN]
+dd 04 25 b8 88 40 00                              # fld [VXP]
+da 0c 25 bc 00 40 00                              # fimul 64
+dc 34 25 d8 88 40 00                              # fdiv [VDEN]
+da 04 25 bc 00 40 00                              # fiadd 64
+db 1c 25 e0 88 40 00                              # fistp [SXI]
+dd 04 25 c8 88 40 00                              # fld [VYP]
+da 0c 25 bc 00 40 00                              # fimul 64
+dc 34 25 d8 88 40 00                              # fdiv [VDEN]
+d9 e0                                             # fchs
+da 04 25 bc 00 40 00                              # fiadd 64
+db 1c 25 e8 88 40 00                              # fistp [SYI]
+# bounds, index, brightness += 16 saturating at 255
+8b 04 25 e0 88 40 00                              # mov eax,[SXI]
+83 f8 80                                          # cmp eax,128
+73 1f                                             # jae DEC
+8b 0c 25 e8 88 40 00                              # mov ecx,[SYI]
+83 f9 80                                          # cmp ecx,128
+73 13                                             # jae DEC
+c1 e1 07                                          # shl ecx,7
+01 c8                                             # add eax,ecx
+48 05 00 40 40 00                                 # add rax,0x404000
+80 00 10                                          # add byte [rax],16
+73 03                                             # jnc +3
+c6 00 ff                                          # mov byte [rax],255
+49 ff cd                                          # DEC: dec r13
+0f 85 05 fe ff ff                                 # jnz PL_LOOP
+e9 be f9 ff ff                                    # jmp audio setup
+# ---- cube scene (0x400828). vertices VSX/VSY[8], faces FACE_REC[6] = brightness + 4 edges (A,B,C) ----
+d9 eb                                             # fldpi
+48 8b 04 25 48 88 40 00                           # mov rax,[LF]
+48 89 04 25 10 88 40 00                           # mov [SCR],rax
+df 2c 25 10 88 40 00                              # fild lf
+de c9                                             # fmulp  (pi lf)
+da 34 25 b8 00 40 00                              # fidiv 32  -> theta = 2 pi lf/64
+d9 fb                                             # fsincos
+dd 1c 25 60 88 40 00                              # fstp [VC]
+dd 1c 25 68 88 40 00                              # fstp [VS]
+45 31 ff                                          # xor r15d,r15d
+# vertex loop VL
+4c 89 f8                                          # mov rax,r15
+48 c1 e8 02                                       # shr rax,2
+48 83 e0 01                                       # and rax,1
+48 01 c0                                          # add rax,rax
+48 83 e8 01                                       # sub rax,1
+48 89 04 25 c8 8b 40 00                           # mov [IX],rax
+4c 89 f8                                          # mov rax,r15
+48 d1 e8                                          # shr rax,1
+48 83 e0 01                                       # and rax,1
+48 01 c0                                          # add rax,rax
+48 83 e8 01                                       # sub rax,1
+48 89 04 25 d0 8b 40 00                           # mov [IY],rax
+4c 89 f8                                          # mov rax,r15
+48 83 e0 01                                       # and rax,1
+48 01 c0                                          # add rax,rax
+48 83 e8 01                                       # sub rax,1
+48 89 04 25 d8 8b 40 00                           # mov [IZ],rax
+e8 3b 03 00 00                                    # call ROT
+dd 04 25 b8 8b 40 00                              # fld [RZ2]
+da 04 25 ac 00 40 00                              # fiadd 4
+dd 1c 25 c0 8b 40 00                              # fstp [DEN]
+dd 04 25 a0 8b 40 00                              # fld [RX]
+da 0c 25 bc 00 40 00                              # fimul 64
+dc 34 25 c0 8b 40 00                              # fdiv [DEN]
+da 04 25 bc 00 40 00                              # fiadd 64
+42 dd 1c fd 00 8b 40 00                           # fstp qword [VSX+r15*8]
+dd 04 25 a8 8b 40 00                              # fld [RY]
+da 0c 25 bc 00 40 00                              # fimul 64
+dc 34 25 c0 8b 40 00                              # fdiv [DEN]
+d9 e0                                             # fchs
+da 04 25 bc 00 40 00                              # fiadd 64
+42 dd 1c fd 40 8b 40 00                           # fstp qword [VSY+r15*8]
+49 ff c7                                          # inc r15
+49 83 ff 08                                       # cmp r15,8
+0f 8c 46 ff ff ff                                 # jl VL
+# face setup loop FC (r14 = face)
+45 31 f6                                          # xor r14d,r14d
+4c 89 f0                                          # FC: mov rax,r14
+48 6b c0 03                                       # imul rax,rax,3
+48 0f be 88 38 01 40 00                           # movsx rcx,byte [rax+FN]
+48 89 0c 25 c8 8b 40 00                           # mov [IX],rcx
+48 0f be 88 39 01 40 00                           # movsx rcx,byte [rax+FN+1]
+48 89 0c 25 d0 8b 40 00                           # mov [IY],rcx
+48 0f be 88 3a 01 40 00                           # movsx rcx,byte [rax+FN+2]
+48 89 0c 25 d8 8b 40 00                           # mov [IZ],rcx
+e8 90 02 00 00                                    # call ROT
+dd 04 25 b8 8b 40 00                              # fld [RZ2]
+da 0c 25 a4 00 40 00                              # fimul 1024
+da 04 25 e0 00 40 00                              # fiadd 256   (visible iff RZ2 < -1/4)
+db 1c 25 18 88 40 00                              # fistp [TMP]
+8b 04 25 18 88 40 00                              # mov eax,[TMP]
+85 c0                                             # test eax,eax
+0f 89 5c 00 00 00                                 # jns INVIS
+dd 04 25 a8 8b 40 00                              # fld [RY]
+dc 24 25 a0 8b 40 00                              # fsub [RX]
+dc 24 25 b8 8b 40 00                              # fsub [RZ2]   (dot = -nx' + ny'' - nz'' = sqrt3 n.L)
+da 0c 25 d4 00 40 00                              # fimul 215
+db 04 25 d0 00 40 00                              # fild 3
+d9 fa                                             # fsqrt
+de f9                                             # fdivp
+da 04 25 d8 00 40 00                              # fiadd 40
+db 1c 25 18 88 40 00                              # fistp [TMP]
+8b 04 25 18 88 40 00                              # mov eax,[TMP]
+83 f8 28                                          # cmp eax,40
+7d 05                                             # jge +5
+b8 28 00 00 00                                    # mov eax,40
+4c 89 f2                                          # mov rdx,r14
+48 6b d2 68                                       # imul rdx,rdx,104
+48 89 c1                                          # mov rcx,rax
+48 89 8a 00 8c 40 00                              # mov [rdx+FACE_REC],rcx
+e9 17 00 00 00                                    # jmp EDGES
+4c 89 f2                                          # INVIS: mov rdx,r14
+48 6b d2 68                                       # imul rdx,rdx,104
+48 c7 82 00 8c 40 00 00 00 00 00                  # mov qword [rdx+FACE_REC],0
+e9 b8 00 00 00                                    # jmp NEXTF
+45 31 ed                                          # EDGES: xor r13d,r13d
+4c 89 f0                                          # EK: mov rax,r14
+48 c1 e0 02                                       # shl rax,2
+4c 01 e8                                          # add rax,r13
+0f b6 90 18 01 40 00                              # movzx edx,byte [rax+FV]   (a)
+4c 89 e9                                          # mov rcx,r13
+48 83 c1 01                                       # add rcx,1
+48 83 e1 03                                       # and rcx,3
+4c 89 f0                                          # mov rax,r14
+48 c1 e0 02                                       # shl rax,2
+48 01 c8                                          # add rax,rcx
+0f b6 88 18 01 40 00                              # movzx ecx,byte [rax+FV]   (b)
+4c 89 f6                                          # mov rsi,r14
+48 69 f6 68 00 00 00                              # imul rsi,rsi,104
+4c 89 e8                                          # mov rax,r13
+48 6b c0 18                                       # imul rax,rax,24
+48 01 c6                                          # add rsi,rax
+48 81 c6 08 8c 40 00                              # add rsi,FACE_REC+8
+dd 04 cd 00 8b 40 00                              # fld [VSX+b]
+dc 24 d5 00 8b 40 00                              # fsub [VSX+a]
+dd 1c 25 80 8b 40 00                              # fstp [TDX]
+dd 04 cd 40 8b 40 00                              # fld [VSY+b]
+dc 24 d5 40 8b 40 00                              # fsub [VSY+a]
+dd 1c 25 88 8b 40 00                              # fstp [TDY]
+dd 04 25 88 8b 40 00                              # fld [TDY]
+d9 e0                                             # fchs
+dd 1e                                             # fstp [rsi]      A = -dy
+dd 04 25 80 8b 40 00                              # fld [TDX]
+dd 5e 08                                          # fstp [rsi+8]    B = dx
+dd 04 25 88 8b 40 00                              # fld [TDY]
+dc 0c d5 00 8b 40 00                              # fmul [VSX+a]
+dd 04 25 80 8b 40 00                              # fld [TDX]
+dc 0c d5 40 8b 40 00                              # fmul [VSY+a]
+de e9                                             # fsubp
+dd 5e 10                                          # fstp [rsi+16]   C = dy x_a - dx y_a
+49 ff c5                                          # inc r13
+49 83 fd 04                                       # cmp r13,4
+0f 8c 4b ff ff ff                                 # jl EK
+# NEXTF
+49 ff c6                                          # inc r14
+49 83 fe 06                                       # cmp r14,6
+0f 8c 61 fe ff ff                                 # jl FC
+# pixel loop: px in r12, py in r13, face record scan in rsi, face count r14
+45 31 ed                                          # xor r13d,r13d
+45 31 e4                                          # PY: xor r12d,r12d
+4c 89 ef                                          # PX: mov rdi,r13
+48 c1 e7 07                                       # shl rdi,7
+4c 01 e7                                          # add rdi,r12
+48 81 c7 00 40 40 00                              # add rdi,0x404000
+4c 89 24 25 10 88 40 00                           # mov [SCR],r12
+df 2c 25 10 88 40 00                              # fild px
+dd 1c 25 90 8b 40 00                              # fstp [PXD]
+4c 89 2c 25 10 88 40 00                           # mov [SCR],r13
+df 2c 25 10 88 40 00                              # fild py
+dd 1c 25 98 8b 40 00                              # fstp [PYD]
+be 00 8c 40 00                                    # mov esi,FACE_REC
+41 be 06 00 00 00                                 # mov r14d,6
+48 8b 06                                          # FL2: mov rax,[rsi]
+48 85 c0                                          # test rax,rax
+0f 84 9e 00 00 00                                 # jz NF
+dd 04 25 90 8b 40 00                              # fld [PXD]
+dc 4e 08                                          # fmul [rsi+8]
+dd 04 25 98 8b 40 00                              # fld [PYD]
+dc 4e 10                                          # fmul [rsi+16]
+de c1                                             # faddp
+dc 46 18                                          # fadd [rsi+24]
+d9 ee                                             # fldz
+df f1                                             # fcomip st0,st1
+dd d8                                             # fstp st0
+0f 87 79 00 00 00                                 # ja NF
+dd 04 25 90 8b 40 00                              # fld [PXD]
+dc 4e 20                                          # fmul [rsi+32]
+dd 04 25 98 8b 40 00                              # fld [PYD]
+dc 4e 28                                          # fmul [rsi+40]
+de c1                                             # faddp
+dc 46 30                                          # fadd [rsi+48]
+d9 ee                                             # fldz
+df f1                                             # fcomip st0,st1
+dd d8                                             # fstp st0
+0f 87 54 00 00 00                                 # ja NF
+dd 04 25 90 8b 40 00                              # fld [PXD]
+dc 4e 38                                          # fmul [rsi+56]
+dd 04 25 98 8b 40 00                              # fld [PYD]
+dc 4e 40                                          # fmul [rsi+64]
+de c1                                             # faddp
+dc 46 48                                          # fadd [rsi+72]
+d9 ee                                             # fldz
+df f1                                             # fcomip st0,st1
+dd d8                                             # fstp st0
+0f 87 2f 00 00 00                                 # ja NF
+dd 04 25 90 8b 40 00                              # fld [PXD]
+dc 4e 50                                          # fmul [rsi+80]
+dd 04 25 98 8b 40 00                              # fld [PYD]
+dc 4e 58                                          # fmul [rsi+88]
+de c1                                             # faddp
+dc 46 60                                          # fadd [rsi+96]
+d9 ee                                             # fldz
+df f1                                             # fcomip st0,st1
+dd d8                                             # fstp st0
+0f 87 0a 00 00 00                                 # ja NF
+48 8b 06                                          # mov rax,[rsi]  (inside all 4 edges)
+88 07                                             # mov [rdi],al
+e9 10 00 00 00                                    # jmp PDONE
+48 81 c6 68 00 00 00                              # NF: add rsi,104
+49 ff ce                                          # dec r14
+0f 85 46 ff ff ff                                 # jnz FL2
+49 ff c4                                          # PDONE: inc r12
+49 81 fc 80 00 00 00                              # cmp r12,128
+0f 8c ee fe ff ff                                 # jl PX
+49 ff c5                                          # inc r13
+49 81 fd 80 00 00 00                              # cmp r13,128
+0f 8c db fe ff ff                                 # jl PY
+e9 00 f6 ff ff                                    # jmp audio setup
+# ROT: (x',y'',z'') of integer vector IX,IY,IZ -> RX, RY, RZ2 (z' in RZ)
+df 2c 25 c8 8b 40 00                              # fild x
+dc 0c 25 60 88 40 00                              # fmul c
+df 2c 25 d8 8b 40 00                              # fild z
+dc 0c 25 68 88 40 00                              # fmul s
+de c1                                             # faddp
+dd 1c 25 a0 8b 40 00                              # fstp RX = x c + z s
+df 2c 25 d8 8b 40 00                              # fild z
+dc 0c 25 60 88 40 00                              # fmul c
+df 2c 25 c8 8b 40 00                              # fild x
+dc 0c 25 68 88 40 00                              # fmul s
+de e9                                             # fsubp
+dd 1c 25 b0 8b 40 00                              # fstp RZ = z c - x s
+df 2c 25 d0 8b 40 00                              # fild y
+dc 0c 25 60 88 40 00                              # fmul c
+dd 04 25 b0 8b 40 00                              # fld RZ
+dc 0c 25 68 88 40 00                              # fmul s
+de e9                                             # fsubp
+dd 1c 25 a8 8b 40 00                              # fstp RY = y c - z' s
+df 2c 25 d0 8b 40 00                              # fild y
+dc 0c 25 68 88 40 00                              # fmul s
+dd 04 25 b0 8b 40 00                              # fld RZ
+dc 0c 25 60 88 40 00                              # fmul c
+de c1                                             # faddp
+dd 1c 25 b8 8b 40 00                              # fstp RZ2 = y s + z' c
+c3                                                # ret

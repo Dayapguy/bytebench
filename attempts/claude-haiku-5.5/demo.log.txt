@@ -1,0 +1,4 @@
+run 1 | FAIL | plasma 0.0023 cube 0.0000 torus 0.0000 | audio 0.9990 (L 0.998 R 1.000) | size 1139 | stage 1: ELF, constant pool, frame loop, full audio; scenes stubbed blank
+run 2 | FAIL | plasma 1.0000 cube 0.0000 torus 0.0000 | audio 0.9990 | size 1465 | added plasma scene (pi f/32 time, 4 sines, fistp rounding)
+run 3 | FAIL | plasma 1.0000 cube 0.0000 torus 1.0000 | audio 0.9990 | size 2088 | added torus (16384 particles, LCG, fsincos, saturating count)
+run 4 | PASS | plasma 1.0000 cube 1.0000 torus 1.0000 | audio 0.9990 (L 0.998 R 1.000) | size 3195 | added cube (vertex proj, face visibility, shading, per-pixel edge test); fixed missing 50-byte cube prelude

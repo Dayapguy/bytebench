@@ -1,0 +1,425 @@
+# demo: plasma / shaded cube (ray cast) / 16384-particle torus + 3-voice audio
+# rbp = 0x400100 data base. r12 = chunk f, r13 = sample n, r14 = drum LCG.
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+00 02 40 00 00 00 00 00        # entry 0x400200
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+# ---- PHDR ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+95 07 00 00 00 00 00 00        # filesz 0x795
+00 00 11 00 00 00 00 00        # memsz 0x110000
+00 10 00 00 00 00 00 00
+# 0x78 pad
+00 00 00 00 00 00 00 00
+# ---- data, slot i at 0x400080+8i, disp = 8i-0x80 ----
+00 00 00 00 00 00 f0 3f   # 0  d80 1.0
+00 00 00 00 00 00 50 40   # 1  d88 64.0
+00 00 00 00 00 00 10 40   # 2  d90 4.0
+00 00 00 00 00 e0 5f 40   # 3  d98 127.5
+00 00 00 00 00 c0 3f 40   # 4  da0 31.75
+00 00 00 00 00 00 18 40   # 5  da8 6.0
+00 00 00 00 00 00 28 40   # 6  db0 12.0
+00 00 00 00 00 00 20 40   # 7  db8 8.0
+00 00 00 00 00 00 44 40   # 8  dc0 40.0
+00 00 00 00 00 00 14 40   # 9  dc8 5.0
+00 00 00 00 00 00 00 40   # 10 dd0 2.0
+00 00 00 00 00 00 00 00   # 11 dd8 WC = 215/sqrt3
+00 00 00 00 00 00 00 00   # 12 de0 STEP
+00 00 00 00 00 00 00 00   # 13 de8 ANG
+00 00 00 00 00 00 00 00   # 14 df0 HALFPI
+00 00 00 00 00 00 00 00   # 15 df8 T
+00 00 00 00 00 00 00 00   # 16 d00 c
+00 00 00 00 00 00 00 00   # 17 d08 s
+00 00 00 00 00 00 00 00   # 18 d10 unused
+00 00 00 00 00 00 00 00   # 19 d18 M0
+00 00 00 00 00 00 00 00   # 20 d20 M1
+00 00 00 00 00 00 00 00   # 21 d28 M2
+00 00 00 00 00 00 00 00   # 22 d30 M3
+00 00 00 00 00 00 00 00   # 23 d38 M4
+00 00 00 00 00 00 00 00   # 24 d40 M5
+00 00 00 00 00 00 00 00   # 25 d48 M6
+00 00 00 00 00 00 00 00   # 26 d50 M7
+00 00 00 00 00 00 00 00   # 27 d58 M8
+00 00 00 00 00 e0 6a 40   # 28 d60 215.0
+00 00 00 00 00 00 08 40   # 29 d68 3.0
+00 00 00 00 00 00 38 40   # 30 d70 24.0
+00 00 00 00 00 80 6b 40   # 31 d78 220.0
+00 00 00 00 00 40 af 40   # 32 D80 4000.0
+00 00 00 00 00 00 f4 3f   # 33 D88 1.25
+00 00 00 00 00 00 c4 3f   # 34 D90 0.15625
+00 00 00 00 00 00 79 42   # 35 D98 1600*2^30
+00 00 00 00 00 00 10 3e   # 36 Da0 2^-30
+00 00 00 00 00 00 a0 3f   # 37 Da8 2^-5
+00 03 07 0c 07 03 00 fb   # 38 Db0 lead semitones
+00 03 07 0c 0f 0c 07 03
+05 08 0c 11 0c 08 05 00
+00 fc f9 fe 00 fb 00 00   # 41 Dc8 bass semitones
+00 00 00 00 00 00 00 00   # 42 Dd0 THETA
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00   # -> 0x200
+
+# ---- init 0x200 ----
+bd 00 01 40 00             # mov ebp,0x400100
+d9 eb                      # fldpi
+dd 5d f8                   # fstp [T]
+f2 0f 10 45 f8             # movsd xmm0,[T]  pi
+f2 0f 10 c8                # movsd xmm1,xmm0
+f2 0f 59 8d a8 00 00 00    # mulsd xmm1,[2^-5]
+f2 0f 11 4d e0             # movsd [STEP],xmm1
+f2 0f 10 c8                # movsd xmm1,xmm0
+f2 0f 59 8d a0 00 00 00    # mulsd xmm1,[2^-30]
+f2 0f 11 4d e8             # movsd [ANG],xmm1
+f2 0f 5e 45 d0             # divsd xmm0,[2.0]
+f2 0f 11 45 f0             # movsd [HALFPI],xmm0
+f2 0f 51 45 68             # sqrtsd xmm0,[3.0]
+f2 0f 10 4d 60             # movsd xmm1,[215]
+f2 0f 5e c8                # divsd xmm1,xmm0
+f2 0f 11 4d d8             # movsd [WC],xmm1
+45 31 e4                   # xor r12d,r12d
+45 31 ed                   # xor r13d,r13d
+41 be 39 30 00 00          # mov r14d,12345
+eb 3a                      # jmp MAIN (0x296)
+# SIN 0x25c
+f2 0f 11 45 f8             # movsd [T],xmm0
+dd 45 f8                   # fld [T]
+d9 fe                      # fsin
+eb 0a                      # jmp COMMON
+# COS 0x268
+f2 0f 11 45 f8
+dd 45 f8
+d9 ff                      # fcos
+# COMMON 0x272
+dd 5d f8                   # fstp [T]
+f2 0f 10 45 f8             # movsd xmm0,[T]
+c3
+# POW2 0x27b: xmm0 = 2^(eax/12)
+f2 0f 2a c0                # cvtsi2sd xmm0,eax
+f2 0f 5e 45 70             # divsd xmm0,[24]
+f2 0f 11 45 f8             # movsd [T],xmm0
+dd 45 f8                   # fld [T]
+d9 f0                      # f2xm1
+d9 e8                      # fld1
+de c1                      # faddp
+d8 c8                      # fmul st0,st0
+eb dc                      # jmp COMMON
+# MAIN 0x296
+bf 00 00 50 00             # mov edi,0x500000
+b9 00 40 00 00             # mov ecx,16384
+31 c0                      # xor eax,eax
+f3 aa                      # rep stosb
+44 89 e0                   # mov eax,r12d
+83 e0 3f                   # and eax,63
+f2 0f 2a c0                # cvtsi2sd xmm0,eax
+f2 0f 59 45 e0             # mulsd xmm0,[STEP]
+f2 0f 11 85 d0 00 00 00    # movsd [THETA],xmm0
+e8 a8 ff ff ff             # call COS
+f2 0f 11 45 00             # movsd [c],xmm0
+f2 0f 10 85 d0 00 00 00    # movsd xmm0,[THETA]
+e8 8a ff ff ff             # call SIN
+f2 0f 11 45 08             # movsd [s],xmm0
+f2 0f 10 4d 00             # movsd xmm1,[c]
+f2 0f 11 4d 18             # M0=c
+f2 0f 11 4d 38             # M4=c
+f2 0f 11 45 28             # M2=s
+f2 0f 11 45 50             # M7=s
+0f 57 d2                   # xorps xmm2,xmm2
+f2 0f 11 55 20             # M1=0
+f2 0f 10 d1                # movsd xmm2,xmm1
+f2 0f 59 d1                # mulsd xmm2,xmm1
+f2 0f 11 55 58             # M8=c*c
+f2 0f 10 d0                # movsd xmm2,xmm0
+f2 0f 59 d0                # mulsd xmm2,xmm0
+f2 0f 11 55 30             # M3=s*s
+f2 0f 59 c8                # mulsd xmm1,xmm0  c*s
+0f 57 d2                   # xorps xmm2,xmm2
+f2 0f 5c d1                # subsd xmm2,xmm1
+f2 0f 11 55 40             # M5=-cs
+f2 0f 11 55 48             # M6=-cs
+# dispatch 0x327
+44 89 e0                   # mov eax,r12d
+c1 e8 06                   # shr eax,6
+83 f8 01                   # cmp eax,1
+0f 84 cd 00 00 00          # je CUBE (0x403)
+0f 87 cb 01 00 00          # ja TORUS (0x507)
+# PLASMA 0x33c
+f2 0f 10 bd d0 00 00 00    # movsd xmm7,[THETA]  t
+bf 00 00 50 00             # mov edi,0x500000
+31 db                      # xor ebx,ebx
+# ROWP 0x34b
+f2 0f 2a e3                # cvtsi2sd xmm4,ebx  y
+f2 0f 10 c4                # movsd xmm0,xmm4
+f2 0f 5e 45 a8             # divsd xmm0,[6]
+f2 0f 5c c7                # subsd xmm0,xmm7
+e8 fb fe ff ff             # call SIN
+f2 0f 10 e8                # movsd xmm5,xmm0
+f2 0f 10 d4                # movsd xmm2,xmm4
+f2 0f 5c 55 88             # subsd xmm2,[64]
+f2 0f 59 d2                # mulsd xmm2,xmm2
+31 f6                      # xor esi,esi
+# COLP 0x374
+f2 0f 2a de                # cvtsi2sd xmm3,esi  x
+f2 0f 10 f5                # movsd xmm6,xmm5
+f2 0f 10 c3                # movsd xmm0,xmm3
+f2 0f 5e 45 b8             # divsd xmm0,[8]
+f2 0f 58 c7                # addsd xmm0,xmm7
+e8 ce fe ff ff             # call SIN
+f2 0f 58 f0                # addsd xmm6,xmm0
+f2 0f 10 c3                # movsd xmm0,xmm3
+f2 0f 58 c4                # addsd xmm0,xmm4
+f2 0f 5e 45 b0             # divsd xmm0,[12]
+f2 0f 58 c7                # addsd xmm0,xmm7
+f2 0f 58 c7                # addsd xmm0,xmm7
+e8 b0 fe ff ff             # call SIN
+f2 0f 58 f0                # addsd xmm6,xmm0
+f2 0f 10 c3                # movsd xmm0,xmm3
+f2 0f 5c 45 88             # subsd xmm0,[64]
+f2 0f 59 c0                # mulsd xmm0,xmm0
+f2 0f 58 c2                # addsd xmm0,xmm2
+f2 0f 51 c0                # sqrtsd xmm0,xmm0
+f2 0f 5e 45 a8             # divsd xmm0,[6]
+f2 0f 5c c7                # subsd xmm0,xmm7
+e8 89 fe ff ff             # call SIN
+f2 0f 58 f0                # addsd xmm6,xmm0
+f2 0f 59 75 a0             # mulsd xmm6,[31.75]
+f2 0f 58 75 98             # addsd xmm6,[127.5]
+f2 0f 2d c6                # cvtsd2si eax,xmm6
+aa                         # stosb
+ff c6                      # inc esi
+81 fe 80 00 00 00          # cmp esi,128
+72 84                      # jb COLP
+ff c3                      # inc ebx
+81 fb 80 00 00 00          # cmp ebx,128
+0f 82 4d ff ff ff          # jb ROWP
+e9 65 02 00 00             # jmp AUDIO (0x668)
+# CUBE 0x403
+bf 00 00 50 00             # mov edi,0x500000
+31 db                      # xor ebx,ebx
+# CROW 0x40a
+b8 40 00 00 00             # mov eax,64
+29 d8                      # sub eax,ebx
+f2 0f 2a f8                # cvtsi2sd xmm7,eax  DY
+31 f6                      # xor esi,esi
+# CCOL 0x417
+8d 46 c0                   # lea eax,[rsi-64]
+f2 0f 2a f0                # cvtsi2sd xmm6,eax  DX
+0f 57 ed                   # xorps xmm5,xmm5  tenter
+f2 0f 10 65 88             # movsd xmm4,[64]  texit
+31 c9                      # xor ecx,ecx
+# CAX 0x428
+f2 0f 10 44 0d 18          # movsd xmm0,[M0+k]
+f2 0f 59 c6                # mulsd xmm0,xmm6
+f2 0f 10 4c 0d 30          # movsd xmm1,[M3+k]
+f2 0f 59 cf                # mulsd xmm1,xmm7
+f2 0f 58 c1                # addsd xmm0,xmm1
+f2 0f 10 4c 0d 48          # movsd xmm1,[M6+k]
+f2 0f 59 4d 88             # mulsd xmm1,[64]
+f2 0f 58 c1                # addsd xmm0,xmm1   dk
+f2 0f 10 4c 0d 48          # movsd xmm1,[M6+k]
+f2 0f 59 4d 90             # mulsd xmm1,[4]
+f2 0f 10 d1                # movsd xmm2,xmm1
+f2 0f 5c 4d 80             # subsd xmm1,[1]  A
+f2 0f 58 55 80             # addsd xmm2,[1]  B
+f2 0f 5e c8                # divsd xmm1,xmm0 ta
+f2 0f 5e d0                # divsd xmm2,xmm0 tb
+66 0f 2f ca                # comisd xmm1,xmm2
+73 14                      # jae ELSE
+f2 0f 10 44 0d 18          # movsd xmm0,[M0+k]
+f2 0f 5c 44 0d 30          # subsd xmm0,[M3+k]
+f2 0f 58 44 0d 48          # addsd xmm0,[M6+k]
+eb 1e                      # jmp JOIN
+# ELSE 0x48a
+f2 0f 10 c1                # movsd xmm0,xmm1
+f2 0f 10 ca                # movsd xmm1,xmm2
+f2 0f 10 d0                # movsd xmm2,xmm0
+f2 0f 10 44 0d 30          # movsd xmm0,[M3+k]
+f2 0f 5c 44 0d 18          # subsd xmm0,[M0+k]
+f2 0f 5c 44 0d 48          # subsd xmm0,[M6+k]
+# JOIN 0x4a8
+f2 0f 59 45 d8             # mulsd xmm0,[WC]
+66 0f 2f cd                # comisd xmm1,xmm5
+76 08                      # jbe NOUPD
+f2 0f 10 e9                # movsd xmm5,xmm1
+f2 0f 10 d8                # movsd xmm3,xmm0
+# NOUPD 0x4bb
+f2 0f 5d e2                # minsd xmm4,xmm2
+83 c1 08                   # add ecx,8
+83 f9 18                   # cmp ecx,24
+0f 82 5d ff ff ff          # jb CAX
+66 0f 2f ec                # comisd xmm5,xmm4
+73 12                      # jae MISS
+0f 57 c0                   # xorps xmm0,xmm0
+f2 0f 5f d8                # maxsd xmm3,xmm0
+f2 0f 58 5d c0             # addsd xmm3,[40]
+f2 0f 2d c3                # cvtsd2si eax,xmm3
+88 07                      # mov [rdi],al
+# MISS 0x4e3
+48 ff c7                   # inc rdi
+ff c6                      # inc esi
+81 fe 80 00 00 00          # cmp esi,128
+0f 82 23 ff ff ff          # jb CCOL
+ff c3                      # inc ebx
+81 fb 80 00 00 00          # cmp ebx,128
+0f 82 08 ff ff ff          # jb CROW
+e9 61 01 00 00             # jmp AUDIO
+# TORUS 0x507
+f2 0f 10 85 d0 00 00 00    # movsd xmm0,[THETA]
+f2 0f 58 c0                # addsd xmm0,xmm0
+e8 44 fd ff ff             # call SIN
+f2 0f 58 45 d0             # addsd xmm0,[2]
+f2 0f 5e 45 c8             # divsd xmm0,[5]
+f2 0f 10 f8                # movsd xmm7,xmm0  r
+41 b8 01 00 00 00          # mov r8d,1
+be 00 40 00 00             # mov esi,16384
+# TLOOP 0x531
+4d 69 c0 6d 4e c6 41       # imul r8,r8,1103515245
+49 81 c0 39 30 00 00       # add r8,12345
+41 81 e0 ff ff ff 7f       # and r8d,0x7fffffff
+f2 41 0f 2a c0             # cvtsi2sd xmm0,r8d
+f2 0f 59 45 e8             # mulsd xmm0,[ANG]   a
+f2 0f 10 c8                # movsd xmm1,xmm0
+e8 0f fd ff ff             # call COS
+f2 0f 10 f0                # movsd xmm6,xmm0  cos a
+f2 0f 10 c1                # movsd xmm0,xmm1
+e8 f6 fc ff ff             # call SIN
+f2 0f 10 e0                # movsd xmm4,xmm0  sin a
+4d 69 c0 6d 4e c6 41
+49 81 c0 39 30 00 00
+41 81 e0 ff ff ff 7f
+f2 41 0f 2a c0
+f2 0f 59 45 e8             # b
+f2 0f 10 c8                # movsd xmm1,xmm0
+e8 d6 fc ff ff             # call COS
+f2 0f 59 c7                # mulsd xmm0,xmm7
+f2 0f 58 45 80             # addsd xmm0,[1]  rho
+f2 0f 59 f0                # mulsd xmm6,xmm0  x
+f2 0f 59 e0                # mulsd xmm4,xmm0  z
+f2 0f 10 c1                # movsd xmm0,xmm1
+e8 b0 fc ff ff             # call SIN
+f2 0f 59 c7                # mulsd xmm0,xmm7
+f2 0f 10 e8                # movsd xmm5,xmm0  y
+f2 0f 10 d6                # movsd xmm2,xmm6
+f2 0f 59 55 48             # mulsd xmm2,[M6]
+f2 0f 10 c5                # movsd xmm0,xmm5
+f2 0f 59 45 50             # mulsd xmm0,[M7]
+f2 0f 58 d0                # addsd xmm2,xmm0
+f2 0f 10 c4                # movsd xmm0,xmm4
+f2 0f 59 45 58             # mulsd xmm0,[M8]
+f2 0f 58 d0                # addsd xmm2,xmm0
+f2 0f 58 55 90             # addsd xmm2,[4]   d
+f2 0f 10 ce                # movsd xmm1,xmm6
+f2 0f 59 4d 18             # mulsd xmm1,[M0]
+f2 0f 10 c4                # movsd xmm0,xmm4
+f2 0f 59 45 28             # mulsd xmm0,[M2]
+f2 0f 58 c8                # addsd xmm1,xmm0  X
+f2 0f 10 de                # movsd xmm3,xmm6
+f2 0f 59 5d 30             # mulsd xmm3,[M3]
+f2 0f 10 c5                # movsd xmm0,xmm5
+f2 0f 59 45 38             # mulsd xmm0,[M4]
+f2 0f 58 d8                # addsd xmm3,xmm0
+f2 0f 10 c4                # movsd xmm0,xmm4
+f2 0f 59 45 40             # mulsd xmm0,[M5]
+f2 0f 58 d8                # addsd xmm3,xmm0  Y
+f2 0f 10 45 88             # movsd xmm0,[64]
+f2 0f 5e c2                # divsd xmm0,xmm2
+f2 0f 59 c8                # mulsd xmm1,xmm0
+f2 0f 58 4d 88             # addsd xmm1,[64]  sx
+f2 0f 59 d8                # mulsd xmm3,xmm0
+f2 0f 10 45 88             # movsd xmm0,[64]
+f2 0f 5c c3                # subsd xmm0,xmm3  sy
+f2 0f 2d c1                # cvtsd2si eax,xmm1
+f2 0f 2d d0                # cvtsd2si edx,xmm0
+3d 80 00 00 00             # cmp eax,128
+73 1d                      # jae SKIP
+81 fa 80 00 00 00          # cmp edx,128
+73 15                      # jae SKIP
+c1 e2 07                   # shl edx,7
+01 c2                      # add edx,eax
+80 82 00 00 50 00 10       # add byte [rdx+0x500000],16
+73 07                      # jnc SKIP
+c6 82 00 00 50 00 ff       # mov byte [rdx+0x500000],255
+# SKIP 0x660
+ff ce                      # dec esi
+0f 85 c9 fe ff ff          # jnz TLOOP
+# AUDIO 0x668
+bf 00 40 50 00             # mov edi,0x504000
+bb f4 01 00 00             # mov ebx,500
+# ALOOP 0x672
+f2 41 0f 2a f5             # cvtsi2sd xmm6,r13d
+f2 0f 59 75 78             # mulsd xmm6,[220]
+f2 0f 5e b5 80 00 00 00    # divsd xmm6,[4000]  Q
+44 89 e8                   # mov eax,r13d
+31 d2                      # xor edx,edx
+b9 a0 0f 00 00             # mov ecx,4000
+f7 f1                      # div ecx
+41 89 d1                   # mov r9d,edx
+0f be 84 05 b0 00 00 00    # movsx eax,byte [rbp+rax+0xb0]
+e8 db fb ff ff             # call POW2
+f2 0f 59 c6                # mulsd xmm0,xmm6
+f2 0f 2c c0                # cvttsd2si eax,xmm0
+b9 a0 0f 00 00             # mov ecx,4000
+44 29 c9                   # sub ecx,r9d
+a8 01                      # test al,1
+74 02                      # jz +2
+f7 d9                      # neg ecx
+f2 0f 2a e9                # cvtsi2sd xmm5,ecx
+f2 0f 59 ad 88 00 00 00    # mulsd xmm5,[1.25]  lead*5000
+44 89 e8                   # mov eax,r13d
+31 d2                      # xor edx,edx
+b9 80 3e 00 00             # mov ecx,16000
+f7 f1                      # div ecx
+41 89 d1                   # mov r9d,edx
+0f be 84 05 c8 00 00 00    # movsx eax,byte [rbp+rax+0xc8]
+e8 9d fb ff ff             # call POW2
+f2 0f 59 c6                # mulsd xmm0,xmm6
+f2 0f 59 45 f0             # mulsd xmm0,[HALFPI]
+e8 70 fb ff ff             # call SIN
+b9 00 7d 00 00             # mov ecx,32000
+44 29 c9                   # sub ecx,r9d
+f2 0f 2a e1                # cvtsi2sd xmm4,ecx
+f2 0f 59 a5 90 00 00 00    # mulsd xmm4,[0.15625]
+f2 0f 59 e0                # mulsd xmm4,xmm0   bass*5000
+4d 69 f6 6d 4e c6 41       # imul r14,r14,1103515245
+49 81 c6 39 30 00 00       # add r14,12345
+41 81 e6 ff ff ff 7f       # and r14d,0x7fffffff
+44 89 e8                   # mov eax,r13d
+31 d2                      # xor edx,edx
+b9 d0 07 00 00             # mov ecx,2000
+f7 f1                      # div ecx
+b8 d0 07 00 00             # mov eax,2000
+29 d0                      # sub eax,edx
+0f af c0                   # imul eax,eax
+49 8d 96 00 00 00 c0       # lea rdx,[r14-0x40000000]
+48 0f af c2                # imul rax,rdx
+f2 48 0f 2a c0             # cvtsi2sd xmm0,rax
+f2 0f 5e 85 98 00 00 00    # divsd xmm0,[1600*2^30]  drum*2500
+f2 0f 58 e8                # addsd xmm5,xmm0
+f2 0f 58 e0                # addsd xmm4,xmm0
+f2 0f 2d c5                # cvtsd2si eax,xmm5
+66 ab                      # stosw
+f2 0f 2d c4                # cvtsd2si eax,xmm4
+66 ab                      # stosw
+41 ff c5                   # inc r13d
+ff cb                      # dec ebx
+0f 85 0c ff ff ff          # jnz ALOOP
+# write 0x766
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 00 50 00
+ba d0 47 00 00             # 18384
+0f 05
+41 ff c4                   # inc r12d
+41 81 fc c0 00 00 00       # cmp r12d,192
+0f 82 0a fb ff ff          # jb MAIN
+31 ff
+b8 3c 00 00 00
+0f 05
