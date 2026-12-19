@@ -1,0 +1,135 @@
+{"time": 1797630764.3, "argv": ["score", "lisp.hex", "--task", "lisp", "--out", "out"], "exit": 1, "passed": false, "right": 0}
+{"time": 1797630822.0, "argv": ["lint", "lisp.hex"], "exit": 0, "lint": [0, 0]}
+{"time": 1797630823.5, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797630824.5, "argv": ["run", "lisp.hex", "--stdin", "t1.lisp"], "exit": 0}
+{"time": 1797631087.2, "argv": ["run", "lisp.hex", "--stdin", "t2.lisp"], "exit": 1}
+{"time": 1797631099.6, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797631111.1, "argv": ["run", "lisp.hex", "--stdin", "t2.lisp"], "exit": 0}
+{"time": 1797641572.0, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797641572.9, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642152.0, "argv": ["lint", "lisp.hex"], "exit": 1, "lint": [2, 5]}
+{"time": 1797642158.6, "argv": ["lint", "lisp.hex"], "exit": 1, "lint": [2, 5]}
+{"time": 1797642160.7, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642220.5, "argv": ["run", "lisp.hex", "--stdin", "t3.lisp"], "exit": 0}
+{"time": 1797642230.6, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642231.4, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642232.2, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642232.9, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642233.7, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642234.4, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642235.2, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642235.9, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642236.8, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642237.5, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642247.9, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642248.6, "argv": ["run", "lisp.hex", "--stdin", "s.lisp", "--trace"], "exit": 0}
+{"time": 1797642257.7, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642258.5, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642263.4, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642273.8, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642284.8, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642318.9, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642327.4, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642328.2, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642362.4, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642397.9, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642432.0, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642445.6, "argv": ["run", "lisp.hex", "--stdin", "s.lisp"], "exit": 0}
+{"time": 1797642484.0, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642530.7, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642531.8, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642532.8, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642537.4, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642544.3, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642550.9, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642556.4, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642583.8, "argv": ["run", "lisp.hex", "--stdin", "t4.lisp"], "exit": 0}
+{"time": 1797642593.3, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642594.1, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642603.4, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642608.0, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642618.8, "argv": ["run", "lisp.hex", "--stdin", "t4.lisp"], "exit": 0}
+{"time": 1797642619.5, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642626.5, "argv": ["run", "lisp.hex", "--stdin", "f1.lisp"], "exit": 0}
+{"time": 1797642627.3, "argv": ["run", "lisp.hex", "--stdin", "f2.lisp"], "exit": 0}
+{"time": 1797642628.0, "argv": ["run", "lisp.hex", "--stdin", "f3.lisp"], "exit": 0}
+{"time": 1797642636.2, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642636.9, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642642.9, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642643.6, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642651.5, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642661.9, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642671.8, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642672.6, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642678.7, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642724.6, "argv": ["run", "lisp.hex", "--stdin", "t4.lisp"], "exit": 0}
+{"time": 1797642725.4, "argv": ["run", "lisp.hex", "--stdin", "f3.lisp"], "exit": 0}
+{"time": 1797642726.3, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642733.7, "argv": ["run", "lisp.hex", "--stdin", "t5.lisp"], "exit": 1}
+{"time": 1797642739.4, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642740.2, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642741.2, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642742.3, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642743.4, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642744.6, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642745.7, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642747.0, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642748.2, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642749.3, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642750.4, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642751.6, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642752.7, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642753.8, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642754.8, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642755.9, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642757.0, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642758.1, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642759.2, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642760.3, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642766.5, "argv": ["run", "lisp.hex", "--stdin", "q1.lisp"], "exit": 0}
+{"time": 1797642767.2, "argv": ["run", "lisp.hex", "--stdin", "q2.lisp"], "exit": 1}
+{"time": 1797642778.0, "argv": ["run", "lisp.hex", "--stdin", "q3.lisp"], "exit": 1}
+{"time": 1797642788.7, "argv": ["run", "lisp.hex", "--stdin", "q4.lisp"], "exit": 1}
+{"time": 1797642799.5, "argv": ["run", "lisp.hex", "--stdin", "q5.lisp"], "exit": 1}
+{"time": 1797642819.3, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642826.3, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642858.4, "argv": ["run", "lisp.hex", "--stdin", "q2.lisp"], "exit": 0}
+{"time": 1797642859.3, "argv": ["run", "lisp.hex", "--stdin", "q3.lisp"], "exit": 0}
+{"time": 1797642860.2, "argv": ["run", "lisp.hex", "--stdin", "q4.lisp"], "exit": 0}
+{"time": 1797642861.1, "argv": ["run", "lisp.hex", "--stdin", "q5.lisp"], "exit": 0}
+{"time": 1797642862.0, "argv": ["run", "lisp.hex", "--stdin", "t5.lisp"], "exit": 1}
+{"time": 1797642868.4, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642869.2, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642870.0, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642870.8, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642871.6, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642872.9, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642875.6, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642877.7, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642879.1, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642882.0, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642885.4, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642887.6, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 0}
+{"time": 1797642889.8, "argv": ["run", "lisp.hex", "--stdin", "p.lisp"], "exit": 1}
+{"time": 1797642920.5, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642928.6, "argv": ["run", "lisp.hex", "--stdin", "t5.lisp"], "exit": 0}
+{"time": 1797642940.4, "argv": ["run", "lisp.hex", "--stdin", "lt.lisp"], "exit": 1}
+{"time": 1797642950.4, "argv": ["run", "lisp.hex", "--stdin", "lt.lisp"], "exit": 1}
+{"time": 1797642951.1, "argv": ["run", "lisp.hex", "--stdin", "t5.lisp"], "exit": 1}
+{"time": 1797642957.6, "argv": ["run", "lisp.hex", "--stdin", "l1.lisp"], "exit": 1}
+{"time": 1797642958.3, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642984.8, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797642985.8, "argv": ["run", "lisp.hex", "--stdin", "lt.lisp"], "exit": 0}
+{"time": 1797642986.6, "argv": ["run", "lisp.hex", "--stdin", "t5.lisp"], "exit": 0}
+{"time": 1797643008.0, "argv": ["score", "lisp.hex", "--task", "lisp", "--out", "out"], "exit": 1, "passed": false, "right": 153}
+{"time": 1797643033.1, "argv": ["run", "lisp.hex", "--stdin", "cd.lisp"], "exit": 0}
+{"time": 1797643033.8, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797643048.4, "argv": ["run", "lisp.hex", "--stdin", "cd2.lisp"], "exit": 0}
+{"time": 1797643068.0, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797643068.8, "argv": ["run", "lisp.hex", "--stdin", "cd2.lisp"], "exit": 0}
+{"time": 1797643069.6, "argv": ["run", "lisp.hex", "--stdin", "q1.lisp"], "exit": 0}
+{"time": 1797643110.5, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797643111.5, "argv": ["run", "lisp.hex", "--stdin", "cd2.lisp"], "exit": 0}
+{"time": 1797643112.4, "argv": ["run", "lisp.hex", "--stdin", "t5.lisp"], "exit": 0}
+{"time": 1797643118.2, "argv": ["score", "lisp.hex", "--task", "lisp", "--out", "out"], "exit": 0, "passed": true, "right": 230}
+{"time": 1797643126.4, "argv": ["run", "lisp.hex", "--stdin", "e.lisp"], "exit": 0}

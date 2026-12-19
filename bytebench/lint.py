@@ -255,8 +255,9 @@ def _join_value(a, b):
 
 def _join(old, new):
     regs = {r: _join_value(old.regs.get(r), new.regs.get(r)) for r in GPR}
-    if old.regs.get("_dead") is not None and old.regs.get("_dead") == new.regs.get("_dead"):
-        regs["_dead"] = old.regs["_dead"]
+    for pseudo in ("_dead", "_flags"):   # kept when every path agrees
+        if old.regs.get(pseudo) is not None and old.regs.get(pseudo) == new.regs.get(pseudo):
+            regs[pseudo] = old.regs[pseudo]
     slots = {}
     for off in old.slots.keys() & new.slots.keys():
         value = _join_value(old.slots[off], new.slots[off])

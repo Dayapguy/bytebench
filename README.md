@@ -133,6 +133,18 @@ byte subsets that only evaluate integers and `+ - *`. Those subsets ran
 without crashing and scored 0.15–0.19. So the first wall is not mistyped
 bytes, which `lint` could catch, but planning a program this large in one go.
 
+**With tools (lisp, Haiku, 2026-12-19).** Three Haiku agents got all the
+tools, `lint` included, and were told to build in stages. One passed: 4,640
+bytes, 230/230 public lines on its third `score` run, and 1.0 on the hidden
+seed and on seeds 3–7. It took about an hour of work, 87 `run` and 42 `check`
+calls, bisecting with small inputs. Run 2 typed a 4,268-byte program with about
+185 jump and call offsets left as zeros and stopped before filling them; run 3
+stopped after a 182-byte echo. On run 1's first full program `lint` reported a
+real 32-byte stack imbalance and a jump one byte into an instruction, plus a
+false error (a known `test` result was lost when two paths merged; fixed, with
+a test). So with feedback Haiku can write a 4.6 KB interpreter; what stops it is
+deciding to try and wiring up hundreds of offsets by hand.
+
 Every picture scorer was calibrated before use. Correct implementations that differ in
 legitimate ways (float32, other rounding or fill rules, a sample of audio
 jitter) score 0.995–1.0. Deliberately wrong ones (wrong seed, light, octave,

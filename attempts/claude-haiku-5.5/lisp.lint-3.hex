@@ -1,0 +1,45 @@
+# Stage a: read all of stdin into a buffer at 0x410000, then write it back out.
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type = EXEC
+3e 00                      # e_machine = x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry = 0x400078
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff = 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags R+W+X
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+b6 00 00 00 00 00 00 00    # p_filesz 0xb6
+00 00 02 00 00 00 00 00    # p_memsz 0x20000
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- code at 0x78 ----
+41 bd 00 00 41 00          # mov r13d, 0x410000     ; buffer base
+45 31 e4                   # xor r12d, r12d         ; total length = 0
+                           # loop:
+4b 8d 74 25 00             # lea rsi, [r13+r12]     ; read destination
+ba 00 00 01 00             # mov edx, 0x10000       ; max count
+31 c0                      # xor eax, eax           ; SYS_read
+31 ff                      # xor edi, edi           ; fd 0
+0f 05                      # syscall
+48 85 c0                   # test rax, rax
+7e 05                      # jle done
+49 01 c4                   # add r12, rax           ; total += n
+eb e6                      # jmp loop
+                           # done:
+b8 01 00 00 00             # mov eax, 1             ; SYS_write
+bf 01 00 00 00             # mov edi, 1             ; fd 1
+4c 89 ee                   # mov rsi, r13
+4c 89 e2                   # mov rdx, r12
+0f 05                      # syscall
+b8 3c 00 00 00             # mov eax, 60            ; exit
+31 ff                      # xor edi, edi
+0f 05                      # syscall
