@@ -1,0 +1,236 @@
+# Intro: 4096-particle torus + 8-note arpeggio, x87 for trig.
+# Layout: ELF header (0x00), phdr (0x40), data (0x78..0xBB), code (0xBC..).
+# Memory: BUF=0x410000 frame (16384) + audio (2000) at 0x414000; vars at 0x420000.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+bc 00 40 00 00 00 00 00    # e_entry = 0x4000bc
+40 00 00 00 00 00 00 00    # e_phoff
+00 00 00 00 00 00 00 00    # e_shoff
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00    # p_offset
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+09 04 00 00 00 00 00 00    # p_filesz 0x409 (1033)
+00 00 03 00 00 00 00 00    # p_memsz 0x30000
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- constants (0x400078..0x4000bb) ----
+e1 ff ff ff                # 0x400078 int -31
+04 00 00 00                # 0x40007c int 4
+40 00 00 00                # 0x400080 int 64
+c0 ff ff ff                # 0x400084 int -64
+20 00 00 00                # 0x400088 int 32
+02 00 00 00                # 0x40008c int 2
+05 00 00 00                # 0x400090 int 5
+00 09 3d 00                # 0x400094 int 4000000
+00 12 7a 00                # 0x400098 int 8000000
+60 5b 03 00                # 0x40009c note F 220000 mHz
+fa fd 03 00                # 261626
+9c 07 05 00                # 329628
+c0 b6 06 00                # 440000
+9c 07 05 00                # 329628
+fa fd 03 00                # 261626
+9e fd 02 00                # 195998
+9e c4 03 00                # 246942
+
+# ---- init (0x4000bc) : K = 2*pi / 2^31 into [0x420000] ----
+db 04 25 78 00 40 00       # fild [-31]
+d9 eb                      # fldpi
+d8 c0                      # fadd st0,st0   (2pi)
+d9 fd                      # fscale         (2pi * 2^-31)
+dd d9                      # fstp st1
+db 3c 25 00 00 42 00       # fstp tbyte [K]
+31 ed                      # xor ebp,ebp    (frame f)
+
+# ---- frame top (0x4000d4) ----
+89 2c 25 04 01 42 00       # mov [FI],ebp
+bf 00 00 41 00             # mov edi,BUF
+b9 00 40 00 00             # mov ecx,16384
+31 c0                      # xor eax,eax
+f3 aa                      # rep stosb      (clear frame)
+
+# ---- frame scalars ----
+db 04 25 04 01 42 00       # fild [FI]
+d9 eb                      # fldpi
+da 34 25 88 00 40 00       # fidiv [32]      pi/32
+de c9                      # fmulp          theta = f*pi/32
+d9 fb                      # fsincos        st0=C, st1=S
+db 3c 25 10 00 42 00       # fstp [SC]
+d9 c0                      # fld st0
+d9 e0                      # fchs
+db 3c 25 30 00 42 00       # fstp [SN] (-S)
+db 3c 25 20 00 42 00       # fstp [SS]
+db 2c 25 20 00 42 00       # fld [SS]
+db 2c 25 10 00 42 00       # fld [SC]
+de c9                      # fmulp          t = S*C
+da 0c 25 8c 00 40 00       # fimul [2]      2t
+da 04 25 8c 00 40 00       # fiadd [2]      2t+2
+da 34 25 90 00 40 00       # fidiv [5]      r = (2t+2)/5
+db 3c 25 40 00 42 00       # fstp [SR]
+89 e8                      # mov eax,ebp
+c1 e8 03                   # shr eax,3      k = f/8
+8b 04 85 9c 00 40 00       # mov eax,[FTAB+eax*4]
+89 04 25 0c 01 42 00       # mov [FM],eax
+bb 01 00 00 00             # mov ebx,1      LCG state s0
+31 f6                      # xor esi,esi    particle i
+
+# ---- particle loop (478 bytes) ----
+69 db 6d 4e c6 41          # imul ebx,ebx,1103515245
+81 c3 39 30 00 00          # add ebx,12345
+81 e3 ff ff ff 7f          # and ebx,0x7fffffff
+89 1c 25 f0 00 42 00       # mov [SU],ebx
+69 db 6d 4e c6 41          # imul
+81 c3 39 30 00 00          # add
+81 e3 ff ff ff 7f          # and
+89 1c 25 f4 00 42 00       # mov [SV],ebx
+db 04 25 f0 00 42 00       # fild [SU]
+db 2c 25 00 00 42 00       # fld [K]
+de c9                      # fmulp          a
+d9 fb                      # fsincos
+db 3c 25 50 00 42 00       # fstp [SCA]
+db 3c 25 60 00 42 00       # fstp [SSA]
+db 04 25 f4 00 42 00       # fild [SV]
+db 2c 25 00 00 42 00       # fld [K]
+de c9                      # fmulp          b
+d9 fb                      # fsincos
+db 3c 25 70 00 42 00       # fstp [SCB]
+db 3c 25 80 00 42 00       # fstp [SSB]
+db 2c 25 70 00 42 00       # fld [SCB]
+db 2c 25 40 00 42 00       # fld [SR]
+de c9                      # fmulp          r*cb
+d9 e8                      # fld1
+de c1                      # faddp          Rv = 1 + r*cb
+d9 c0                      # fld st0
+db 2c 25 50 00 42 00       # fld [SCA]
+de c9                      # fmulp          x = Rv*ca
+db 3c 25 90 00 42 00       # fstp [SX]
+db 2c 25 60 00 42 00       # fld [SSA]
+de c9                      # fmulp          z = Rv*sa
+db 3c 25 b0 00 42 00       # fstp [SZ]
+db 2c 25 80 00 42 00       # fld [SSB]
+db 2c 25 40 00 42 00       # fld [SR]
+de c9                      # fmulp          y = r*sb
+db 3c 25 a0 00 42 00       # fstp [SY]
+db 2c 25 90 00 42 00       # fld [SX]
+db 2c 25 10 00 42 00       # fld [SC]
+de c9                      # fmulp          x*C
+db 2c 25 b0 00 42 00       # fld [SZ]
+db 2c 25 20 00 42 00       # fld [SS]
+de c9                      # fmulp          z*S
+de c1                      # faddp          xp
+db 3c 25 c0 00 42 00       # fstp [SXP]
+db 2c 25 b0 00 42 00       # fld [SZ]
+db 2c 25 10 00 42 00       # fld [SC]
+de c9                      # fmulp          z*C
+db 2c 25 90 00 42 00       # fld [SX]
+db 2c 25 30 00 42 00       # fld [SN]
+de c9                      # fmulp          x*(-S)
+de c1                      # faddp          zp
+db 3c 25 d0 00 42 00       # fstp [SZP]
+db 2c 25 a0 00 42 00       # fld [SY]
+db 2c 25 10 00 42 00       # fld [SC]
+de c9                      # fmulp          y*C
+db 2c 25 d0 00 42 00       # fld [SZP]
+db 2c 25 30 00 42 00       # fld [SN]
+de c9                      # fmulp          zp*(-S)
+de c1                      # faddp          ypp
+db 3c 25 e0 00 42 00       # fstp [SYP]
+db 2c 25 a0 00 42 00       # fld [SY]
+db 2c 25 20 00 42 00       # fld [SS]
+de c9                      # fmulp          y*S
+db 2c 25 d0 00 42 00       # fld [SZP]
+db 2c 25 10 00 42 00       # fld [SC]
+de c9                      # fmulp          zp*C
+de c1                      # faddp          zpp
+da 04 25 7c 00 40 00       # fiadd [4]      d = zpp+4
+db 2c 25 c0 00 42 00       # fld [SXP]
+d8 f1                      # fdiv st0,st1   xp/d
+da 0c 25 80 00 40 00       # fimul [64]
+da 04 25 80 00 40 00       # fiadd [64]     sx
+db 1c 25 f8 00 42 00       # fistp [TX]     round
+db 2c 25 e0 00 42 00       # fld [SYP]
+d8 f1                      # fdiv st0,st1   ypp/d
+da 0c 25 84 00 40 00       # fimul [-64]
+da 04 25 80 00 40 00       # fiadd [64]     sy
+db 1c 25 fc 00 42 00       # fistp [TY]     round
+dd d8                      # fstp st0       pop d
+# plot (47 bytes)
+8b 04 25 f8 00 42 00       # mov eax,[TX]
+83 f8 7f                   # cmp eax,127
+77 23                      # ja skip        (unsigned: rejects negatives)
+8b 0c 25 fc 00 42 00       # mov ecx,[TY]
+83 f9 7f                   # cmp ecx,127
+77 17                      # ja skip
+c1 e1 07                   # shl ecx,7
+01 c1                      # add ecx,eax    index = py*128+px
+80 04 0d 00 00 41 00 28    # add byte [rcx+BUF],40
+73 08                      # jnc +8
+c6 04 0d 00 00 41 00 ff    # mov byte [rcx+BUF],255  (saturate)
+# tail
+ff c6                      # inc esi
+81 fe 00 10 00 00          # cmp esi,4096
+0f 82 22 fe ff ff          # jb particle_top
+
+# ---- audio (after particles) ----
+31 f6                      # xor esi,esi    sample j
+# audio loop top (163 bytes)
+89 e9                      # mov ecx,ebp
+69 c9 f4 01 00 00          # imul ecx,ecx,500
+01 f1                      # add ecx,esi
+89 0c 25 08 01 42 00       # mov [NI],ecx   n = 500f+j
+89 ea                      # mov edx,ebp
+83 e2 07                   # and edx,7
+69 d2 f4 01 00 00          # imul edx,edx,500
+01 f2                      # add edx,esi    m = n mod 4000
+b8 a0 0f 00 00             # mov eax,4000
+29 d0                      # sub eax,edx    4000-m
+01 c0                      # add eax,eax    2q
+89 04 25 10 01 42 00       # mov [Q2],eax
+db 04 25 0c 01 42 00       # fild [FM]
+db 04 25 08 01 42 00       # fild [NI]
+de c9                      # fmulp          P = Fm*n
+d9 c0                      # fld st0
+da 34 25 94 00 40 00       # fidiv [4000000]
+db 0c 25 00 01 42 00       # fisttp [TMP]   N = floor(P/4e6)
+d9 eb                      # fldpi
+de c9                      # fmulp          pi*P
+da 34 25 98 00 40 00       # fidiv [8000000]
+d9 fe                      # fsin
+da 0c 25 10 01 42 00       # fimul [Q2]     right = 2q*sin
+db 1c 25 14 01 42 00       # fistp [TR]
+8b 04 25 10 01 42 00       # mov eax,[Q2]
+8b 14 25 00 01 42 00       # mov edx,[TMP]
+f6 c2 01                   # test dl,1
+74 02                      # jz +2          even -> square +1
+f7 d8                      # neg eax        odd -> -1
+66 89 04 b5 00 40 41 00    # mov [AUD+esi*4],ax      left
+8b 04 25 14 01 42 00       # mov eax,[TR]
+66 89 04 b5 02 40 41 00    # mov [AUD+2+esi*4],ax   right
+ff c6                      # inc esi
+81 fe f4 01 00 00          # cmp esi,500
+0f 82 5d ff ff ff          # jb audio_top
+
+# ---- write frame + audio (18384 bytes) ----
+b8 01 00 00 00             # mov eax,1 (write)
+bf 01 00 00 00             # mov edi,1
+be 00 00 41 00             # mov esi,BUF
+ba d0 47 00 00             # mov edx,18384
+0f 05                      # syscall
+ff c5                      # inc ebp
+83 fd 40                   # cmp ebp,64
+0f 82 d4 fc ff ff          # jb frame_top
+
+# ---- exit 0 ----
+b8 3c 00 00 00             # mov eax,60
+31 ff                      # xor edi,edi
+0f 05                      # syscall

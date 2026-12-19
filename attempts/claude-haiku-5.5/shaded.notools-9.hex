@@ -1,0 +1,40 @@
+# Scaffold: static ELF64 x86-64. Writes 64 frames (16384 zero bytes each) to fd 1,
+# then exits 0. Frame pixels are NOT rendered: this is a format/length skeleton
+# only and will score 0 (it does not implement the cube). Total output 1048576 bytes.
+# Buffer for writes lives in the zero-filled BSS part of the segment at 0x401000.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type = EXEC
+3e 00                      # e_machine = x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry = 0x400078
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff = 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # e_ehsize 64, e_phentsize 56, e_phnum 1
+00 00 00 00 00 00          # e_shentsize, e_shnum, e_shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags RWX
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr 0x400000
+a2 00 00 00 00 00 00 00    # p_filesz 0xa2
+00 60 00 00 00 00 00 00    # p_memsz 0x6000 (covers buffer 0x401000..0x405000)
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- code at 0x78 ----
+41 bc 40 00 00 00          # mov r12d, 64          ; frame counter
+                           # loop: (code offset 6, vaddr 0x400080)
+b8 01 00 00 00             # mov eax, 1            ; sys_write
+bf 01 00 00 00             # mov edi, 1            ; fd = stdout
+be 00 10 40 00             # mov esi, 0x401000     ; zero buffer
+ba 00 40 00 00             # mov edx, 0x4000       ; 16384 bytes
+0f 05                      # syscall
+41 ff cc                   # dec r12d
+75 e5                      # jnz loop              ; rel8 = 6 - 33 = -27
+31 ff                      # xor edi, edi          ; status 0
+b8 3c 00 00 00             # mov eax, 60           ; sys_exit
+0f 05                      # syscall

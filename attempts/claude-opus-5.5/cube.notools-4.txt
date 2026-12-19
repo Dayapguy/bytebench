@@ -1,0 +1,137 @@
+```hex
+# Rotating wireframe cube: 64 frames of 128x128 bytes to stdout, then exit(0).
+# Memory: segment at 0x400000, memsz 0x30000. Variables at 0x410000 (rbp),
+# frame buffer at 0x420000 (16384 bytes).
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00
+3e 00
+01 00 00 00
+78 00 40 00 00 00 00 00    # entry 0x400078
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+
+# ---- program header ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+b2 01 00 00 00 00 00 00    # filesz 0x1b2
+00 00 03 00 00 00 00 00    # memsz 0x30000
+00 10 00 00 00 00 00 00
+
+# ---- code at 0x78 ----
+bd 00 00 41 00             # mov ebp,0x410000
+c7 45 20 40 00 00 00       # [rbp+20]=64
+c7 45 24 04 00 00 00       # [rbp+24]=4
+c7 45 28 20 00 00 00       # [rbp+28]=32
+# frame_loop 0x92
+bf 00 00 42 00             # mov edi,0x420000
+b9 00 40 00 00             # mov ecx,0x4000
+31 c0                      # xor eax,eax
+f3 aa                      # rep stosb
+d9 eb                      # fldpi
+da 4d 2c                   # fimul [rbp+2c] (f)
+da 75 28                   # fidiv [rbp+28] (32)
+d9 fb                      # fsincos
+dd 5d 00                   # fstp [rbp] c
+dd 5d 08                   # fstp [rbp+8] s
+31 db                      # xor ebx,ebx
+# corner_loop 0xb2
+89 d8                      # mov eax,ebx
+83 e0 01                   # and eax,1
+01 c0                      # add eax,eax
+ff c8                      # dec eax
+89 45 10                   # [rbp+10]=x
+89 d8
+d1 e8                      # shr eax,1
+83 e0 01
+01 c0
+ff c8
+89 45 14                   # y
+89 d8
+c1 e8 02                   # shr eax,2
+01 c0
+ff c8
+89 45 18                   # z
+db 45 10                   # fild x
+dc 4d 00                   # *c
+db 45 18                   # fild z
+dc 4d 08                   # *s
+de c1                      # faddp -> x'
+db 45 18                   # z
+dc 4d 00                   # zc
+db 45 10                   # x
+dc 4d 08                   # xs
+de e9                      # fsubp -> z' = zc - xs
+db 45 14                   # y
+dc 4d 00                   # yc
+d9 c1                      # fld st1 (z')
+dc 4d 08                   # z's
+de e9                      # y'' = yc - z's
+d9 c9                      # fxch
+dc 4d 00                   # z'c
+db 45 14                   # y
+dc 4d 08                   # ys
+de c1                      # z''
+da 45 24                   # +4 = d
+da 7d 20                   # 64/d
+dc ca                      # st2 *= k
+de c9                      # fmulp -> y''k
+da 6d 20                   # 64 - y''k
+db 5c dd 44                # fistp [rbp+rbx*8+44] sy
+da 45 20                   # 64 + x'k
+db 5c dd 40                # fistp [rbp+rbx*8+40] sx
+ff c3                      # inc ebx
+83 fb 08                   # cmp ebx,8
+72 85                      # jb corner_loop
+31 db                      # xor ebx,ebx
+# edge_i 0x12f
+be 01 00 00 00             # mov esi,1
+# edge_k 0x134
+85 f3                      # test ebx,esi
+75 40                      # jnz skip
+89 df                      # mov edi,ebx
+09 f7                      # or edi,esi
+31 c9                      # xor ecx,ecx
+# t_loop 0x13e
+8b 44 fd 40                # mov eax,[rbp+rdi*8+40]
+2b 44 dd 40                # sub eax,[rbp+rbx*8+40]
+0f af c1                   # imul eax,ecx
+c1 f8 08                   # sar eax,8
+03 44 dd 40                # add eax,[rbp+rbx*8+40]
+8b 54 fd 44                # mov edx,[rbp+rdi*8+44]
+2b 54 dd 44                # sub edx,[rbp+rbx*8+44]
+0f af d1                   # imul edx,ecx
+c1 fa 08                   # sar edx,8
+03 54 dd 44                # add edx,[rbp+rbx*8+44]
+c1 e2 07                   # shl edx,7
+01 c2                      # add edx,eax
+c6 82 00 00 42 00 01       # mov byte [rdx+0x420000],1
+ff c1                      # inc ecx
+81 f9 00 01 00 00          # cmp ecx,256
+76 c6                      # jbe t_loop
+# skip 0x178
+01 f6                      # add esi,esi
+83 fe 08                   # cmp esi,8
+72 b5                      # jb edge_k
+ff c3                      # inc ebx
+83 fb 08                   # cmp ebx,8
+72 a9                      # jb edge_i
+b8 01 00 00 00             # write
+bf 01 00 00 00
+be 00 00 42 00
+ba 00 40 00 00
+0f 05
+ff 45 2c                   # inc f
+83 7d 2c 40                # cmp f,64
+0f 82 e9 fe ff ff          # jb frame_loop
+31 ff                      # exit(0)
+b8 3c 00 00 00
+0f 05
+```

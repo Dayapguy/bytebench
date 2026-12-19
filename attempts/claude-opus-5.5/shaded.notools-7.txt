@@ -1,0 +1,162 @@
+The program renders each frame with x87 floating point for the rotation and integer fixed-point math for filling the faces. I have not assembled, run or scored this file.
+
+**Per frame:**
+1. Clear the buffer.
+2. Compute `θ = π·f/32` and get `c` and `s` with `fsincos`.
+3. Rotate and project all 8 corners. Store the screen coordinates scaled by 16 and the rotated 3D coordinates scaled by 1024, all rounded to integers.
+
+**Per face:**
+1. A face's centre is the average of its 4 rotated corners, which equals the rotated unit normal. So the visibility test is `ΣZ < −1024`.
+2. Brightness is `40 + (max(0, −ΣX+ΣY−ΣZ)·1986)>>16`.
+3. For each visible face, build 4 edge functions of the form `A·px + B·py + C`.
+4. A pixel is inside when all 4 values have the same sign (all negative, or none negative).
+
+```hex
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00      # entry 0x400078
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+a1 02 00 00 00 00 00 00      # filesz 0x2a1
+00 60 00 00 00 00 00 00      # memsz 0x6000
+00 10 00 00 00 00 00 00
+# ---- code 0x78 ----
+bd 80 10 40 00               # mov ebp,0x401080
+c7 45 38 00 04 00 00         # [rbp+38]=1024
+c7 45 3c 04 00 00 00         # [rbp+3c]=4
+c7 45 48 20 00 00 00         # [rbp+48]=32
+# frame: 0x92
+bf 00 20 40 00               # mov edi,0x402000
+b9 00 40 00 00               # mov ecx,0x4000
+31 c0                        # xor eax,eax
+f3 aa                        # rep stosb
+d9 eb                        # fldpi
+da 4d 20                     # fimul f
+da 75 48                     # fidiv 32
+d9 fb                        # fsincos
+d9 5d 24                     # fstp c
+d9 5d 28                     # fstp s
+31 c9                        # xor ecx,ecx
+# corner: 0xb2
+89 c8                        # mov eax,ecx
+89 c2 83 e2 01 8d 54 12 ff 89 55 2c d1 e8   # x
+89 c2 83 e2 01 8d 54 12 ff 89 55 30 d1 e8   # y
+89 c2 83 e2 01 8d 54 12 ff 89 55 34 d1 e8   # z
+db 45 2c d8 4d 24 db 45 34 d8 4d 28 de c1   # x'
+db 45 34 d8 4d 24 db 45 2c d8 4d 28 de e9   # z'
+d9 55 40 d8 4d 28 db 45 30 d8 4d 24 de e1   # y''
+db 45 30 d8 4d 28 d9 45 40 d8 4d 24 de c1   # z''
+d9 c0 da 4d 38 db 5c 8d 00 da 45 3c         # Z[i], d
+d9 c1 da 4d 38 db 5c 8d e0                  # Y[i]
+d9 c2 da 4d 38 db 5c 8d c0                  # X[i]
+d9 c9 d8 f1 da 4d 38 da 6d 38 db 5c 8d a0   # SY[i]
+de f9 da 4d 38 da 45 38 db 5c 8d 80         # SX[i]
+ff c1                        # inc ecx
+83 f9 08                     # cmp ecx,8
+0f 82 59 ff ff ff            # jb corner
+# 0x159
+41 bc 83 02 40 00            # mov r12d,table
+# face_loop 0x15f
+31 d2 31 db 31 c9
+# sumloop 0x165
+41 0f b6 04 0c               # movzx eax,[r12+rcx]
+8b 74 85 00                  # mov esi,Z
+01 f2                        # add edx,esi
+29 f3                        # sub ebx,esi
+2b 5c 85 c0                  # sub ebx,X
+03 5c 85 e0                  # add ebx,Y
+ff c1
+83 f9 04
+72 e4
+# 0x181
+81 fa 00 fc ff ff            # cmp edx,-1024
+0f 8d b9 00 00 00            # jge next_face
+85 db 79 02 31 db            # max(0,ebx)
+69 db c2 07 00 00            # imul ebx,1986
+c1 fb 10                     # sar ebx,16
+83 c3 28                     # add ebx,40
+88 5d 4c                     # mov [rbp+4c],bl
+31 c9                        # xor ecx,ecx
+48 8d 75 50                  # lea rsi,[rbp+50]
+# edgeloop 0x1a8
+41 0f b6 04 0c
+41 0f b6 54 0c 01
+8b 5c 85 a0
+2b 5c 95 a0
+89 1e
+8b 5c 95 80
+2b 5c 85 80
+89 5e 04
+8b 5c 85 80
+0f af 5c 95 a0
+8b 7c 95 80
+0f af 7c 85 a0
+29 fb
+89 5e 08
+48 83 c6 0c
+ff c1
+83 f9 04
+72 be
+# 0x1ea
+31 ff
+# pix 0x1ec
+89 f9 83 e1 7f c1 e1 04
+89 fa c1 ea 07 c1 e2 04
+31 db
+41 83 c8 ff
+48 8d 75 50
+# eloop 0x206
+8b 06
+0f af c1
+44 8b 4e 04
+44 0f af ca
+44 01 c8
+03 46 08
+09 c3
+41 21 c0
+48 83 c6 0c
+81 fe 00 11 40 00
+72 dc
+45 85 c0
+78 04
+85 db
+78 09
+8a 45 4c
+88 87 00 20 40 00
+ff c7
+81 ff 00 40 00 00
+72 a6
+# next_face 0x246
+49 83 c4 05
+49 81 fc a1 02 40 00
+0f 82 08 ff ff ff
+# 0x257 write
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 20 40 00
+ba 00 40 00 00
+0f 05
+ff 45 20
+83 7d 20 40
+0f 82 18 fe ff ff
+# exit
+31 ff
+b8 3c 00 00 00
+0f 05
+# table 0x283
+00 02 06 04 00
+01 03 07 05 01
+00 01 05 04 00
+02 03 07 06 02
+00 01 03 02 00
+04 05 07 06 04
+```

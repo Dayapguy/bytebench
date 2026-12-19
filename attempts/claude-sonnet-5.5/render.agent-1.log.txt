@@ -1,0 +1,1 @@
+run 1: PASS, 24/24 scenes, 3358 bytes, first full version (no changes)

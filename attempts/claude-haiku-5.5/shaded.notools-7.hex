@@ -1,0 +1,305 @@
+# ===== ELF64 header (64 bytes) =====
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # ET_EXEC, x86-64, version
+90 00 40 00 00 00 00 00                           # e_entry = 0x400090
+40 00 00 00 00 00 00 00                           # e_phoff = 64
+00 00 00 00 00 00 00 00                           # e_shoff = 0
+00 00 00 00                                       # e_flags
+40 00 38 00 01 00 00 00 00 00 00 00               # ehsize, phentsize, phnum=1, shdr fields 0
+
+# ===== program header (56 bytes) =====
+01 00 00 00                                       # PT_LOAD
+07 00 00 00                                       # flags RWX
+00 00 00 00 00 00 00 00                           # p_offset 0
+00 00 40 00 00 00 00 00                           # p_vaddr 0x400000
+00 00 40 00 00 00 00 00                           # p_paddr
+5b 05 00 00 00 00 00 00                           # p_filesz 1371
+00 60 00 00 00 00 00 00                           # p_memsz 0x6000 (bss for vars + 16 KB frame buffer)
+00 10 00 00 00 00 00 00                           # p_align
+
+# ===== constants at 0x400078 =====
+20 00 00 00                                       # K32 = 32   (0x400078)
+80 00 00 00                                       # K128 = 128 (0x40007c)
+04 00 00 00                                       # K4 = 4     (0x400080)
+d7 00 00 00                                       # K215 = 215 (0x400084)
+0c 00 00 00                                       # K12 = 12   (0x400088)
+28 00 00 00                                       # K40 = 40   (0x40008c)
+
+# ===== frame setup: theta = pi*f/32, c, s, cached values =====
+DB 04 25 00 10 40 00   # fild dword [F]
+D9 EB                  # fldpi
+DE C9                  # fmulp st1,st0
+DA 34 25 78 00 40 00   # fidiv [K32]
+D9 FB                  # fsincos -> st0=c, st1=s
+DD 1C 25 10 10 40 00   # fstp [C]
+DD 1C 25 18 10 40 00   # fstp [S]
+DD 04 25 18 10 40 00   # fld [S]
+DC 0C 25 18 10 40 00   # fmul [S]
+DD 1C 25 20 10 40 00   # fstp [S2]
+DD 04 25 10 10 40 00   # fld [C]
+DC 0C 25 18 10 40 00   # fmul [S]
+D9 E0                  # fchs
+DD 1C 25 28 10 40 00   # fstp [CSn] = -c*s
+DD 04 25 28 10 40 00   # fld [CSn]
+DA 0C 25 7C 00 40 00   # fimul [K128]
+DD 1C 25 30 10 40 00   # fstp [KX] = -128cs
+DD 04 25 18 10 40 00   # fld [S]
+DA 0C 25 7C 00 40 00   # fimul [K128]
+DD 1C 25 38 10 40 00   # fstp [KY] = 128s
+DD 04 25 10 10 40 00   # fld [C]
+DC 0C 25 10 10 40 00   # fmul [C]
+DD 1C 25 48 10 40 00   # fstp [C2] = c^2
+DD 04 25 48 10 40 00   # fld [C2]
+DA 0C 25 7C 00 40 00   # fimul [K128]
+DD 1C 25 40 10 40 00   # fstp [KZ] = 128c^2
+DD 04 25 28 10 40 00   # fld [CSn]
+DA 0C 25 80 00 40 00   # fimul [K4]
+D9 E0                  # fchs
+DD 1C 25 50 10 40 00   # fstp [OX] = 4cs
+DD 04 25 18 10 40 00   # fld [S]
+DA 0C 25 80 00 40 00   # fimul [K4]
+D9 E0                  # fchs
+DD 1C 25 58 10 40 00   # fstp [OY] = -4s
+DD 04 25 48 10 40 00   # fld [C2]
+DA 0C 25 80 00 40 00   # fimul [K4]
+D9 E0                  # fchs
+DD 1C 25 60 10 40 00   # fstp [OZ] = -4c^2
+
+# sigma_a = O_a/|O_a|, Q_a = sigma_a - O_a
+DD 04 25 50 10 40 00   # fld [OX]
+D9 C0                  # fld st0
+D9 E1                  # fabs
+DE F9                  # fdivp -> sigma_x
+DD 14 25 80 10 40 00   # fst [SGX]
+DC 24 25 50 10 40 00   # fsub [OX]
+DD 1C 25 68 10 40 00   # fstp [QX]
+DD 04 25 58 10 40 00   # fld [OY]
+D9 C0                  # fld st0
+D9 E1                  # fabs
+DE F9                  # fdivp -> sigma_y
+DD 14 25 88 10 40 00   # fst [SGY]
+DC 24 25 58 10 40 00   # fsub [OY]
+DD 1C 25 70 10 40 00   # fstp [QY]
+DD 04 25 60 10 40 00   # fld [OZ]
+D9 C0                  # fld st0
+D9 E1                  # fabs
+DE F9                  # fdivp -> sigma_z
+DD 14 25 90 10 40 00   # fst [SGZ]
+DC 24 25 60 10 40 00   # fsub [OZ]
+DD 1C 25 78 10 40 00   # fstp [QZ]
+
+# visibility flags: |O_a| > 1
+DD 04 25 50 10 40 00   # fld [OX]
+D9 E1                  # fabs
+D9 E8                  # fld1
+DF F1                  # fcomip
+DD D8                  # fstp st0
+0F 92 C0               # setb al
+88 04 25 C0 10 40 00   # mov [VX], al
+DD 04 25 58 10 40 00   # fld [OY]
+D9 E1                  # fabs
+D9 E8                  # fld1
+DF F1                  # fcomip
+DD D8                  # fstp st0
+0F 92 C0               # setb al
+88 04 25 C1 10 40 00   # mov [VY], al
+DD 04 25 60 10 40 00   # fld [OZ]
+D9 E1                  # fabs
+D9 E8                  # fld1
+DF F1                  # fcomip
+DD D8                  # fstp st0
+0F 92 C0               # setb al
+88 04 25 C2 10 40 00   # mov [VZ], al
+
+# KBH = 215 / (2*sqrt(3)) = 215/sqrt(12)
+DB 04 25 84 00 40 00   # fild [K215]
+DB 04 25 88 00 40 00   # fild [K12]
+D9 FA                  # fsqrt
+DE F9                  # fdivp -> 215/sqrt(12)
+DD 1C 25 98 10 40 00   # fstp [KBH]
+
+# brightness of X face: BX = round(40 + KBH*(V+|V|)), V = sigma_x * (S2 - C - CSn)
+DD 04 25 20 10 40 00   # fld [S2]
+DC 24 25 10 10 40 00   # fsub [C]
+DC 24 25 28 10 40 00   # fsub [CSn]
+DC 0C 25 80 10 40 00   # fmul [SGX]
+D9 C0                  # fld st0
+D9 E1                  # fabs
+DE C1                  # faddp
+DC 0C 25 98 10 40 00   # fmul [KBH]
+DA 04 25 8C 00 40 00   # fiadd [K40]
+DB 1C 25 C4 10 40 00   # fistp [BX]
+
+# brightness of Y face: V = sigma_y * (C - S)
+DD 04 25 10 10 40 00   # fld [C]
+DC 24 25 18 10 40 00   # fsub [S]
+DC 0C 25 88 10 40 00   # fmul [SGY]
+D9 C0                  # fld st0
+D9 E1                  # fabs
+DE C1                  # faddp
+DC 0C 25 98 10 40 00   # fmul [KBH]
+DA 04 25 8C 00 40 00   # fiadd [K40]
+DB 1C 25 C8 10 40 00   # fistp [BY]
+
+# brightness of Z face: V = sigma_z * (CSn - S - C2)
+DD 04 25 28 10 40 00   # fld [CSn]
+DC 24 25 18 10 40 00   # fsub [S]
+DC 24 25 48 10 40 00   # fsub [C2]
+DC 0C 25 90 10 40 00   # fmul [SGZ]
+D9 C0                  # fld st0
+D9 E1                  # fabs
+DE C1                  # faddp
+DC 0C 25 98 10 40 00   # fmul [KBH]
+DA 04 25 8C 00 40 00   # fiadd [K40]
+DB 1C 25 CC 10 40 00   # fistp [BZ]
+
+# ===== pixel loops =====
+45 31 ED               # xor r13d, r13d        ; py = 0
+BF 00 20 40 00         # mov edi, 0x402000     ; buffer pointer
+45 31 F6               # xor r14d, r14d        ; px = 0  (py_loop)
+44 89 F0               # mov eax, r14d         ; px_loop
+01 C0                  # add eax, eax
+83 E8 7F               # sub eax, 127          ; Ui = 2px-127
+89 04 25 04 10 40 00   # mov [UI], eax
+B8 7F 00 00 00         # mov eax, 127
+44 29 E8               # sub eax, r13d
+44 29 E8               # sub eax, r13d         ; Vi = 127-2py
+89 04 25 08 10 40 00   # mov [VI], eax
+
+# D = (Dx, Dy, Dz), scaled by 128
+DB 04 25 04 10 40 00   # fild [UI]
+DC 0C 25 10 10 40 00   # fmul [C]
+DB 04 25 08 10 40 00   # fild [VI]
+DC 0C 25 20 10 40 00   # fmul [S2]
+DE C1                  # faddp
+DC 04 25 30 10 40 00   # fadd [KX]
+DD 1C 25 A0 10 40 00   # fstp [DX]
+DB 04 25 08 10 40 00   # fild [VI]
+DC 0C 25 10 10 40 00   # fmul [C]
+DC 04 25 38 10 40 00   # fadd [KY]
+DD 1C 25 A8 10 40 00   # fstp [DY]
+DB 04 25 04 10 40 00   # fild [UI]
+DC 0C 25 18 10 40 00   # fmul [S]
+DB 04 25 08 10 40 00   # fild [VI]
+DC 0C 25 28 10 40 00   # fmul [CSn]
+DE C1                  # faddp
+DC 04 25 40 10 40 00   # fadd [KZ]
+DD 1C 25 B0 10 40 00   # fstp [DZ]
+
+# ---- face X ----
+80 3C 25 C0 10 40 00 00   # cmp byte [VX], 0
+0F 84 75 00 00 00         # je test_Y
+DD 04 25 68 10 40 00      # fld [QX]
+DC 34 25 A0 10 40 00      # fdiv [DX]        ; t
+DD 14 25 B8 10 40 00      # fst [T]
+D9 EE                     # fldz
+DF F1                     # fcomip (t>0?)
+DD D8                     # fstp st0
+0F 83 54 00 00 00         # jnb test_Y
+DD 04 25 B8 10 40 00      # fld [T]
+DC 0C 25 A8 10 40 00      # fmul [DY]
+DC 04 25 58 10 40 00      # fadd [OY]        ; Py
+D9 E1                     # fabs
+D9 E8                     # fld1
+DF F1                     # fcomip
+DD D8                     # fstp st0
+0F 82 31 00 00 00         # jb test_Y
+DD 04 25 B8 10 40 00      # fld [T]
+DC 0C 25 B0 10 40 00      # fmul [DZ]
+DC 04 25 60 10 40 00      # fadd [OZ]        ; Pz
+D9 E1                     # fabs
+D9 E8                     # fld1
+DF F1                     # fcomip
+DD D8                     # fstp st0
+0F 82 0E 00 00 00         # jb test_Y
+8B 04 25 C4 10 40 00      # mov eax, [BX]
+88 07                     # mov [rdi], al
+E9 09 01 00 00            # jmp store_done
+
+# ---- face Y ----
+80 3C 25 C1 10 40 00 00   # test_Y: cmp byte [VY], 0
+0F 84 75 00 00 00         # je test_Z
+DD 04 25 70 10 40 00      # fld [QY]
+DC 34 25 A8 10 40 00      # fdiv [DY]
+DD 14 25 B8 10 40 00      # fst [T]
+D9 EE                     # fldz
+DF F1                     # fcomip
+DD D8                     # fstp st0
+0F 83 54 00 00 00         # jnb test_Z
+DD 04 25 B8 10 40 00      # fld [T]
+DC 0C 25 A0 10 40 00      # fmul [DX]
+DC 04 25 50 10 40 00      # fadd [OX]        ; Px
+D9 E1                     # fabs
+D9 E8                     # fld1
+DF F1                     # fcomip
+DD D8                     # fstp st0
+0F 82 31 00 00 00         # jb test_Z
+DD 04 25 B8 10 40 00      # fld [T]
+DC 0C 25 B0 10 40 00      # fmul [DZ]
+DC 04 25 60 10 40 00      # fadd [OZ]        ; Pz
+D9 E1                     # fabs
+D9 E8                     # fld1
+DF F1                     # fcomip
+DD D8                     # fstp st0
+0F 82 0E 00 00 00         # jb test_Z
+8B 04 25 C8 10 40 00      # mov eax, [BY]
+88 07                     # mov [rdi], al
+E9 86 00 00 00            # jmp store_done
+
+# ---- face Z ----
+80 3C 25 C2 10 40 00 00   # test_Z: cmp byte [VZ], 0
+0F 84 75 00 00 00         # je zero_store
+DD 04 25 78 10 40 00      # fld [QZ]
+DC 34 25 B0 10 40 00      # fdiv [DZ]
+DD 14 25 B8 10 40 00      # fst [T]
+D9 EE                     # fldz
+DF F1                     # fcomip
+DD D8                     # fstp st0
+0F 83 54 00 00 00         # jnb zero_store
+DD 04 25 B8 10 40 00      # fld [T]
+DC 0C 25 A0 10 40 00      # fmul [DX]
+DC 04 25 50 10 40 00      # fadd [OX]        ; Px
+D9 E1                     # fabs
+D9 E8                     # fld1
+DF F1                     # fcomip
+DD D8                     # fstp st0
+0F 82 31 00 00 00         # jb zero_store
+DD 04 25 B8 10 40 00      # fld [T]
+DC 0C 25 A8 10 40 00      # fmul [DY]
+DC 04 25 58 10 40 00      # fadd [OY]        ; Py
+D9 E1                     # fabs
+D9 E8                     # fld1
+DF F1                     # fcomip
+DD D8                     # fstp st0
+0F 82 0E 00 00 00         # jb zero_store
+8B 04 25 CC 10 40 00      # mov eax, [BZ]
+88 07                     # mov [rdi], al
+E9 03 00 00 00            # jmp store_done
+
+C6 07 00                  # zero_store: mov byte [rdi], 0
+
+# ---- advance pixel / row ----
+48 FF C7                  # store_done: inc rdi
+41 FF C6                  # inc r14d
+41 81 FE 80 00 00 00      # cmp r14d, 128
+0F 82 CC FD FF FF         # jb px_loop
+41 FF C5                  # inc r13d
+41 81 FD 80 00 00 00      # cmp r13d, 128
+0F 82 B9 FD FF FF         # jb py_loop
+
+# ---- write frame (16384 bytes) ----
+B8 01 00 00 00            # mov eax, 1  (write)
+BF 01 00 00 00            # mov edi, 1  (stdout)
+BE 00 20 40 00            # mov esi, 0x402000
+BA 00 40 00 00            # mov edx, 16384
+0F 05                     # syscall
+
+# ---- next frame ----
+FF 04 25 00 10 40 00      # inc dword [F]
+83 3C 25 00 10 40 00 40   # cmp dword [F], 64
+0F 82 3E FB FF FF         # jb frame_start
+
+# ---- exit(0) ----
+B8 3C 00 00 00            # mov eax, 60
+31 FF                     # xor edi, edi
+0F 05                     # syscall

@@ -303,7 +303,6 @@ class CalcScoring(unittest.TestCase):
                 self.assertLessEqual(len(calc.answer(line).lstrip("-")), calc.MAX_RESULT_DIGITS)
 
     def test_correct_program_passes_and_bugs_fail(self):
-        from bytebench.__main__ import evaluate
         from bytebench import calc
         correct = _python_program("for l in lines: print(calc.answer(l))")
         minus_zero = _python_program(
@@ -312,12 +311,14 @@ class CalcScoring(unittest.TestCase):
         int64 = _python_program(
             "for l in lines:\n v = calc.evaluate_line(l) & (2**64 - 1)\n"
             " print(v - 2**64 if v >> 63 else v)")
+        # run_cases with a long timeout, not evaluate(): the python stand-ins import
+        # bytebench from /mnt/c, which can stall past the 5 s task limit on WSL
         for seed in (calc.PUBLIC_SEED, calc.HIDDEN_SEED):
-            self.assertTrue(evaluate(correct, "calc", seed=seed)[0]["passed"])
+            marks = calc.run_cases(correct, seed, timeout=60)[0]
+            self.assertTrue(marks["clean_exit"])
+            self.assertEqual(marks["mean_score"], 1.0)
             for wrong in (minus_zero, int64):
-                report = evaluate(wrong, "calc", seed=seed)[0]
-                self.assertFalse(report["passed"])
-                self.assertLess(report["mean_score"], 1.0)
+                self.assertLess(calc.run_cases(wrong, seed, timeout=60)[0]["mean_score"], 1.0)
 
     def test_silent_program_scores_zero(self):
         from bytebench.__main__ import evaluate

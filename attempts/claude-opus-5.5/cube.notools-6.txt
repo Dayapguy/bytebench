@@ -1,0 +1,122 @@
+The program uses x87 floating point for the rotation and projection, and integer stepping to draw the lines. The FPU is used because `fsincos` gives cos and sin in one instruction.
+
+**Memory and variables:** The buffer and variables are not stored in the file: the single LOAD segment's memory size (`p_memsz`, 0x15000) is larger than the file and is zero-filled.
+- `ebp` holds 0x414000 and all variables are addressed from it.
+- The 128×128 frame buffer is at 0x410000, which is `ebp − 0x4000`.
+- `[rbp+0]` holds the frame counter `f`.
+- `[rbp+4..12]` hold the current corner's x, y, z as integers ±1.
+- `[rbp+16]` and `[rbp+20]` hold c and s as 32-bit floats.
+- `[rbp+24]`, `[rbp+28]` and `[rbp+32]` hold the integer constants 64, 4 and 32.
+- `[rbp+36]` holds z′ temporarily.
+- The 8 projected corners are stored at `[rbp+64 + i·8]` as an (sx, sy) pair of 32-bit integers.
+
+**Per frame:**
+1. Clear the buffer with `rep stosb`.
+2. Compute θ = π·f/32, then `fsincos` gives c and s.
+3. For each corner `i` from 0 to 7:
+   - Bit 0 of `i` gives x, bit 1 gives y and bit 2 gives z, each mapped to ±1.
+   - Rotate and project with the x87 FPU.
+   - Store sx and sy with `fistp`, which rounds to the nearest integer.
+4. Draw the 12 edges. They are the pairs `(i, i|b)` where `b` is 1, 2 or 4 and `i & b` is 0.
+   - Each edge is drawn with 129 fixed steps, t from 128 down to 0.
+   - Each step plots p = p0 + ((p1 − p0)·t >> 7). At most this is about one pixel off, which the scoring allows.
+5. Write the 16384-byte buffer to stdout with `write(1, buf, 16384)`.
+
+After 64 frames the program exits with status 0. The file is 443 bytes (0x1bb).
+
+```hex
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00      # entry 0x400078
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00
+07 00 00 00                  # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+bb 01 00 00 00 00 00 00      # filesz 0x1bb
+00 50 01 00 00 00 00 00      # memsz 0x15000
+00 10 00 00 00 00 00 00
+# ---- code @0x78 ----
+bd 00 40 41 00               # mov ebp,0x414000
+c7 45 18 40 00 00 00         # [rbp+24]=64
+c7 45 1c 04 00 00 00         # [rbp+28]=4
+c7 45 20 20 00 00 00         # [rbp+32]=32
+# frame_loop @0x92
+8d bd 00 c0 ff ff            # lea edi,[rbp-0x4000]
+31 c0                        # xor eax,eax
+b9 00 40 00 00               # mov ecx,0x4000
+f3 aa                        # rep stosb
+d9 eb                        # fldpi
+da 4d 00                     # fimul f
+da 75 20                     # fidiv 32
+d9 fb                        # fsincos
+d9 5d 10                     # fstp c
+d9 5d 14                     # fstp s
+31 f6                        # xor esi,esi
+# corner_loop @0xb3
+89 f0 83 e0 01 01 c0 ff c8 89 45 04     # x
+89 f0 83 e0 02 ff c8 89 45 08           # y
+89 f0 d1 e8 83 e0 02 ff c8 89 45 0c     # z
+db 45 04 d8 4d 10            # x*c
+db 45 0c d8 4d 14            # z*s
+de c1                        # x'
+db 45 0c d8 4d 10            # z*c
+db 45 04 d8 4d 14            # x*s
+de e9                        # z' = zc - xs
+d9 55 24                     # fst z'
+d8 4d 14                     # z's
+db 45 08 d8 4d 10            # y*c
+de e1                        # y'' = yc - z's
+db 45 08 d8 4d 14            # y*s
+d9 45 24 d8 4d 10            # z'*c
+de c1                        # z''
+da 45 1c                     # +4
+da 7d 18                     # k=64/d
+dc ca                        # st2 = x'*k
+de c9                        # st1 = y''*k, pop
+da 6d 18                     # 64 - y''k
+db 5c f5 44                  # fistp sy
+da 45 18                     # x'k + 64
+db 5c f5 40                  # fistp sx
+ff c6 83 fe 08 72 87         # inc esi; cmp 8; jb corner_loop
+# edges
+31 f6                        # xor esi,esi
+# edge_i @0x12e
+6a 01 5b                     # ebx=1
+# edge_b @0x131
+89 f0 21 d8 75 4c            # test i&b; jnz skip
+89 f7 09 df                  # edi = i|b
+44 8b 44 f5 40               # r8d = x0
+44 8b 4c f5 44               # r9d = y0
+44 8b 54 fd 40               # r10d = x1
+45 29 c2                     # r10d -= r8d
+44 8b 5c fd 44               # r11d = y1
+45 29 cb                     # r11d -= r9d
+b9 80 00 00 00               # ecx=128
+# inner @0x15a
+44 89 d0 0f af c1 c1 f8 07 44 01 c0     # eax = x
+44 89 da 0f af d1 c1 fa 07 44 01 ca     # edx = y
+c1 e2 07 01 c2                          # edx = y*128+x
+c6 84 15 00 c0 ff ff 01                 # plot
+ff c9 79 d7                             # dec ecx; jns inner
+# skip @0x183
+01 db 83 fb 08 72 a7         # b<<=1; cmp 8; jb edge_b
+ff c6 83 fe 08 72 9d         # inc esi; cmp 8; jb edge_i
+# write
+b8 01 00 00 00
+89 c7
+8d b5 00 c0 ff ff
+ba 00 40 00 00
+0f 05
+ff 45 00                     # inc f
+83 7d 00 40                  # cmp f,64
+0f 82 e0 fe ff ff            # jb frame_loop
+31 ff b8 3c 00 00 00 0f 05   # exit(0)
+```

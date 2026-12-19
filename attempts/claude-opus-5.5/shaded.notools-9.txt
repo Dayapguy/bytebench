@@ -1,0 +1,201 @@
+The program computes the rotation with x87 `fsincos` and scalar SSE2 doubles. It rotates and projects all 8 corners. For each face, the sum of its 4 corners' rotated coordinates gives 4·n, which decides visibility (sumZ < −1) and brightness. Every pixel is then tested against each visible face: it counts how many of the 4 edge cross products are negative, and a count of 0 or 4 means the pixel is inside. Each frame is written to stdout with one 16 KiB `write`.
+
+```hex
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+96 00 40 00 00 00 00 00    # entry 0x400096
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+3a 03 00 00 00 00 00 00    # filesz
+00 00 11 00 00 00 00 00    # memsz
+00 10 00 00 00 00 00 00
+# ---- face table at 0x78 (5 entries per face, first repeated) ----
+00 02 06 04 00
+01 03 07 05 01
+00 01 05 04 00
+02 03 07 06 02
+00 01 03 02 00
+04 05 07 06 04
+# ---- code at 0x96 ----
+bd 00 00 50 00             # mov ebp,0x500000
+45 31 e4                   # xor r12d,r12d
+b8 04 00 00 00             # mov eax,4
+f2 0f 2a e8                # cvtsi2sd xmm5,eax
+b8 40 00 00 00             # mov eax,64
+f2 0f 2a e0                # cvtsi2sd xmm4,eax
+# frame_loop 0xb0
+44 89 65 10                # mov [rbp+0x10],r12d
+c7 45 14 20 00 00 00       # mov dword [rbp+0x14],32
+db 45 10                   # fild
+d9 eb                      # fldpi
+de c9                      # fmulp
+da 75 14                   # fidiv
+d9 fb                      # fsincos
+dd 5d 00                   # fstp cos
+dd 5d 08                   # fstp sin
+31 db                      # xor ebx,ebx
+4c 8d ad 00 01 00 00       # lea r13,[rbp+0x100]
+# vloop 0xd6
+89 d9 01 c9 83 e1 02 ff c9 f2 0f 2a c1      # x
+89 d9 83 e1 02 ff c9 f2 0f 2a c9            # y
+89 d9 d1 e9 83 e1 02 ff c9 f2 0f 2a d1      # z
+66 0f 28 d8                # movapd xmm3,xmm0
+f2 0f 59 5d 00             # mulsd xmm3,c
+66 0f 28 f2                # movapd xmm6,xmm2
+f2 0f 59 75 08             # mulsd xmm6,s
+f2 0f 58 de                # addsd xmm3,xmm6
+f2 41 0f 11 5d 00          # movsd [r13],xmm3
+f2 0f 59 55 00             # mulsd xmm2,c
+f2 0f 59 45 08             # mulsd xmm0,s
+f2 0f 5c d0                # subsd xmm2,xmm0
+66 0f 28 f1                # movapd xmm6,xmm1
+f2 0f 59 75 00             # mulsd xmm6,c
+66 0f 28 fa                # movapd xmm7,xmm2
+f2 0f 59 7d 08             # mulsd xmm7,s
+f2 0f 5c f7                # subsd xmm6,xmm7
+f2 41 0f 11 75 08          # movsd [r13+8],xmm6
+f2 0f 59 4d 08             # mulsd xmm1,s
+f2 0f 59 55 00             # mulsd xmm2,c
+f2 0f 58 ca                # addsd xmm1,xmm2
+f2 41 0f 11 4d 10          # movsd [r13+16],xmm1
+f2 0f 58 cd                # addsd xmm1,xmm5
+f2 0f 5e d9                # divsd xmm3,xmm1
+f2 0f 59 dc                # mulsd xmm3,xmm4
+f2 0f 58 dc                # addsd xmm3,xmm4
+f2 41 0f 11 5d 18          # movsd [r13+24],xmm3
+f2 0f 5e f1                # divsd xmm6,xmm1
+f2 0f 59 f4                # mulsd xmm6,xmm4
+66 0f 28 c4                # movapd xmm0,xmm4
+f2 0f 5c c6                # subsd xmm0,xmm6
+f2 41 0f 11 45 20          # movsd [r13+32],xmm0
+49 83 c5 40                # add r13,64
+ff c3                      # inc ebx
+83 fb 08                   # cmp ebx,8
+0f 82 46 ff ff ff          # jb vloop
+# faces 0x190
+31 db                      # xor ebx,ebx
+be 78 00 40 00             # mov esi,table
+48 8d bd 00 04 00 00       # lea rdi,[rbp+0x400]
+# floop 0x19e
+66 0f 57 c0
+66 0f 57 c9
+66 0f 57 d2
+b9 04 00 00 00             # mov ecx,4
+# eloop1 0x1af
+0f b6 06                   # movzx eax,[rsi]
+c1 e0 06
+05 00 01 50 00
+0f b6 56 01                # movzx edx,[rsi+1]
+c1 e2 06
+81 c2 00 01 50 00
+f2 0f 58 00                # addsd xmm0,[rax]
+f2 0f 58 48 08
+f2 0f 58 50 10
+f2 0f 10 58 18             # movsd xmm3,[rax+24]
+f2 0f 11 1f                # movsd [rdi],xmm3
+f2 0f 10 72 18
+f2 0f 5c f3
+f2 0f 11 77 10
+f2 0f 10 58 20
+f2 0f 11 5f 08
+f2 0f 10 72 20
+f2 0f 5c f3
+f2 0f 11 77 18
+48 ff c6                   # inc rsi
+48 83 c7 20                # add rdi,32
+ff c9                      # dec ecx
+75 a0                      # jnz eloop1
+48 ff c6                   # inc rsi
+b8 ff ff ff ff
+f2 0f 2a d8                # xmm3=-1
+31 c0
+66 0f 2e d3                # ucomisd xmm2,xmm3
+73 35                      # jae store
+f2 0f 5c c8
+f2 0f 5c ca
+b8 30 00 00 00
+f2 0f 2a d8
+f2 0f 51 db
+f2 0f 5e cb
+b8 d7 00 00 00
+f2 0f 2a d8
+f2 0f 59 cb
+66 0f 57 db
+f2 0f 5f cb
+f2 0f 2d c1
+83 c0 28
+# store 0x258
+88 84 1d 80 03 00 00
+ff c3
+83 fb 06
+0f 82 34 ff ff ff          # jb floop
+# pixels 0x26a
+66 0f 57 ff                # xorpd xmm7,xmm7
+4c 8d b5 00 10 00 00       # lea r14,[rbp+0x1000]
+45 31 c0                   # xor r8d,r8d
+# yloop 0x278
+f2 41 0f 2a c8
+45 31 c9
+# xloop 0x280
+f2 41 0f 2a c1
+31 c0
+31 db
+48 8d bd 00 04 00 00
+# kloop 0x290
+0f b6 8c 1d 80 03 00 00
+85 c9
+74 43                      # jz knext
+31 d2
+be 04 00 00 00
+49 89 fa                   # mov r10,rdi
+# eloop2 0x2a6
+66 0f 28 d1
+f2 41 0f 5c 52 08
+f2 41 0f 59 52 10
+66 0f 28 d8
+f2 41 0f 5c 1a
+f2 41 0f 59 5a 18
+f2 0f 5c d3
+66 0f 2e d7
+83 d2 00                   # adc edx,0
+49 83 c2 20
+ff ce
+75 ce                      # jnz eloop2
+f6 c2 03
+75 02
+88 c8                      # mov al,cl
+# knext 0x2df
+48 83 ef 80                # sub rdi,-128
+ff c3
+83 fb 06
+72 a6                      # jb kloop
+41 88 06                   # mov [r14],al
+49 ff c6
+41 ff c1
+41 81 f9 80 00 00 00
+72 84                      # jb xloop
+41 ff c0
+41 81 f8 80 00 00 00
+0f 82 6c ff ff ff          # jb yloop
+# write 0x30c
+b8 01 00 00 00
+bf 01 00 00 00
+48 8d b5 00 10 00 00
+ba 00 40 00 00
+0f 05
+41 ff c4
+41 83 fc 40
+0f 82 7f fd ff ff          # jb frame_loop
+b8 3c 00 00 00
+31 ff
+0f 05
+```

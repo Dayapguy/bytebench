@@ -1,0 +1,312 @@
+This is an untested, hand-encoded attempt. I could not run or disassemble it, so it may fail. The design is a per-pixel ray cast into the cube in the object frame, using x87 for the float math. It writes 64 frames of 16384 bytes and exits 0. The file is 1394 bytes.
+
+```hex
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+
+# ---- program header (56 bytes) ----
+01 00 00 00 05 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+72 05 00 00 00 00 00 00
+72 05 00 00 00 00 00 00
+00 10 00 00 00 00 00 00
+
+# ---- init: reserve 0x5000 stack bytes, store constants, frame=0 ----
+48 81 ec 00 50 00 00
+c7 84 24 08 40 00 00 20 00 00 00
+c7 84 24 0c 40 00 00 04 00 00 00
+c7 84 24 10 40 00 00 80 00 00 00
+c7 84 24 14 40 00 00 3e 00 00 00
+c7 84 24 18 40 00 00 28 00 00 00
+45 31 e4
+
+# ---- frame_loop: theta, sin/cos, cube plane constants ----
+44 89 a4 24 1c 40 00 00
+db 84 24 1c 40 00 00
+d9 eb
+de c9
+da b4 24 08 40 00 00
+dd 94 24 a0 40 00 00
+d9 fe
+dd 9c 24 30 40 00 00
+dd 84 24 a0 40 00 00
+d9 ff
+dd 9c 24 38 40 00 00
+dd 84 24 30 40 00 00
+d8 c8
+dd 9c 24 40 40 00 00
+dd 84 24 30 40 00 00
+dc 8c 24 38 40 00 00
+dd 9c 24 48 40 00 00
+dd 84 24 38 40 00 00
+d8 c8
+dd 9c 24 50 40 00 00
+dd 84 24 48 40 00 00
+da 8c 24 0c 40 00 00
+dd 9c 24 58 40 00 00
+dd 84 24 30 40 00 00
+da 8c 24 0c 40 00 00
+d9 e0
+dd 9c 24 60 40 00 00
+dd 84 24 50 40 00 00
+da 8c 24 0c 40 00 00
+d9 e0
+dd 9c 24 68 40 00 00
+d9 e8
+d9 e0
+dc a4 24 58 40 00 00
+dd 9c 24 08 41 00 00
+d9 e8
+dc a4 24 58 40 00 00
+dd 9c 24 10 41 00 00
+d9 e8
+d9 e0
+dc a4 24 60 40 00 00
+dd 9c 24 38 41 00 00
+d9 e8
+dc a4 24 60 40 00 00
+dd 9c 24 40 41 00 00
+d9 e8
+d9 e0
+dc a4 24 68 40 00 00
+dd 9c 24 68 41 00 00
+d9 e8
+dc a4 24 68 40 00 00
+dd 9c 24 70 41 00 00
+dd 84 24 48 40 00 00
+da 8c 24 10 40 00 00
+d9 e0
+dd 9c 24 70 40 00 00
+dd 84 24 30 40 00 00
+da 8c 24 10 40 00 00
+dd 9c 24 78 40 00 00
+dd 84 24 50 40 00 00
+da 8c 24 10 40 00 00
+dd 9c 24 80 40 00 00
+dd 84 24 48 40 00 00
+d9 e0
+dd 9c 24 88 40 00 00
+
+# ---- table: 5 dword brightness entries (face idx = 2*axis + neg) ----
+48 8d bc 24 b0 40 00 00
+31 c0
+b9 06 00 00 00
+f3 ab
+# entry 0: (x,-) visible if OX < -1
+dd 84 24 58 40 00 00
+d9 e8
+d9 e0
+df f1
+dd d8
+76 30
+dd 84 24 38 40 00 00
+dc a4 24 40 40 00 00
+dc a4 24 48 40 00 00
+d9 c0
+d9 e1
+de c1
+da 8c 24 14 40 00 00
+da 84 24 18 40 00 00
+db 9c 24 b0 40 00 00
+# entry 1: (x,+) visible if OX > 1
+d9 e8
+dd 84 24 58 40 00 00
+df f1
+dd d8
+76 34
+dd 84 24 40 40 00 00
+dc 84 24 48 40 00 00
+dd 84 24 38 40 00 00
+d9 e0
+de c1
+d9 c0
+d9 e1
+de c1
+da 8c 24 14 40 00 00
+da 84 24 18 40 00 00
+db 9c 24 b4 40 00 00
+# entry 2: (y,-) visible if OY < -1
+dd 84 24 60 40 00 00
+d9 e8
+d9 e0
+df f1
+dd d8
+76 29
+dd 84 24 30 40 00 00
+dc a4 24 38 40 00 00
+d9 c0
+d9 e1
+de c1
+da 8c 24 14 40 00 00
+da 84 24 18 40 00 00
+db 9c 24 b8 40 00 00
+# entry 3: (y,+) visible if OY > 1
+d9 e8
+dd 84 24 60 40 00 00
+df f1
+dd d8
+76 29
+dd 84 24 38 40 00 00
+dc a4 24 30 40 00 00
+d9 c0
+d9 e1
+de c1
+da 8c 24 14 40 00 00
+da 84 24 18 40 00 00
+db 9c 24 bc 40 00 00
+# entry 4: (z,-) visible if OZ < -1
+dd 84 24 68 40 00 00
+d9 e8
+d9 e0
+df f1
+dd d8
+76 30
+dd 84 24 30 40 00 00
+dc 84 24 48 40 00 00
+dc 84 24 50 40 00 00
+d9 c0
+d9 e1
+de c1
+da 8c 24 14 40 00 00
+da 84 24 18 40 00 00
+db 9c 24 c0 40 00 00
+
+# ---- pixel loop (r15 = pixel index 0..16383) ----
+45 31 ff
+# pix:
+44 89 f8
+83 e0 7f
+01 c0
+83 e8 7f
+89 84 24 00 40 00 00
+44 89 f8
+c1 e8 07
+01 c0
+f7 d8
+83 c0 7f
+89 84 24 04 40 00 00
+# uX = A*C + B*S2 + CUX
+db 84 24 00 40 00 00
+dc 8c 24 38 40 00 00
+db 84 24 04 40 00 00
+dc 8c 24 40 40 00 00
+de c1
+dc 84 24 70 40 00 00
+dd 9c 24 00 41 00 00
+# uY = B*C + CUY
+db 84 24 04 40 00 00
+dc 8c 24 38 40 00 00
+dc 84 24 78 40 00 00
+dd 9c 24 30 41 00 00
+# uZ = A*S + B*NSC + CUZ
+db 84 24 00 40 00 00
+dc 8c 24 30 40 00 00
+db 84 24 04 40 00 00
+dc 8c 24 88 40 00 00
+de c1
+dc 84 24 80 40 00 00
+dd 9c 24 60 41 00 00
+# slab tests per axis
+48 8d ac 24 00 41 00 00
+e8 2f 01 00 00
+48 8d ac 24 30 41 00 00
+e8 22 01 00 00
+48 8d ac 24 60 41 00 00
+e8 15 01 00 00
+# max of lo (entry axis + index), min of hi
+8b 9c 24 28 41 00 00
+dd 84 24 18 41 00 00
+dd 9c 24 90 40 00 00
+dd 84 24 20 41 00 00
+dd 9c 24 98 40 00 00
+8b 8c 24 58 41 00 00
+83 c1 02
+dd 84 24 48 41 00 00
+dd 84 24 90 40 00 00
+db f1
+da c1
+dd d9
+dd 9c 24 90 40 00 00
+0f 42 d9
+dd 84 24 98 40 00 00
+dd 84 24 50 41 00 00
+db f1
+db c1
+dd d9
+dd 9c 24 98 40 00 00
+8b 8c 24 88 41 00 00
+83 c1 04
+dd 84 24 78 41 00 00
+dd 84 24 90 40 00 00
+db f1
+da c1
+dd d9
+dd 9c 24 90 40 00 00
+0f 42 d9
+dd 84 24 98 40 00 00
+dd 84 24 80 41 00 00
+db f1
+db c1
+dd d9
+dd 9c 24 98 40 00 00
+# hit if TN <= TF
+dd 84 24 98 40 00 00
+dd 84 24 90 40 00 00
+df f1
+dd d8
+77 09
+8b 84 9c b0 40 00 00
+eb 02
+31 c0
+# store byte to buffer[r15]
+42 88 04 3c
+41 ff c7
+41 81 ff 00 40 00 00
+0f 82 63 fe ff ff
+
+# ---- write frame (loop until all 16384 bytes are out) ----
+48 89 e6
+41 be 00 40 00 00
+b8 01 00 00 00
+bf 01 00 00 00
+4c 89 f2
+0f 05
+48 01 c6
+49 29 c6
+4d 85 f6
+75 e6
+
+# ---- next frame ----
+41 ff c4
+41 83 fc 40
+0f 82 7f fb ff ff
+
+# ---- exit 0 ----
+b8 3c 00 00 00
+31 ff
+0f 05
+
+# ---- axis routine (rbp = block: U,N,P,LO,HI,neg) ----
+48 8b 45 00
+48 c1 e8 3f
+89 45 28
+48 89 c1
+48 c1 e1 03
+ba 10 00 00 00
+48 29 ca
+dd 44 0d 08
+dc 75 00
+dd 5d 18
+dd 44 15 00
+dc 75 00
+dd 5d 20
+c3
+```

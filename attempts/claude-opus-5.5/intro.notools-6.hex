@@ -1,0 +1,176 @@
+# ELF64 intro: 4096-particle torus with 3x3-tolerant rounding plus a stereo arpeggio.
+# Uses the x87 FPU. rbp = 0x410000 is the data base: frame buffer at rbp+0,
+# audio at rbp+0x4000, variables at negative rbp offsets (all in bss).
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00
+3e 00
+01 00 00 00
+78 00 40 00 00 00 00 00    # entry 0x400078
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+
+# ---- program header ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+5f 02 00 00 00 00 00 00    # filesz 0x25F
+00 00 02 00 00 00 00 00    # memsz 0x20000
+00 10 00 00 00 00 00 00
+
+# ---- code at 0x78 ----
+bd 00 00 41 00             # mov ebp,0x410000
+c7 45 d0 04 00 00 00       # [rbp-48]=4
+c7 45 cc 40 00 00 00       # [rbp-52]=64
+c7 45 a4 0c 00 00 00       # [rbp-92]=12
+c7 45 a0 dc 00 00 00       # [rbp-96]=220
+c7 45 9c 40 1f 00 00       # [rbp-100]=8000
+c7 45 94 20 00 00 00       # [rbp-108]=32
+c7 45 90 05 00 00 00       # [rbp-112]=5
+c7 45 8c 02 00 00 00       # [rbp-116]=2
+c7 45 d4 00 00 00 40       # [rbp-44]=2^30
+d9 eb                      # fldpi
+da 75 d4                   # fidiv 2^30
+dd 5d e0                   # fstp K [rbp-32]
+45 31 e4                   # xor r12d,r12d  (frame)
+# FrameTop 0xC7
+48 89 ef                   # mov rdi,rbp
+31 c0                      # xor eax,eax
+b9 00 40 00 00             # mov ecx,0x4000
+f3 aa                      # rep stosb
+44 89 65 c0                # mov [rbp-64],r12d
+db 45 c0                   # fild f
+d9 eb                      # fldpi
+de c9                      # fmulp
+da 75 94                   # fidiv 32 -> theta
+dd 55 d8                   # fst theta [rbp-40]
+d9 fb                      # fsincos
+dd 5d f8                   # fstp C
+dd 5d f0                   # fstp S
+dd 45 d8                   # fld theta
+d8 c0                      # fadd st0,st0
+d9 fe                      # fsin
+da 45 8c                   # fiadd 2
+da 75 90                   # fidiv 5
+dd 5d e8                   # fstp R
+bb 01 00 00 00             # mov ebx,1 (seed)
+41 bd 00 10 00 00          # mov r13d,4096
+# P 0x107
+69 db 6d 4e c6 41          # imul ebx,ebx,1103515245
+81 c3 39 30 00 00          # add ebx,12345
+81 e3 ff ff ff 7f          # and ebx,0x7fffffff
+89 5d d4                   # mov [rbp-44],ebx
+db 45 d4                   # fild
+dc 4d e0                   # fmul K -> a
+dc 65 d8                   # fsub theta -> alpha
+69 db 6d 4e c6 41
+81 c3 39 30 00 00
+81 e3 ff ff ff 7f
+89 5d d4
+db 45 d4
+dc 4d e0                   # b
+d9 fb                      # fsincos: cosb, sinb, alpha
+dc 4d e8                   # fmul R
+d9 e8                      # fld1
+de c1                      # faddp -> W
+d9 c9                      # fxch st1
+dc 4d e8                   # fmul R -> y ; y,W,alpha
+d9 ca                      # fxch st2 ; alpha,W,y
+d9 fb                      # fsincos ; cos,sin,W,y
+d8 ca                      # fmul st0,st2 -> x'
+d9 c9                      # fxch st1
+de ca                      # fmulp st2 -> x',z',y
+d9 c1                      # fld st1
+dc 4d f0                   # fmul S
+d9 c3                      # fld st3
+dc 4d f8                   # fmul C
+de e1                      # fsubrp st1 -> y'' ; y'',x',z',y
+d9 ca                      # fxch st2 ; z',x',y'',y
+dc 4d f8                   # fmul C
+d9 cb                      # fxch st3 ; y,x',y'',z'c
+dc 4d f0                   # fmul S
+de c3                      # faddp st3 ; x',y'',z''
+d9 ca                      # fxch st2 ; z'',y'',x'
+da 45 d0                   # fiadd 4
+da 7d cc                   # fidivr 64 -> g
+dc ca                      # fmul st2,st0
+de c9                      # fmulp st1
+da 6d cc                   # fisubr 64 -> sy
+db 5d c4                   # fistp [rbp-60]
+da 45 cc                   # fiadd 64 -> sx
+db 5d c8                   # fistp [rbp-56]
+8b 45 c4                   # mov eax,sy
+8b 4d c8                   # mov ecx,sx
+83 f8 7f                   # cmp eax,127
+77 16                      # ja skip
+83 f9 7f                   # cmp ecx,127
+77 11                      # ja skip
+c1 e0 07                   # shl eax,7
+01 c8                      # add eax,ecx
+80 44 05 00 28             # add byte [rbp+rax],40
+73 05                      # jnc skip
+c6 44 05 00 ff             # mov byte [rbp+rax],255
+# skip 0x1A9
+41 ff cd                   # dec r13d
+0f 85 55 ff ff ff          # jnz P
+# audio
+48 8d bd 00 40 00 00       # lea rdi,[rbp+0x4000]
+41 bd f4 01 00 00          # mov r13d,500
+41 69 c4 f4 01 00 00       # imul eax,r12d,500
+41 89 c6                   # mov r14d,eax
+# Q 0x1C9
+44 89 f0                   # mov eax,r14d
+89 45 bc                   # mov [rbp-68],eax (n)
+31 d2                      # xor edx,edx
+b9 a0 0f 00 00             # mov ecx,4000
+f7 f1                      # div ecx
+01 d2                      # add edx,edx
+be 40 1f 00 00             # mov esi,8000
+29 d6                      # sub esi,edx -> A
+89 75 ac                   # mov [rbp-84],esi
+0f be 80 57 02 40 00       # movsx eax,byte [rax+table]
+89 45 98                   # mov [rbp-104],eax
+db 45 98                   # fild semi
+da 75 a4                   # fidiv 12
+d9 f0                      # f2xm1
+d9 e8                      # fld1
+de c1                      # faddp
+da 4d a0                   # fimul 220 -> F
+da 4d bc                   # fimul n
+d9 eb                      # fldpi
+de c9                      # fmulp
+da 75 9c                   # fidiv 8000 -> phi
+d9 fb                      # fsincos
+d8 c9                      # fmul st0,st1
+d9 5d a8                   # fstp dword [rbp-88]
+da 4d ac                   # fimul A
+df 5f 02                   # fistp word [rdi+2]
+89 f0                      # mov eax,esi
+f6 45 ab 80                # test byte [rbp-85],0x80
+74 02                      # jz
+f7 d8                      # neg eax
+66 89 07                   # mov [rdi],ax
+48 83 c7 04                # add rdi,4
+41 ff c6                   # inc r14d
+41 ff cd                   # dec r13d
+75 9c                      # jnz Q
+# write chunk
+b8 01 00 00 00
+bf 01 00 00 00
+48 89 ee                   # mov rsi,rbp
+ba d0 47 00 00             # 18384
+0f 05
+41 ff c4                   # inc r12d
+41 83 fc 40                # cmp r12d,64
+0f 82 79 fe ff ff          # jb FrameTop
+31 ff
+b8 3c 00 00 00
+0f 05
+# table at 0x257
+00 03 07 0c 07 03 fe 02

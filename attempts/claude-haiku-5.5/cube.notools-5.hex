@@ -1,0 +1,189 @@
+# Rotating wireframe cube: 64 frames of 128x128 bytes to stdout, then exit(0).
+# Layout: ELF header (0x00), program header (0x40), sin table (0x78, 64 signed bytes),
+# code (0xB8, entry 0x4000B8). Buffer at 0x401000 (BSS), vertex arrays VX=0x405000, VY=0x405010.
+# File size 0x2AB. RWX PT_LOAD, memsz 0x6000.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+b8 00 40 00 00 00 00 00    # e_entry 0x4000B8
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00    # p_offset
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+ab 02 00 00 00 00 00 00    # p_filesz 0x2AB
+00 60 00 00 00 00 00 00    # p_memsz 0x6000
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- sin table at 0x400078: round(127*sin(f*5.625deg)), f=0..63, signed ----
+00 0c 19 25 31 3c 47 51 5a 62 6a 70 75 7a 7d 7e   # f0..15
+7f 7e 7d 7a 75 70 6a 62 5a 51 47 3c 31 25 19 0c   # f16..31
+00 f4 e7 db cf c4 b9 af a6 9e 96 90 8b 86 83 82   # f32..47
+81 82 83 86 8b 90 96 9e a6 af b9 c4 cf db e7 f4   # f48..63
+
+# ---- code at 0x4000B8 ----
+45 31 e4                   # xor r12d,r12d        ; f = 0
+# FL: frame loop
+4d 0f be 34 25 78 00 40 00 # movsx r14,[TAB+r12]  ; S = sin(f)
+44 89 e0                   # mov eax,r12d
+83 c0 10                   # add eax,16
+83 e0 3f                   # and eax,63
+4c 0f be 2c 05 78 00 40 00 # movsx r13,[TAB+rax]  ; C = cos(f)
+bf 00 10 40 00             # mov edi,0x401000
+31 c0                      # xor eax,eax
+b9 00 40 00 00             # mov ecx,16384
+f3 aa                      # rep stosb            ; clear frame
+bf 00 10 40 00             # mov edi,0x401000
+31 db                      # xor ebx,ebx          ; i = 0
+# VL: vertex loop
+89 dd                      # mov ebp,ebx
+83 e5 01                   # and ebp,1
+01 ed                      # add ebp,ebp
+ff cd                      # dec ebp              ; x = 2*(i&1)-1
+41 89 d8                   # mov r8d,ebx
+41 83 e0 02                # and r8d,2
+41 ff c8                   # dec r8d              ; y = (i&2)-1
+41 89 d9                   # mov r9d,ebx
+41 83 e1 04                # and r9d,4
+41 d1 e9                   # shr r9d,1
+41 ff c9                   # dec r9d              ; z = ((i&4)>>1)-1
+89 e8                      # mov eax,ebp
+41 0f af c5                # imul eax,r13d        ; x*C
+44 89 ca                   # mov edx,r9d
+41 0f af d6                # imul edx,r14d        ; z*S
+01 d0                      # add eax,edx
+41 89 c2                   # mov r10d,eax         ; X = x*C + z*S
+89 e8                      # mov eax,ebp
+41 0f af c6                # imul eax,r14d        ; x*S
+f7 d8                      # neg eax
+44 89 ca                   # mov edx,r9d
+41 0f af d5                # imul edx,r13d        ; z*C
+01 d0                      # add eax,edx
+41 89 c3                   # mov r11d,eax         ; Zr = -x*S + z*C
+44 89 d8                   # mov eax,r11d
+41 0f af c6                # imul eax,r14d        ; Zr*S
+b9 7f 00 00 00             # mov ecx,127
+99                         # cdq
+f7 f9                      # idiv ecx             ; Zr*S/127
+44 89 c2                   # mov edx,r8d
+41 0f af d5                # imul edx,r13d        ; y*C
+29 c2                      # sub edx,eax
+41 89 d7                   # mov r15d,edx         ; Y = y*C - Zr*S/127
+44 89 d8                   # mov eax,r11d
+41 0f af c5                # imul eax,r13d        ; Zr*C
+99                         # cdq
+f7 f9                      # idiv ecx             ; Zr*C/127
+44 89 c2                   # mov edx,r8d
+41 0f af d6                # imul edx,r14d        ; y*S
+01 d0                      # add eax,edx
+05 fc 01 00 00             # add eax,508          ; D = Zz + 4*127
+89 c6                      # mov esi,eax          ; esi = D
+44 89 d0                   # mov eax,r10d
+c1 e0 06                   # shl eax,6            ; 64*X
+f2 0f 2a c0                # cvtsi2sd xmm0,eax
+f2 0f 2a ce                # cvtsi2sd xmm1,esi
+f2 0f 5e c1                # divsd xmm0,xmm1
+f2 0f 2d c0                # cvtsd2si eax,xmm0    ; round(64*X/D)
+83 c0 40                   # add eax,64           ; sx
+88 04 1d 00 50 40 00       # mov [VX+rbx],al
+44 89 f8                   # mov eax,r15d
+c1 e0 06                   # shl eax,6            ; 64*Y
+f2 0f 2a c0                # cvtsi2sd xmm0,eax
+f2 0f 2a ce                # cvtsi2sd xmm1,esi
+f2 0f 5e c1                # divsd xmm0,xmm1
+f2 0f 2d c0                # cvtsd2si eax,xmm0    ; round(64*Y/D)
+f7 d8                      # neg eax
+83 c0 40                   # add eax,64           ; sy
+88 04 1d 10 50 40 00       # mov [VY+rbx],al
+ff c3                      # inc ebx
+83 fb 08                   # cmp ebx,8
+0f 82 38 ff ff ff          # jb VL
+# edges: for v in 0..7, b in {1,2,4} with (v&b)==0, draw v -> v|b
+31 ed                      # xor ebp,ebp          ; v = 0
+# EV:
+41 bf 01 00 00 00          # mov r15d,1           ; b = 1
+# EB:
+89 e8                      # mov eax,ebp
+44 85 f8                   # test eax,r15d
+0f 85 a1 00 00 00          # jnz SKIP
+0f b6 34 2d 00 50 40 00    # movzx esi,byte [VX+rbp]   ; x0
+44 0f b6 04 2d 10 50 40 00 # movzx r8d,byte [VY+rbp]   ; y0
+89 e9                      # mov ecx,ebp
+44 01 f9                   # add ecx,r15d         ; w = v|b
+44 0f b6 0c 0d 00 50 40 00 # movzx r9d,byte [VX+rcx]   ; x1
+44 0f b6 14 0d 10 50 40 00 # movzx r10d,byte [VY+rcx]  ; y1
+45 89 cb                   # mov r11d,r9d
+41 29 f3                   # sub r11d,esi         ; dx
+45 89 d5                   # mov r13d,r10d
+45 29 c5                   # sub r13d,r8d         ; dy
+bb 01 00 00 00             # mov ebx,1            ; n = max(1,|dx|,|dy|)
+44 89 d8                   # mov eax,r11d
+99                         # cdq
+31 d0                      # xor eax,edx
+29 d0                      # sub eax,edx          ; |dx|
+39 c3                      # cmp ebx,eax
+0f 4c d8                   # cmovl ebx,eax
+44 89 e8                   # mov eax,r13d
+99                         # cdq
+31 d0                      # xor eax,edx
+29 d0                      # sub eax,edx          ; |dy|
+39 c3                      # cmp ebx,eax
+0f 4c d8                   # cmovl ebx,eax
+44 89 d8                   # mov eax,r11d
+c1 e0 10                   # shl eax,16
+99                         # cdq
+f7 fb                      # idiv ebx
+41 89 c3                   # mov r11d,eax         ; ex = dx*65536/n
+44 89 e8                   # mov eax,r13d
+c1 e0 10                   # shl eax,16
+99                         # cdq
+f7 fb                      # idiv ebx
+41 89 c5                   # mov r13d,eax         ; ey = dy*65536/n
+c1 e6 10                   # shl esi,16
+81 c6 00 80 00 00          # add esi,0x8000       ; px
+41 c1 e0 10                # shl r8d,16
+41 81 c0 00 80 00 00       # add r8d,0x8000       ; py
+89 d9                      # mov ecx,ebx
+ff c1                      # inc ecx              ; n+1 pixels
+# PL: plot loop
+44 89 c0                   # mov eax,r8d
+c1 f8 10                   # sar eax,16
+c1 e0 07                   # shl eax,7            ; y*128
+89 f2                      # mov edx,esi
+c1 fa 10                   # sar edx,16           ; x
+01 d0                      # add eax,edx
+c6 04 07 ff                # mov byte [rdi+rax],0xff
+44 01 de                   # add esi,r11d         ; px += ex
+45 01 e8                   # add r8d,r13d         ; py += ey
+ff c9                      # dec ecx
+75 e2                      # jnz PL
+# SKIP:
+41 d1 e7                   # shl r15d,1           ; b <<= 1
+41 83 ff 08                # cmp r15d,8
+0f 85 47 ff ff ff          # jne EB
+ff c5                      # inc ebp
+83 fd 08                   # cmp ebp,8
+0f 85 36 ff ff ff          # jne EV
+# write(1, BUF, 16384)
+b8 01 00 00 00             # mov eax,1
+bf 01 00 00 00             # mov edi,1
+be 00 10 40 00             # mov esi,0x401000
+ba 00 40 00 00             # mov edx,16384
+0f 05                      # syscall
+49 ff c4                   # inc r12
+49 83 fc 40                # cmp r12,64
+0f 85 19 fe ff ff          # jne FL
+# exit(0)
+31 ff                      # xor edi,edi
+b8 3c 00 00 00             # mov eax,60
+0f 05                      # syscall

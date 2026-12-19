@@ -1,0 +1,1 @@
+run 1 | FAIL | 0/24 | 433 B | header+zero background, parses size, exits 0

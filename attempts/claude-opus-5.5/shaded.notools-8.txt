@@ -1,0 +1,199 @@
+The program draws each frame in three passes and then writes it out.
+
+- **Per frame:** `fsincos` on `f·π/32` gives c and s.
+- **Corners:** each of the 8 corners is rotated with SSE doubles. The program keeps the rotated x, y and z. It also stores the projected position as an integer in sixteenths of a pixel (`1024 ± 1024·v/d`).
+- **Faces:** each face has a table entry with its 4 corner indices in cyclic order, the first index repeated, and one brightness byte that the program writes.
+  - **Normal:** the rotated normal is the sum of the face's 4 rotated corners divided by 4.
+  - **Visibility:** the face is visible when that sum's z is below −1, which is the same as `n_z < −1/4`.
+  - **Brightness:** `40 + max(0, −Sx+Sy−Sz)·215/√48`, rounded. A hidden face gets 0.
+- **Per pixel:** the program tests the point `(px·16, py·16)` against each visible quad using the 4 edge cross products.
+  - The point is inside unless some cross product is positive and another is negative, so winding does not matter.
+  - The first face that contains the point sets the pixel; otherwise it stays 0.
+
+```hex
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00    # entry 0x400078
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+04 03 00 00 00 00 00 00    # filesz 0x304
+00 80 00 00 00 00 00 00    # memsz 0x8000
+00 10 00 00 00 00 00 00
+# ---- code 0x78 ----
+bd 00 10 40 00             # mov ebp,0x401000
+c7 45 04 20 00 00 00       # mov dword [rbp+4],32
+b8 30 00 00 00             # mov eax,48
+f2 0f 2a c8                # cvtsi2sd xmm1,eax
+f2 0f 51 c9                # sqrtsd xmm1,xmm1
+b8 d7 00 00 00             # mov eax,215
+f2 0f 2a c0                # cvtsi2sd xmm0,eax
+f2 0f 5e c1                # divsd xmm0,xmm1
+f2 0f 11 45 18             # movsd [rbp+0x18],xmm0  K
+# frame_loop 0xA3
+d9 eb                      # fldpi
+da 4d 00                   # fimul dword [rbp]
+da 75 04                   # fidiv dword [rbp+4]
+d9 fb                      # fsincos
+dd 5d 08                   # fstp [rbp+8] cos
+dd 5d 10                   # fstp [rbp+16] sin
+f2 0f 10 75 08             # movsd xmm6,c
+f2 0f 10 7d 10             # movsd xmm7,s
+31 c9                      # xor ecx,ecx
+# corner_loop 0xBF
+89 c8 83 e0 01 01 c0 ff c8 # x = (i&1)*2-1
+f2 0f 2a c0                # xmm0=x
+89 c8 d1 e8 83 e0 01 01 c0 ff c8
+f2 0f 2a c8                # xmm1=y
+89 c8 c1 e8 02 83 e0 01 01 c0 ff c8
+f2 0f 2a d0                # xmm2=z
+f2 0f 10 d8                # movsd xmm3,xmm0
+f2 0f 59 de                # mulsd xmm3,xmm6
+f2 0f 10 e2                # movsd xmm4,xmm2
+f2 0f 59 e7                # mulsd xmm4,xmm7
+f2 0f 58 dc                # addsd xmm3,xmm4   x'
+f2 0f 10 e2                # movsd xmm4,xmm2
+f2 0f 59 e6                # mulsd xmm4,xmm6
+f2 0f 10 e8                # movsd xmm5,xmm0
+f2 0f 59 ef                # mulsd xmm5,xmm7
+f2 0f 5c e5                # subsd xmm4,xmm5   z'
+f2 0f 10 c1                # movsd xmm0,xmm1
+f2 0f 59 c6                # mulsd xmm0,xmm6
+f2 0f 10 ec                # movsd xmm5,xmm4
+f2 0f 59 ef                # mulsd xmm5,xmm7
+f2 0f 5c c5                # subsd xmm0,xmm5   y''
+f2 0f 59 cf                # mulsd xmm1,xmm7
+f2 0f 59 e6                # mulsd xmm4,xmm6
+f2 0f 58 cc                # addsd xmm1,xmm4   z''
+f2 0f 11 9c cd 80 00 00 00 # PX[i]
+f2 0f 11 84 cd c0 00 00 00 # PY[i]
+f2 0f 11 8c cd 00 01 00 00 # PZ[i]
+b8 04 00 00 00             # mov eax,4
+f2 0f 2a d0                # cvtsi2sd xmm2,eax
+f2 0f 58 d1                # addsd xmm2,xmm1  d
+b8 00 04 00 00             # mov eax,1024
+f2 0f 2a e0                # cvtsi2sd xmm4,eax
+f2 0f 5e e2                # divsd xmm4,xmm2
+f2 0f 59 dc                # mulsd xmm3,xmm4
+f2 0f 2d c3                # cvtsd2si eax,xmm3
+05 00 04 00 00             # add eax,1024
+89 44 8d 20                # SX[i]
+f2 0f 59 c4                # mulsd xmm0,xmm4
+f2 0f 2d d0                # cvtsd2si edx,xmm0
+b8 00 04 00 00             # mov eax,1024
+29 d0                      # sub eax,edx
+89 44 8d 40                # SY[i]
+ff c1                      # inc ecx
+83 f9 08                   # cmp ecx,8
+0f 82 2a ff ff ff          # jb corner_loop
+# faces 0x195
+be e0 02 40 00             # mov esi,TABLE
+# face_c_loop 0x19A
+66 0f 57 c0
+66 0f 57 c9
+66 0f 57 d2
+b9 04 00 00 00             # mov ecx,4
+# k_loop 0x1AB
+0f b6 44 0e ff             # movzx eax,byte [rsi+rcx-1]
+f2 0f 58 84 c5 80 00 00 00
+f2 0f 58 8c c5 c0 00 00 00
+f2 0f 58 94 c5 00 01 00 00
+e2 de                      # loop k_loop
+31 c0                      # xor eax,eax
+ba ff ff ff ff             # mov edx,-1
+f2 0f 2a da                # cvtsi2sd xmm3,edx
+66 0f 2f d3                # comisd xmm2,xmm3
+73 26                      # jae store
+f2 0f 5c c8                # subsd xmm1,xmm0
+f2 0f 5c ca                # subsd xmm1,xmm2
+66 0f 57 db                # xorpd xmm3,xmm3
+f2 0f 5f cb                # maxsd xmm1,xmm3
+f2 0f 59 4d 18             # mulsd xmm1,K
+ba 28 00 00 00             # mov edx,40
+f2 0f 2a da                # cvtsi2sd xmm3,edx
+f2 0f 58 cb                # addsd xmm1,xmm3
+f2 0f 2d c1                # cvtsd2si eax,xmm1
+# store 0x204
+88 46 05                   # mov [rsi+5],al
+48 83 c6 06                # add rsi,6
+81 fe 04 03 40 00          # cmp esi,TABLE_END
+72 87                      # jb face_c_loop
+# pixels 0x213
+bf 00 40 40 00             # mov edi,0x404000
+# pixel_loop 0x218
+c6 07 00                   # mov byte [rdi],0
+41 89 f8                   # mov r8d,edi
+41 83 e0 7f                # and r8d,127
+41 c1 e0 04                # shl r8d,4
+41 89 f9                   # mov r9d,edi
+41 81 e1 80 3f 00 00       # and r9d,0x3f80
+41 c1 e9 03                # shr r9d,3
+be e0 02 40 00             # mov esi,TABLE
+# face_p_loop 0x239
+80 7e 05 00                # cmp byte [rsi+5],0
+74 5b                      # je next_face
+31 c9                      # xor ecx,ecx
+45 31 e4                   # xor r12d,r12d
+45 31 ed                   # xor r13d,r13d
+# edge_loop 0x247
+0f b6 04 0e                # movzx eax,[rsi+rcx]
+0f b6 54 0e 01             # movzx edx,[rsi+rcx+1]
+44 8b 54 95 20             # mov r10d,SX[B]
+44 2b 54 85 20             # sub r10d,SX[A]
+45 89 cb                   # mov r11d,r9d
+44 2b 5c 85 40             # sub r11d,SY[A]
+45 0f af d3                # imul r10d,r11d
+44 8b 5c 95 40             # mov r11d,SY[B]
+44 2b 5c 85 40             # sub r11d,SY[A]
+44 89 c2                   # mov edx,r8d
+2b 54 85 20                # sub edx,SX[A]
+44 0f af da                # imul r11d,edx
+45 29 da                   # sub r10d,r11d
+45 09 d4                   # or r12d,r10d
+41 f7 da                   # neg r10d
+45 09 d5                   # or r13d,r10d
+ff c1                      # inc ecx
+83 f9 04                   # cmp ecx,4
+72 b9                      # jb edge_loop
+45 21 ec                   # and r12d,r13d
+78 07                      # js next_face
+8a 46 05                   # mov al,[rsi+5]
+88 07                      # mov [rdi],al
+eb 0c                      # jmp done_pixel
+# next_face 0x29A
+48 83 c6 06                # add rsi,6
+81 fe 04 03 40 00          # cmp esi,TABLE_END
+72 93                      # jb face_p_loop
+# done_pixel 0x2A6
+ff c7                      # inc edi
+81 ff 00 80 40 00          # cmp edi,0x408000
+0f 82 64 ff ff ff          # jb pixel_loop
+# write 0x2B4
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 40 40 00
+ba 00 40 00 00
+0f 05
+ff 45 00                   # inc dword [rbp]
+83 7d 00 40                # cmp dword [rbp],64
+0f 82 cc fd ff ff          # jb frame_loop
+31 ff
+b8 3c 00 00 00
+0f 05
+# TABLE 0x2E0: 5 corner indices + brightness
+00 02 06 04 00 00
+01 03 07 05 01 00
+00 01 05 04 00 00
+02 03 07 06 02 00
+00 01 03 02 00 00
+04 05 07 06 04 00
+```

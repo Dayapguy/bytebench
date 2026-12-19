@@ -1,0 +1,156 @@
+This is an untested hand-assembled build; I could not run or disassemble it. I checked the encodings and jump distances by hand. The file is 433 bytes.
+
+Each frame works like this:
+- It clears a 128×128 buffer.
+- It computes `c` and `s` with `fsincos`.
+- It projects the 8 corners with x87 and stores the results as floats.
+- For each corner and each of the 3 axes, it draws the connecting edge by stepping 128 times and plotting the rounded point.
+- It then writes the buffer.
+
+Each edge is drawn twice, once from each end, which is harmless. All projected points stay inside the 128×128 frame, so there is no bounds check.
+
+```hex
+# ELF header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# program header
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+b1 01 00 00 00 00 00 00
+00 50 00 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# code at 0x78
+bd 21 02 40 00          # mov ebp, 0x400221
+31 db                   # xor ebx,ebx
+# frame:
+89 ef                   # mov edi,ebp
+31 c0                   # xor eax,eax
+b9 00 10 00 00          # mov ecx,4096
+f3 ab                   # rep stosd
+89 5d a4                # mov [rbp-92],ebx
+db 45 a4                # fild dword [rbp-92]
+d9 eb                   # fldpi
+de c9                   # fmulp
+d8 75 88                # fdiv dword [K32]
+d9 fb                   # fsincos
+d9 5d 90                # fstp c
+d9 5d 94                # fstp s
+31 f6                   # xor esi,esi
+# corner:
+89 f0                   # mov eax,esi
+8d 7d 98                # lea edi,[rbp-104]
+b9 03 00 00 00          # mov ecx,3
+# axis:
+89 c2
+83 e2 01
+01 d2
+ff ca
+89 17
+83 c7 04
+d1 e8
+e2 ee                   # loop axis
+# x'
+db 45 98
+d8 4d 90
+db 45 a0
+d8 4d 94
+de c1
+# z'
+db 45 98
+d8 4d 94
+d9 e0
+db 45 a0
+d8 4d 90
+de c1
+# y''
+d9 c0
+d8 4d 94
+d9 e0
+db 45 9c
+d8 4d 90
+de c1
+# z''
+db 45 9c
+d8 4d 94
+d9 c2
+d8 4d 90
+de c1
+d8 45 80                # + 4.0
+d9 45 84                # fld 64
+d8 f1                   # fdiv st0,st1
+# sy
+d9 c2
+d8 c9
+d8 6d 84
+d9 5c b5 d0
+# sx
+d9 c4
+d8 c9
+d8 45 84
+d9 5c b5 b0
+db e3                   # fninit
+ff c6                   # inc esi
+83 fe 08                # cmp esi,8
+75 83                   # jne corner
+# edges
+31 f6                   # xor esi,esi
+# edgei:
+ba 01 00 00 00          # mov edx,1
+# edgeb:
+89 f7
+31 d7
+d9 44 bd d0
+d8 64 b5 d0
+d8 75 8c
+d9 44 bd b0
+d8 64 b5 b0
+d8 75 8c
+d9 44 b5 d0
+d9 44 b5 b0
+b9 80 00 00 00          # mov ecx,128
+# plot:
+db 55 a8
+d8 c2
+d9 c9
+db 55 ac
+d8 c3
+d9 c9
+8b 45 ac
+c1 e0 07
+03 45 a8
+c6 44 05 00 01
+e2 e2                   # loop plot
+db e3                   # fninit
+01 d2                   # add edx,edx
+83 fa 08                # cmp edx,8
+75 b2                   # jne edgeb
+ff c6                   # inc esi
+83 fe 08
+75 a6                   # jne edgei
+# write
+b8 01 00 00 00
+bf 01 00 00 00
+89 ee
+ba 00 40 00 00
+0f 05
+ff c3                   # inc ebx
+83 fb 40                # cmp ebx,64
+0f 85 e7 fe ff ff       # jne frame
+# exit
+31 ff
+b8 3c 00 00 00
+0f 05
+# constants: 4.0, 64.0, 32.0, 128.0
+00 00 80 40
+00 00 80 42
+00 00 00 42
+00 00 00 43
+```

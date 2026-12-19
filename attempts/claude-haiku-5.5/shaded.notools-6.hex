@@ -1,0 +1,279 @@
+# Shaded rotating cube, x86-64 Linux, hand-encoded. Untested.
+# Layout: ELF header (64) + one PT_LOAD (RWX, filesz 0x422, memsz 0x6000).
+# Scratch slots live at 0x401000.. (rbx = 0x401080). Frame buffer at 0x402000 (16384 bytes).
+# Per pixel: ray from view origin through (U,V) in cube-local frame, slab test vs [-1,1]^3.
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+80 00 40 00 00 00 00 00    # e_entry 0x400080
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (file 0x40) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+22 04 00 00 00 00 00 00    # p_filesz 1058
+00 60 00 00 00 00 00 00    # p_memsz 0x6000
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- constant pi/32 (file 0x78) ----
+18 2d 44 54 fb 21 b9 3f
+
+# ---- _start (file 0x80) ----
+bb 80 10 40 00             # mov ebx, 0x401080
+45 31 e4                   # xor r12d, r12d        ; frame counter
+b8 40 00 00 00 f2 44 0f 2a f8   # xmm15 = 64.0
+b8 04 00 00 00 f2 44 0f 2a f0   # xmm14 = 4.0
+b8 01 00 00 00 f2 44 0f 2a e8   # xmm13 = 1.0
+b8 28 00 00 00 f2 44 0f 2a c8   # xmm9  = 40.0
+66 45 0f 28 d5 f2 45 0f 5e d6   # xmm10 = 0.25
+b8 d7 00 00 00 f2 44 0f 2a d8   # xmm11 = 215
+b8 03 00 00 00 f2 0f 2a d0      # xmm2 = 3
+f2 0f 51 d2                     # sqrtsd xmm2 = sqrt3
+f2 44 0f 5e da                  # xmm11 = 215/sqrt3
+
+# ---- frame setup: theta = f*pi/32, cos/sin, per-frame constants ----
+f2 41 0f 2a c4                  # cvtsi2sd xmm0, r12d
+f2 0f 59 04 25 78 00 40 00      # mulsd xmm0, [pi/32]
+f2 0f 11 43 80                  # movsd [theta], xmm0
+dd 43 80                        # fld qword [theta]
+d9 fb                           # fsincos -> st0=cos, st1=sin
+dd 5b 88                        # fstp [C]
+dd 5b 90                        # fstp [S]
+f2 0f 10 43 88                  # movsd xmm0,[C]
+f2 0f 10 4b 90                  # movsd xmm1,[S]
+66 0f 28 d1                     # movapd xmm2,xmm1
+f2 0f 59 d1                     # mulsd xmm2,xmm1
+f2 0f 11 53 98                  # [S2] = S*S
+66 0f 28 d8                     # movapd xmm3,xmm0
+f2 0f 59 d9                     # mulsd xmm3,xmm1
+f2 0f 11 5b a8                  # [CS] = C*S
+66 0f 28 e0                     # movapd xmm4,xmm0
+f2 0f 59 e0                     # mulsd xmm4,xmm0
+f2 0f 11 63 f8                  # [C2] = C*C
+66 0f 28 eb                     # movapd xmm5,xmm3
+f2 41 0f 59 ef                  # mulsd xmm5,xmm15
+f2 0f 11 6b a0                  # [K0] = 64*CS
+66 0f 28 e9                     # movapd xmm5,xmm1
+f2 41 0f 59 ef                  # mulsd xmm5,xmm15
+f2 0f 11 6b b0                  # [K1] = 64*S
+66 0f 28 ec                     # movapd xmm5,xmm4
+f2 41 0f 59 ef                  # mulsd xmm5,xmm15
+f2 0f 11 6b b8                  # [K2] = 64*C2
+# M0 = -1-4CS, P0 = 1-4CS
+66 0f 28 eb                     # movapd xmm5,xmm3
+f2 41 0f 59 ee                  # mulsd xmm5,xmm14     ; xmm5 = 4CS
+66 0f 28 f5                     # movapd xmm6,xmm5
+f2 41 0f 58 f5                  # addsd xmm6,xmm13     ; 1+4CS
+0f 57 ff                        # xorps xmm7,xmm7
+f2 0f 5c fe                     # subsd xmm7,xmm6      ; -1-4CS
+f2 0f 11 7b c0                  # [M0] = xmm7
+66 41 0f 28 f5                  # movapd xmm6,xmm13
+f2 0f 5c f5                     # subsd xmm6,xmm5      ; 1-4CS
+f2 0f 11 73 c8                  # [P0] = xmm6
+# M1 = 4S-1, P1 = 4S+1
+66 0f 28 e9                     # movapd xmm5,xmm1
+f2 41 0f 59 ee                  # mulsd xmm5,xmm14     ; 4S
+66 0f 28 f5                     # movapd xmm6,xmm5
+f2 41 0f 5c f5                  # subsd xmm6,xmm13
+f2 0f 11 73 d0                  # [M1]
+66 0f 28 f5                     # movapd xmm6,xmm5
+f2 41 0f 58 f5                  # addsd xmm6,xmm13
+f2 0f 11 73 d8                  # [P1]
+# M2 = 4C2-1, P2 = 4C2+1
+66 0f 28 ec                     # movapd xmm5,xmm4
+f2 41 0f 59 ee                  # mulsd xmm5,xmm14     ; 4C2
+66 0f 28 f5                     # movapd xmm6,xmm5
+f2 41 0f 5c f5                  # subsd xmm6,xmm13
+f2 0f 11 73 e0                  # [M2]
+66 0f 28 f5                     # movapd xmm6,xmm5
+f2 41 0f 58 f5                  # addsd xmm6,xmm13
+f2 0f 11 73 e8                  # [P2]
+
+# ---- brightness table: 6 bytes at [rbx-16 + 2*axis + sign] ----
+# entry (axis0, sign0): w = C - S2 - CS, nz = CS
+48 8d 7b f0                     # lea rdi,[rbx-16]
+f2 0f 10 43 88                  # movsd xmm0,[C]
+f2 0f 5c 43 98                  # subsd xmm0,[S2]
+f2 0f 5c 43 a8                  # subsd xmm0,[CS]
+f2 0f 10 4b a8                  # movsd xmm1,[CS]
+e8 19 02 00 00                  # call F
+# entry (axis0, sign1): w = S2 + CS - C, nz = -CS
+48 8d 7b f1                     # lea rdi,[rbx-15]
+f2 0f 10 43 98                  # movsd xmm0,[S2]
+f2 0f 58 43 a8                  # addsd xmm0,[CS]
+f2 0f 5c 43 88                  # subsd xmm0,[C]
+0f 57 c9                        # xorps xmm1,xmm1
+f2 0f 5c 4b a8                  # subsd xmm1,[CS]
+e8 f9 01 00 00                  # call F
+# entry (axis1, sign0): w = S - C, nz = -S
+48 8d 7b f2                     # lea rdi,[rbx-14]
+f2 0f 10 43 90                  # movsd xmm0,[S]
+f2 0f 5c 43 88                  # subsd xmm0,[C]
+0f 57 c9                        # xorps xmm1,xmm1
+f2 0f 5c 4b 90                  # subsd xmm1,[S]
+e8 de 01 00 00                  # call F
+# entry (axis1, sign1): w = C - S, nz = S
+48 8d 7b f3                     # lea rdi,[rbx-13]
+f2 0f 10 43 88                  # movsd xmm0,[C]
+f2 0f 5c 43 90                  # subsd xmm0,[S]
+f2 0f 10 4b 90                  # movsd xmm1,[S]
+e8 c6 01 00 00                  # call F
+# entry (axis2, sign0): w = S + CS + C2, nz = -C2
+48 8d 7b f4                     # lea rdi,[rbx-12]
+f2 0f 10 43 90                  # movsd xmm0,[S]
+f2 0f 58 43 a8                  # addsd xmm0,[CS]
+f2 0f 58 43 f8                  # addsd xmm0,[C2]
+0f 57 c9                        # xorps xmm1,xmm1
+f2 0f 5c 4b f8                  # subsd xmm1,[C2]
+e8 a6 01 00 00                  # call F
+# entry (axis2, sign1): w = -(S + CS + C2), nz = C2
+48 8d 7b f5                     # lea rdi,[rbx-11]
+0f 57 c0                        # xorps xmm0,xmm0
+f2 0f 5c 43 90                  # subsd xmm0,[S]
+f2 0f 5c 43 a8                  # subsd xmm0,[CS]
+f2 0f 5c 43 f8                  # subsd xmm0,[C2]
+f2 0f 10 4b f8                  # movsd xmm1,[C2]
+e8 86 01 00 00                  # call F
+
+# ---- pixel loops ----
+45 31 ed                        # xor r13d,r13d         ; py = 0
+45 31 f6                        # ROW: xor r14d,r14d    ; px = 0
+# PIX:
+45 0f 57 c0                     # xorps xmm8,xmm8       ; best tin = 0
+66 45 0f 28 e7                  # movapd xmm12,xmm15    ; min tout = 64
+31 d2                           # xor edx,edx           ; brightness = 0
+44 89 f0                        # mov eax,r14d
+83 e8 40                        # sub eax,64
+f2 0f 2a c0                     # cvtsi2sd xmm0,eax     ; U = px-64
+b8 40 00 00 00                  # mov eax,64
+44 29 e8                        # sub eax,r13d          ; 64-py
+f2 0f 2a c8                     # cvtsi2sd xmm1,eax     ; V
+# D0 = C*U + S2*V - K0
+f2 0f 10 53 88                  # movsd xmm2,[C]
+f2 0f 59 d0                     # mulsd xmm2,xmm0
+f2 0f 10 5b 98                  # movsd xmm3,[S2]
+f2 0f 59 d9                     # mulsd xmm3,xmm1
+f2 0f 58 d3                     # addsd xmm2,xmm3
+f2 0f 5c 53 a0                  # subsd xmm2,[K0]
+# D1 = C*V + K1
+f2 0f 10 5b 88                  # movsd xmm3,[C]
+f2 0f 59 d9                     # mulsd xmm3,xmm1
+f2 0f 58 5b b0                  # addsd xmm3,[K1]
+# D2 = S*U - CS*V + K2
+f2 0f 10 63 90                  # movsd xmm4,[S]
+f2 0f 59 e0                     # mulsd xmm4,xmm0
+f2 0f 10 6b a8                  # movsd xmm5,[CS]
+f2 0f 59 e9                     # mulsd xmm5,xmm1
+f2 0f 5c e5                     # subsd xmm4,xmm5
+f2 0f 58 63 b8                  # addsd xmm4,[K2]
+
+# axis 0: D in xmm2, slab planes M0/P0, brightness table F0/F1
+f2 0f 10 6b c0                  # movsd xmm5,[M0]
+f2 0f 5e ea                     # divsd xmm5,xmm2       ; tm
+f2 0f 10 73 c8                  # movsd xmm6,[P0]
+f2 0f 5e f2                     # divsd xmm6,xmm2       ; tp
+66 0f 28 fd                     # movapd xmm7,xmm5
+f2 0f 5d fe                     # minsd xmm7,xmm6       ; tin
+f2 0f 5f ee                     # maxsd xmm5,xmm6       ; tout
+66 0f 50 c2                     # movmskpd eax,xmm2
+83 e0 01                        # and eax,1
+0f b6 4c 03 f0                  # movzx ecx,byte [rbx+rax-16]
+66 41 0f 2e f8                  # ucomisd xmm7,xmm8
+76 07                           # jbe +7
+66 44 0f 28 c7                  # movapd xmm8,xmm7      ; best tin
+89 ca                           # mov edx,ecx           ; best brightness
+f2 44 0f 5d e5                  # minsd xmm12,xmm5      ; min tout
+
+# axis 1: D in xmm3
+f2 0f 10 6b d0                  # movsd xmm5,[M1]
+f2 0f 5e eb                     # divsd xmm5,xmm3
+f2 0f 10 73 d8                  # movsd xmm6,[P1]
+f2 0f 5e f3                     # divsd xmm6,xmm3
+66 0f 28 fd                     # movapd xmm7,xmm5
+f2 0f 5d fe                     # minsd xmm7,xmm6
+f2 0f 5f ee                     # maxsd xmm5,xmm6
+66 0f 50 c3                     # movmskpd eax,xmm3
+83 e0 01                        # and eax,1
+0f b6 4c 03 f2                  # movzx ecx,byte [rbx+rax-14]
+66 41 0f 2e f8                  # ucomisd xmm7,xmm8
+76 07                           # jbe +7
+66 44 0f 28 c7                  # movapd xmm8,xmm7
+89 ca                           # mov edx,ecx
+f2 44 0f 5d e5                  # minsd xmm12,xmm5
+
+# axis 2: D in xmm4
+f2 0f 10 6b e0                  # movsd xmm5,[M2]
+f2 0f 5e ec                     # divsd xmm5,xmm4
+f2 0f 10 73 e8                  # movsd xmm6,[P2]
+f2 0f 5e f4                     # divsd xmm6,xmm4
+66 0f 28 fd                     # movapd xmm7,xmm5
+f2 0f 5d fe                     # minsd xmm7,xmm6
+f2 0f 5f ee                     # maxsd xmm5,xmm6
+66 0f 50 c4                     # movmskpd eax,xmm4
+83 e0 01                        # and eax,1
+0f b6 4c 03 f4                  # movzx ecx,byte [rbx+rax-12]
+66 41 0f 2e f8                  # ucomisd xmm7,xmm8
+76 07                           # jbe +7
+66 44 0f 28 c7                  # movapd xmm8,xmm7
+89 ca                           # mov edx,ecx
+f2 44 0f 5d e5                  # minsd xmm12,xmm5
+
+# hit test: lit iff best tin <= min tout
+66 45 0f 2e c4                  # ucomisd xmm8,xmm12
+76 02                           # jbe +2
+31 d2                           # xor edx,edx           ; miss -> background
+44 89 ef                        # mov edi,r13d
+c1 e7 07                        # shl edi,7
+44 01 f7                        # add edi,r14d
+88 97 00 20 40 00               # mov [rdi+0x402000],dl
+
+# px++ / py++
+41 ff c6                        # inc r14d
+41 81 fe 80 00 00 00            # cmp r14d,128
+0f 82 bc fe ff ff               # jb PIX
+41 ff c5                        # inc r13d
+41 81 fd 80 00 00 00            # cmp r13d,128
+0f 82 a9 fe ff ff               # jb ROW
+
+# ---- write(1, buf, 16384) ----
+b8 01 00 00 00                  # mov eax,1
+bf 01 00 00 00                  # mov edi,1
+be 00 20 40 00                  # mov esi,0x402000
+ba 00 40 00 00                  # mov edx,16384
+0f 05                           # syscall
+
+# ---- next frame ----
+41 ff c4                        # inc r12d
+41 83 fc 40                     # cmp r12d,64
+0f 82 e4 fc ff ff               # jb FRAME_TOP
+
+# ---- exit(0) ----
+b8 3c 00 00 00                  # mov eax,60
+31 ff                           # xor edi,edi
+0f 05                           # syscall
+
+# ---- F: xmm0 = w, xmm1 = nz, rdi = table slot ----
+# if nz+0.25 >= 0 -> store 0; else store 40 + (215/sqrt3)*max(0,w)
+F:
+0f 57 d2                        # xorps xmm2,xmm2
+f2 41 0f 58 ca                  # addsd xmm1,xmm10
+66 0f 2e ca                     # ucomisd xmm1,xmm2
+73 15                           # jae NOTVIS
+f2 0f 5f c2                     # maxsd xmm0,xmm2
+f2 41 0f 59 c3                  # mulsd xmm0,xmm11
+f2 41 0f 58 c1                  # addsd xmm0,xmm9
+f2 0f 2d c0                     # cvtsd2si eax,xmm0
+88 07                           # mov [rdi],al
+c3                              # ret
+c6 07 00                        # NOTVIS: mov byte [rdi],0
+c3                              # ret

@@ -1,0 +1,157 @@
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+90 00 40 00 00 00 00 00    # entry 0x400090
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+bf 02 00 00 00 00 00 00    # filesz 0x2bf
+00 70 00 00 00 00 00 00    # memsz 0x7000
+00 10 00 00 00 00 00 00
+# ---- face table at 0x78 ----
+00 02 06 04 01 03 07 05 00 01 05 04 02 03 07 06 00 01 03 02 04 05 07 06
+# ---- code at 0x90 ----
+bd 00 60 40 00             # mov ebp,0x406000
+c7 45 64 20 00 00 00       # mov dword [rbp+64],32
+45 31 e4                   # xor r12d,r12d
+# FRAME 0x9f
+44 89 65 60                # mov [rbp+60],r12d
+db 45 60                   # fild
+d9 eb                      # fldpi
+de c9                      # fmulp
+da 75 64                   # fidiv [rbp+64]
+d9 fb                      # fsincos
+d9 5d 20                   # fstp c
+d9 5d 24                   # fstp s
+6a 07 59                   # rcx=7
+# CORNER 0xb8
+89 c8 83 e0 01 01 c0 ff c8 f3 0f 2a c0     # xmm0=x
+89 c8 83 e0 02 ff c8 f3 0f 2a c8           # xmm1=y
+89 c8 d1 e8 83 e0 02 ff c8 f3 0f 2a d0     # xmm2=z
+0f 28 d8                   # movaps xmm3,xmm0
+f3 0f 59 5d 20             # *c
+0f 28 e2                   # movaps xmm4,xmm2
+f3 0f 59 65 24             # *s
+f3 0f 58 dc                # xmm3=x'
+f3 0f 59 55 20             # z*c
+f3 0f 59 45 24             # x*s
+f3 0f 5c d0                # xmm2=z'
+0f 28 e1                   # xmm4=y
+f3 0f 59 65 20             # y*c
+0f 28 c2                   # xmm0=z'
+f3 0f 59 45 24             # z'*s
+f3 0f 5c e0                # xmm4=y''
+f3 0f 59 4d 24             # y*s
+f3 0f 59 55 20             # z'*c
+f3 0f 58 ca                # xmm1=z''
+f3 0f 11 5c 8d 80          # X[i]
+f3 0f 11 64 8d a0          # Y[i]
+f3 0f 11 4c 8d c0          # Z[i]
+b8 04 00 00 00 f3 0f 2a c0 # 4.0
+f3 0f 58 c8                # d
+b8 40 00 00 00 f3 0f 2a c0 # 64.0
+0f 28 d0                   # xmm2=64
+f3 0f 5e d1                # 64/d
+f3 0f 59 da                # x'*k
+f3 0f 58 d8                # +64
+f3 0f 11 5c 8d e0          # SX[i]
+f3 0f 59 e2                # y''*k
+f3 0f 5c c4                # 64-
+f3 0f 11 44 8d 00          # SY[i]
+ff c9                      # dec ecx
+0f 89 44 ff ff ff          # jns CORNER
+# clear buffer 0x174
+bf 00 10 40 00
+b9 00 40 00 00
+31 c0
+f3 aa
+41 bd 78 00 40 00          # r13 = table
+# FACE 0x188
+0f 57 ed                   # xorps xmm5
+0f 57 f6                   # xorps xmm6
+31 d2                      # k=0
+# QLOOP 0x190
+41 0f b6 4c 15 00          # movzx ecx,[r13+rdx]
+f3 0f 10 44 8d e0          # SX
+f3 0f 11 44 d5 30          # Qx
+f3 0f 10 44 8d 00          # SY
+f3 0f 11 44 d5 34          # Qy
+f3 0f 58 6c 8d a0          # +Y
+f3 0f 5c 6c 8d 80          # -X
+f3 0f 58 74 8d c0          # sumZ
+ff c2
+83 fa 04
+72 c9                      # jb QLOOP
+48 8b 45 30
+48 89 45 50                # Q[4]=Q[0]
+b8 ff ff ff ff f3 0f 2a c0 # -1.0
+0f 2f f0                   # comiss xmm6,xmm0
+0f 83 a4 00 00 00          # jae NEXTFACE
+f3 0f 5c ee                # sum -= Z
+0f 57 c0
+f3 0f 5f e8                # max 0
+b8 1f 00 00 00 f3 0f 2a c0
+f3 0f 59 e8                # *31
+b8 28 00 00 00 f3 0f 2a c0
+f3 0f 58 e8                # +40
+f3 44 0f 2d c5             # cvtss2si r8d,xmm5
+bf 00 10 40 00
+45 31 c9                   # py=0
+# PY 0x213
+45 31 d2                   # px=0
+# PX 0x216
+f3 41 0f 2a f2             # xmm6=px
+f3 41 0f 2a f9             # xmm7=py
+31 c0
+31 d2
+# EDGE 0x224
+f3 0f 10 44 d5 38
+f3 0f 5c 44 d5 30
+0f 28 cf
+f3 0f 5c 4c d5 34
+f3 0f 59 c1
+f3 0f 10 54 d5 3c
+f3 0f 5c 54 d5 34
+0f 28 de
+f3 0f 5c 5c d5 30
+f3 0f 59 d3
+f3 0f 5c c2
+0f 57 c9
+0f 2f c1
+83 d0 00                   # adc eax,0
+ff c2
+83 fa 04
+72 ba                      # jb EDGE
+a8 03
+75 03
+44 88 07                   # mov [rdi],r8b
+# SKIP 0x271
+ff c7
+41 ff c2
+41 80 fa 80
+72 9a                      # jb PX
+41 ff c1
+41 80 f9 80
+72 8e                      # jb PY
+# NEXTFACE 0x285
+41 83 c5 04
+41 81 fd 90 00 40 00
+0f 82 f2 fe ff ff          # jb FACE
+b8 01 00 00 00
+89 c7
+be 00 10 40 00
+ba 00 40 00 00
+0f 05                      # write
+41 ff c4
+41 83 fc 40
+0f 82 e9 fd ff ff          # jb FRAME
+b8 3c 00 00 00
+31 ff
+0f 05                      # exit

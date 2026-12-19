@@ -1,0 +1,146 @@
+# Rotating wireframe cube: 64 frames of 128x128 bytes to stdout, then exit(0).
+# Single RWX LOAD segment at 0x400000. File is 0x1C8 bytes; memsz is 0x10000,
+# which gives zeroed BSS for data.
+#   rbx = 0x407000 is the data base:
+#     +00 C (double)    +08 S (double)
+#     +10 X, +14 Y, +18 Z (int +-1)
+#     +1C 64, +20 4, +24 frame, +28 32
+#     +40 projected corners: 8 x (sx, sy) dwords
+#   framebuffer at rbx+0x1000 (0x408000), 16384 bytes
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00
+3e 00
+01 00 00 00
+78 00 40 00 00 00 00 00    # entry 0x400078
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+
+# ---- program header ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+c8 01 00 00 00 00 00 00    # filesz 0x1C8
+00 00 01 00 00 00 00 00    # memsz 0x10000
+00 10 00 00 00 00 00 00
+
+# ---- code (offset 0 = 0x400078) ----
+bb 00 70 40 00             # 0   mov ebx,0x407000
+c7 43 1c 40 00 00 00       # 5   [rbx+1c]=64
+c7 43 20 04 00 00 00       # 12  [rbx+20]=4
+c7 43 28 20 00 00 00       # 19  [rbx+28]=32
+# frame_loop (26)
+48 8d bb 00 10 00 00       # 26  lea rdi,[rbx+1000]
+31 c0                      # 33  xor eax,eax
+b9 00 40 00 00             # 35  mov ecx,4000h
+f3 aa                      # 40  rep stosb
+d9 eb                      # 42  fldpi
+da 4b 24                   # 44  fimul [rbx+24]
+da 73 28                   # 47  fidiv [rbx+28]
+d9 fb                      # 50  fsincos
+dd 1b                      # 52  fstp qword [rbx]  (cos)
+dd 5b 08                   # 54  fstp qword [rbx+8] (sin)
+31 c9                      # 57  xor ecx,ecx
+# corner_loop (59)
+89 c8                      # 59  mov eax,ecx
+83 e0 01                   # 61  and eax,1
+01 c0                      # 64  add eax,eax
+ff c8                      # 66  dec eax
+89 43 10                   # 68  X
+89 c8                      # 71
+83 e0 02                   # 73
+ff c8                      # 76
+89 43 14                   # 78  Y
+89 c8                      # 81
+d1 e8                      # 83  shr eax,1
+83 e0 02                   # 85
+ff c8                      # 88
+89 43 18                   # 90  Z
+dd 03                      # 93  fld C
+da 4b 10                   # 95  *X
+dd 43 08                   # 98  fld S
+da 4b 18                   # 101 *Z
+de c1                      # 104 faddp -> x'
+dd 03                      # 106 fld C
+da 4b 18                   # 108 *Z
+dd 43 08                   # 111 fld S
+da 4b 10                   # 114 *X
+de e9                      # 117 fsubp -> z'
+dd 03                      # 119 fld C
+da 4b 14                   # 121 *Y
+d9 c1                      # 124 fld st1 (z')
+dc 4b 08                   # 126 fmul S
+de e9                      # 129 fsubp -> y''
+d9 c9                      # 131 fxch st1
+dc 0b                      # 133 fmul C
+dd 43 08                   # 135 fld S
+da 4b 14                   # 138 *Y
+de c1                      # 141 faddp -> z''
+da 43 20                   # 143 fiadd 4 -> d
+db 43 1c                   # 146 fild 64
+de f1                      # 149 fdivrp -> 64/d
+dc ca                      # 151 fmul st2,st0
+de c9                      # 153 fmulp st1
+da 6b 1c                   # 155 fisubr 64
+db 5c cb 44                # 158 fistp [rbx+rcx*8+44] sy
+da 43 1c                   # 162 fiadd 64
+db 5c cb 40                # 165 fistp [rbx+rcx*8+40] sx
+ff c1                      # 169 inc ecx
+83 f9 08                   # 171 cmp ecx,8
+72 8b                      # 174 jb corner_loop
+31 f6                      # 176 xor esi,esi
+# edge_i (178)
+bd 01 00 00 00             # 178 mov ebp,1
+# edge_k (183)
+85 ee                      # 183 test esi,ebp
+75 5c                      # 185 jnz skip (279)
+89 f0                      # 187 mov eax,esi
+09 e8                      # 189 or eax,ebp
+44 8b 44 f3 40             # 191 r8d=ax
+44 8b 4c f3 44             # 196 r9d=ay
+44 8b 54 c3 40             # 201 r10d=bx
+44 8b 5c c3 44             # 206 r11d=by
+45 29 c2                   # 211 r10d-=r8d
+45 29 cb                   # 214 r11d-=r9d
+41 c1 e0 07                # 217 shl r8d,7
+41 83 c0 40                # 221 add r8d,64
+41 c1 e1 07                # 225 shl r9d,7
+41 83 c1 40                # 229 add r9d,64
+b9 80 00 00 00             # 233 mov ecx,128
+# pix (238)
+44 89 d0                   # 238 mov eax,r10d
+0f af c1                   # 241 imul eax,ecx
+44 01 c0                   # 244 add eax,r8d
+c1 f8 07                   # 247 sar eax,7
+44 89 da                   # 250 mov edx,r11d
+0f af d1                   # 253 imul edx,ecx
+44 01 ca                   # 256 add edx,r9d
+83 e2 80                   # 259 and edx,-128   (= (y>>7)<<7)
+01 c2                      # 262 add edx,eax
+c6 84 13 00 10 00 00 01    # 264 mov byte [rbx+rdx+1000],1
+ff c9                      # 272 dec ecx
+79 d7                      # 274 jns pix
+# skip
+d1 e5                      # shl ebp,1
+83 fd 08                   # cmp ebp,8
+72 99                      # jb edge_k
+ff c6                      # inc esi
+83 fe 08                   # cmp esi,8
+72 8d                      # jb edge_i
+b8 01 00 00 00             # mov eax,1 (write)
+89 c7                      # mov edi,eax
+48 8d b3 00 10 00 00       # lea rsi,[rbx+1000]
+ba 00 40 00 00             # mov edx,4000h
+0f 05                      # syscall
+ff 43 24                   # inc dword [rbx+24]
+83 7b 24 40                # cmp dword [rbx+24],64
+0f 82 d3 fe ff ff          # jb frame_loop
+31 ff                      # xor edi,edi
+b8 3c 00 00 00             # mov eax,60
+0f 05                      # syscall

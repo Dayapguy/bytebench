@@ -1,0 +1,166 @@
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+a8 00 40 00 00 00 00 00      # entry 0x4000A8
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00
+07 00 00 00                  # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+3e 02 00 00 00 00 00 00      # filesz
+00 60 00 00 00 00 00 00      # memsz
+00 10 00 00 00 00 00 00
+# ---- data at 0x78 (rbp) ----
+db 0f 49 31   # +00 K = pi/2^30 (f32)
+db 0f c9 3d   # +04 pi/32
+cd cc 4c 3e   # +08 0.2
+cd cc cc 3e   # +0C 0.4
+3b ef b0 3d   # +10 220*pi/8000
+40 00 00 00   # +14 int 64
+04 00 00 00   # +18 int 4
+0c 00 00 00   # +1C int 12
+00 00 03 00 07 00 0c 00 07 00 03 00 fe ff 02 00  # +20 semitones
+# ---- code at 0xA8 ----
+bd 78 00 40 00        # mov ebp,0x400078
+bb 00 10 40 00        # mov ebx,0x401000
+45 31 e4              # xor r12d,r12d
+# frame_loop 0xB5
+48 89 df              # mov rdi,rbx
+b9 00 40 00 00        # mov ecx,0x4000
+31 c0                 # xor eax,eax
+f3 aa                 # rep stosb
+44 89 65 dc           # mov [rbp-24h],r12d
+db 45 dc              # fild dword
+d8 4d 04              # fmul pi/32
+d9 c0                 # fld st0
+d9 fb                 # fsincos
+dd 5d f8              # fstp C
+dd 5d f0              # fstp S
+d8 c0                 # fadd st0,st0
+d9 fe                 # fsin
+d8 4d 08              # fmul 0.2
+d8 45 0c              # fadd 0.4
+dd 5d e8              # fstp R
+41 bd 01 00 00 00     # mov r13d,1
+41 be 00 10 00 00     # mov r14d,4096
+# particle_loop 0xEE
+e8 2b 01 00 00        # call lcg
+e8 26 01 00 00        # call lcg
+dc 4d e8              # fmul r
+d9 e8                 # fld1
+de c1                 # faddp
+d9 c9                 # fxch st1
+dc 4d e8              # fmul r
+d9 c9                 # fxch st1
+dc ca                 # fmul st2,st0
+de cb                 # fmulp st3,st0
+d9 c1                 # fld st1
+dc 4d f8              # fmul C
+d9 c3                 # fld st3
+dc 4d f0              # fmul S
+de c1                 # faddp
+d9 ca                 # fxch st2
+dc 4d f0              # fmul S
+d9 cb                 # fxch st3
+dc 4d f8              # fmul C
+de e3                 # fsubrp st3
+d9 c0                 # fld st0
+dc 4d f0              # fmul S
+d9 c3                 # fld st3
+dc 4d f8              # fmul C
+de c1                 # faddp
+da 45 18              # fiadd 4
+d9 cb                 # fxch st3
+dc 4d f0              # fmul S
+d9 c9                 # fxch st1
+dc 4d f8              # fmul C
+de e1                 # fsubrp st1
+d8 f2                 # fdiv st0,st2
+da 4d 14              # fimul 64
+da 6d 14              # fisubr 64
+db 5d d4              # fistp SY
+de f1                 # fdivrp st1
+da 4d 14              # fimul 64
+da 45 14              # fiadd 64
+db 5d d8              # fistp SX
+8b 45 d8              # mov eax,SX
+8b 55 d4              # mov edx,SY
+83 f8 7f              # cmp eax,127
+77 14                 # ja skip
+83 fa 7f              # cmp edx,127
+77 0f                 # ja skip
+c1 e2 07              # shl edx,7
+01 c2                 # add edx,eax
+80 04 13 28           # add byte [rbx+rdx],40
+73 04                 # jnc skip
+c6 04 13 ff           # mov byte [rbx+rdx],255
+# skip 0x172
+41 ff ce              # dec r14d
+0f 85 73 ff ff ff     # jnz particle_loop
+# audio setup 0x17B
+44 89 e0              # mov eax,r12d
+c1 e8 03              # shr eax,3
+df 44 45 20           # fild word [rbp+rax*2+20h]
+da 75 1c              # fidiv 12
+d9 f0                 # f2xm1
+d9 e8                 # fld1
+de c1                 # faddp
+d8 4d 10              # fmul CW
+dd 5d e0              # fstp W2
+41 69 c4 f4 01 00 00  # imul eax,r12d,500
+41 89 c0              # mov r8d,eax
+44 89 e0              # mov eax,r12d
+83 e0 07              # and eax,7
+69 c0 e8 03 00 00     # imul eax,eax,1000
+be 40 1f 00 00        # mov esi,8000
+29 c6                 # sub esi,eax
+48 8d bb 00 40 00 00  # lea rdi,[rbx+4000h]
+b9 f4 01 00 00        # mov ecx,500
+# audio_loop 0x1BD
+44 89 45 d0           # mov N,r8d
+89 75 cc              # mov AA,esi
+db 45 d0              # fild N
+dc 4d e0              # fmul W2
+d9 c0                 # fld st0
+d8 c0                 # fadd st0,st0
+d9 fe                 # fsin
+d9 5d c8              # fstp dword T
+d9 fe                 # fsin
+da 4d cc              # fimul AA
+df 5f 02              # fistp word [rdi+2]
+89 f0                 # mov eax,esi
+f6 45 cb 80           # test byte [T+3],80h
+74 02                 # jz
+f7 d8                 # neg eax
+66 89 07              # mov [rdi],ax
+48 83 c7 04           # add rdi,4
+41 ff c0              # inc r8d
+83 ee 02              # sub esi,2
+e2 c9                 # loop audio_loop
+# write 0x1F4
+b8 01 00 00 00        # mov eax,1
+bf 01 00 00 00        # mov edi,1
+48 89 de              # mov rsi,rbx
+ba d0 47 00 00        # mov edx,18384
+0f 05                 # syscall
+41 ff c4              # inc r12d
+41 83 fc 40           # cmp r12d,64
+0f 82 a0 fe ff ff     # jb frame_loop
+31 ff                 # xor edi,edi
+b8 3c 00 00 00        # mov eax,60
+0f 05                 # syscall
+# lcg 0x21E
+45 69 ed 6d 4e c6 41  # imul r13d,r13d,1103515245
+41 81 c5 39 30 00 00  # add r13d,12345
+41 0f ba f5 1f        # btr r13d,31
+44 89 6d dc           # mov [rbp-24h],r13d
+db 45 dc              # fild dword
+d8 4d 00              # fmul K
+d9 fb                 # fsincos
+c3                    # ret

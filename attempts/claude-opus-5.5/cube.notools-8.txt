@@ -1,0 +1,142 @@
+The program renders each frame into a buffer, writes it to stdout, and exits with status 0 after 64 frames. The file is 0x19e = 414 bytes. I checked the encodings, offsets and jump distances by hand only; nothing was assembled or run.
+
+- **Memory:** one LOAD segment (read, write, execute) maps the file at 0x400000 and extends to 0x5000 bytes. `rbp` points at a small constant table at 0x400078. The 128×128 frame buffer is at 0x401000.
+- **Angle and rotation:** each frame computes θ = f·π/32 with `fsincos`. It rotates and projects the 8 corners using the x87 FPU.
+- **Corner storage:** each corner is stored as rounded 8.8 fixed-point screen coordinates. The rounding comes from a +0.5 pixel offset.
+- **Edges:** for each corner `i` and bit mask `m` in 1, 2, 4, if `i & m` is 0, it draws a line from corner `i` to corner `i|m`. That gives exactly the 12 edges.
+- **Lines:** each line is drawn with 257 interpolated points.
+- **Write:** if stdout is a pipe, I assumed each 16,384-byte write completes in one call. There is no retry loop for partial writes.
+
+```hex
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+8c 00 40 00 00 00 00 00    # entry 0x40008c
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+9e 01 00 00 00 00 00 00    # filesz
+00 50 00 00 00 00 00 00    # memsz
+00 10 00 00 00 00 00 00
+# ---- data at 0x400078 (rbp) ----
+00 00 00 00                # +0 frame counter
+20 00 00 00                # +4 32
+04 00 00 00                # +8 4
+00 40 00 00                # +c 16384
+80 40 00 00                # +10 16512
+# ---- code at 0x40008c ----
+bd 78 00 40 00             # mov ebp,0x400078
+# FRAME (05)
+bf 00 10 40 00             # mov edi,0x401000
+b9 00 40 00 00             # mov ecx,0x4000
+31 c0                      # xor eax,eax
+f3 aa                      # rep stosb
+db 45 00                   # fild [rbp]
+d9 eb                      # fldpi
+de c9                      # fmulp
+da 75 04                   # fidiv [rbp+4]
+d9 fb                      # fsincos
+dd 5d f0                   # fstp c
+dd 5d f8                   # fstp s
+31 db                      # xor ebx,ebx
+# CORNER (27)
+89 da                      # mov edx,ebx
+8d 7d e0                   # lea edi,[rbp-0x20]
+6a 03 59                   # push 3; pop rcx
+# L (2f)
+89 d0
+83 e0 01
+01 c0
+ff c8
+ab
+d1 ea
+e2 f2                      # loop L
+db 45 e0                   # fild X
+dc 4d f0                   # fmul c
+db 45 e8                   # fild Z
+dc 4d f8                   # fmul s
+de c1                      # faddp -> x'
+db 45 e8                   # fild Z
+dc 4d f0                   # fmul c
+db 45 e0                   # fild X
+dc 4d f8                   # fmul s
+de e9                      # fsubp -> z'
+db 45 e4                   # fild Y
+dc 4d f0                   # fmul c
+d9 c1                      # fld st1
+dc 4d f8                   # fmul s
+de e9                      # fsubp -> y''
+d9 c9                      # fxch
+dc 4d f0                   # fmul c
+db 45 e4                   # fild Y
+dc 4d f8                   # fmul s
+de c1                      # faddp -> z''
+da 45 08                   # fiadd 4
+da 7d 0c                   # fidivr 16384
+dc ca                      # fmul st2,st0
+de c9                      # fmulp st1,st0
+da 6d 10                   # fisubr 16512
+db 5c dd a4                # fistp [rbp+rbx*8-0x5c] sy
+da 45 10                   # fiadd 16512
+db 5c dd a0                # fistp [rbp+rbx*8-0x60] sx
+ff c3                      # inc ebx
+83 fb 08                   # cmp ebx,8
+72 95                      # jb CORNER
+# EDGES (92)
+31 db
+# EI (94)
+6a 01 5a                   # edx=1
+# EM (97)
+85 d3                      # test ebx,edx
+75 44                      # jnz SKIP
+8d 7c dd a0                # lea edi,[rbp+rbx*8-0x60]
+89 d8                      # mov eax,ebx
+09 d0                      # or eax,edx
+8d 74 c5 a0                # lea esi,[rbp+rax*8-0x60]
+52                         # push rdx
+b9 00 01 00 00             # mov ecx,256
+# D (ad)
+8b 46 04
+2b 47 04
+0f af c1
+c1 f8 08
+03 47 04
+c1 f8 08
+c1 e0 07
+8b 16
+2b 17
+0f af d1
+c1 fa 08
+03 17
+c1 fa 08
+01 d0
+c6 80 00 10 40 00 01       # mov byte [rax+0x401000],1
+ff c9                      # dec ecx
+79 cf                      # jns D
+5a                         # pop rdx
+# SKIP (df)
+01 d2
+83 fa 08
+72 b1                      # jb EM
+ff c3
+83 fb 08
+72 a7                      # jb EI
+6a 01 58                   # eax=1 write
+89 c7                      # edi=1
+be 00 10 40 00
+ba 00 40 00 00
+0f 05
+ff 45 00                   # inc [rbp]
+83 7d 00 40                # cmp [rbp],64
+0f 82 fa fe ff ff          # jb FRAME
+31 ff
+6a 3c 58
+0f 05
+```

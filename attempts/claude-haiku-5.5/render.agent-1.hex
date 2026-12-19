@@ -1,0 +1,132 @@
+# Step 1: read stdin into a stack buffer, parse "size W H", exit with W (test).
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+05 00 00 00                # R+X
+00 00 00 00 00 00 00 00    # p_offset
+00 00 40 00 00 00 00 00    # p_vaddr
+00 00 40 00 00 00 00 00    # p_paddr
+b1 01 00 00 00 00 00 00    # p_filesz 0x1b1
+b1 01 00 00 00 00 00 00    # p_memsz 0x1b1
+00 10 00 00 00 00 00 00    # p_align
+# ---- code at 0x78 ----
+48 81 ec 00 01 09 00       # sub rsp, 0x90100     (input buffer at rsp, output at rsp+0x80000)
+48 89 e3                   # mov rbx, rsp
+45 31 e4                   # xor r12d, r12d       (r12 = bytes read)
+# READ_LOOP (offset 13)
+31 ff                      # xor edi, edi
+4a 8d 34 23                # lea rsi, [rbx+r12]
+48 c7 c2 00 00 08 00       # mov rdx, 0x80000
+4c 29 e2                   # sub rdx, r12
+31 c0                      # xor eax, eax         (read)
+0f 05                      # syscall
+48 85 c0                   # test rax, rax
+7e 05                      # jle READ_DONE
+49 01 c4                   # add r12, rax
+eb e2                      # jmp READ_LOOP
+# READ_DONE (offset 43)
+31 f6                      # xor esi, esi
+# S_LOOP (offset 45)
+48 8d 46 04                # lea rax, [rsi+4]
+4c 39 e0                   # cmp rax, r12
+77 2c                      # ja NOTFOUND
+81 3c 33 73 69 7a 65       # cmp dword [rbx+rsi], "size"
+74 05                      # je FOUND
+48 ff c6                   # inc rsi
+eb e9                      # jmp S_LOOP
+# FOUND (offset 68)
+48 83 c6 04                # add rsi, 4
+e8 21 00 00 00             # call PARSE           (W)
+41 89 c5                   # mov r13d, eax
+e8 19 00 00 00             # call PARSE           (H)
+41 89 c6                   # mov r14d, eax
+e9 3b 00 00 00 90 90 90 90 90   # jmp OUTPUT (0x110), 5 bytes of padding
+# NOTFOUND (offset 98)
+bf 01 00 00 00             # mov edi, 1
+b8 3c 00 00 00             # mov eax, 60
+0f 05                      # syscall
+# PARSE (offset 110): skip non-digits, then read decimal into eax
+0f b6 0c 33                # movzx ecx, byte [rbx+rsi]
+8d 51 d0                   # lea edx, [rcx-0x30]
+83 fa 09                   # cmp edx, 9
+76 05                      # jbe PDIG
+48 ff c6                   # inc rsi
+eb ef                      # jmp PA1
+# PDIG (offset 127)
+31 c0                      # xor eax, eax
+0f b6 0c 33                # movzx ecx, byte [rbx+rsi]
+8d 51 d0                   # lea edx, [rcx-0x30]
+83 fa 09                   # cmp edx, 9
+77 0a                      # ja PRET
+6b c0 0a                   # imul eax, eax, 10
+01 d0                      # add eax, edx
+48 ff c6                   # inc rsi
+eb ea                      # jmp PD1
+# PRET (offset 151)
+c3                         # ret
+# OUTPUT (file offset 0x110): header "P5\nW H\n255\n", zeroed pixels, write loop
+49 89 df                   # mov r15, rbx
+49 81 c7 00 00 08 00       # add r15, 0x80000     (output buffer)
+4c 89 ff                   # mov rdi, r15
+66 c7 07 50 35             # mov word [rdi], "P5"
+c6 47 02 0a                # mov byte [rdi+2], "\n"
+48 83 c7 03                # add rdi, 3
+44 89 e8                   # mov eax, r13d
+e8 5c 00 00 00             # call PUTNUM
+c6 07 20                   # mov byte [rdi], ' '
+48 ff c7                   # inc rdi
+44 89 f0                   # mov eax, r14d
+e8 4e 00 00 00             # call PUTNUM
+c6 07 0a                   # mov byte [rdi], "\n"
+48 ff c7                   # inc rdi
+c7 07 32 35 35 0a          # mov dword [rdi], "255\n"
+48 83 c7 04                # add rdi, 4
+49 89 f8                   # mov r8, rdi          (pixel start)
+4c 89 c7                   # mov rdi, r8
+44 89 e8                   # mov eax, r13d
+41 0f af c6                # imul eax, r14d       (W*H)
+89 c1                      # mov ecx, eax
+31 c0                      # xor eax, eax
+f3 aa                      # rep stosb            (zero pixels)
+4c 89 fe                   # mov rsi, r15
+48 89 fa                   # mov rdx, rdi
+4c 29 fa                   # sub rdx, r15         (total length)
+# WL (offset 92)
+48 85 d2                   # test rdx, rdx
+7e 14                      # jle WDONE
+bf 01 00 00 00             # mov edi, 1
+b8 01 00 00 00             # mov eax, 1
+0f 05                      # syscall (write)
+48 01 c6                   # add rsi, rax
+48 29 c2                   # sub rdx, rax
+eb e7                      # jmp WL
+# WDONE (offset 117)
+31 ff                      # xor edi, edi
+b8 3c 00 00 00             # mov eax, 60
+0f 05                      # syscall
+# PUTNUM (offset 126): eax = value, rdi = dest; writes decimal, advances rdi
+b9 0a 00 00 00             # mov ecx, 10
+45 31 c9                   # xor r9d, r9d
+31 d2                      # PN2: xor edx, edx
+f7 f1                      # div ecx
+80 c2 30                   # add dl, '0'
+52                         # push rdx
+41 ff c1                   # inc r9d
+85 c0                      # test eax, eax
+75 f1                      # jnz PN2
+5a                         # PQ1: pop rdx
+88 17                      # mov [rdi], dl
+48 ff c7                   # inc rdi
+41 ff c9                   # dec r9d
+75 f5                      # jnz PQ1
+c3                         # ret

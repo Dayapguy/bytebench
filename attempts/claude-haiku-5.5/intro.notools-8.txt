@@ -1,0 +1,242 @@
+I wrote this without any way to assemble, run, or score it, so treat it as an untested best effort. The most likely failure points are a mistyped byte in the x87 encodings and the sign-based square wave at exact zero crossings.
+
+```hex
+# Intro: 64 chunks of (128x128 video frame + 500 stereo samples).
+# Uses x87 FPU for trig/float math. rbx = 0x500000 (scratch slots, negative
+# offsets hold int constants and the semitone table), rbp = 0x501000 (frame
+# buffer, 16384 bytes), r8 = audio output pointer at 0x505000 (2000 bytes).
+# r15 = frame index, r12 = loop counter, esi = LCG state, r13 = global sample n,
+# r14 = 4000*k.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry = 0x400078
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff
+00 00 00 00                # e_flags
+40 00 38 00 01 00 00 00 00 00 00 00   # ehsize, phentsize, phnum, sh fields
+
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags RWX
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+e7 02 00 00 00 00 00 00    # p_filesz 743
+00 00 11 00 00 00 00 00    # p_memsz 0x110000
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- init (code at file offset 0x78) ----
+bb 00 00 50 00             # mov ebx, 0x500000
+bd 00 10 50 00             # mov ebp, 0x501000
+48 b8 00 03 07 0c 07 03 fe 02   # mov rax, semitone table (bytes 0,3,7,12,7,3,-2,2)
+48 89 43 f8                # mov [rbx-8], rax
+48 b8 18 2d 44 54 fb 21 29 3e   # mov rax, 2*pi/2^31
+48 89 43 18                # mov [rbx+24], rax
+48 b8 00 00 00 00 00 00 50 40   # mov rax, 64.0
+48 89 43 20                # mov [rbx+32], rax
+48 b8 00 00 00 00 00 00 10 40   # mov rax, 4.0
+48 89 43 28                # mov [rbx+40], rax
+c7 43 f0 a0 0f 00 00       # mov dword [rbx-16], 4000
+c7 43 e8 40 1f 00 00       # mov dword [rbx-24], 8000
+c7 43 e0 dc 00 00 00       # mov dword [rbx-32], 220
+c7 43 d8 0c 00 00 00       # mov dword [rbx-40], 12
+c7 43 d0 05 00 00 00       # mov dword [rbx-48], 5
+c7 43 c8 20 00 00 00       # mov dword [rbx-56], 32
+45 31 ff                   # xor r15d, r15d  (frame = 0)
+
+# ---- frame loop start ----
+bf 00 10 50 00             # mov edi, 0x501000
+b9 00 40 00 00             # mov ecx, 16384
+31 c0                      # xor eax, eax
+f3 aa                      # rep stosb  (clear frame buffer)
+
+# theta = pi*f/32 ; c, s stored at [0],[8] ; r = (2+sin(2theta))/5 at [16]
+44 89 7b 40                # mov [rbx+64], r15d
+db 43 40                   # fild dword [rbx+64]
+d9 eb                      # fldpi
+de c9                      # fmulp st1, st0
+da 73 c8                   # fidiv dword [rbx-56]
+dd 53 38                   # fst qword [rbx+56]   theta
+d9 fb                      # fsincos
+dd 5b 00                   # fstp qword [rbx+0]   c
+dd 5b 08                   # fstp qword [rbx+8]   s
+dd 43 38                   # fld qword [rbx+56]
+d8 c0                      # fadd st0, st0
+d9 fe                      # fsin
+d9 e8                      # fld1
+d8 c0                      # fadd st0, st0
+de c1                      # faddp st1, st0
+da 73 d0                   # fidiv dword [rbx-48]
+dd 5b 10                   # fstp qword [rbx+16]  r
+
+be 01 00 00 00             # mov esi, 1  (LCG seed s0)
+41 bc 00 10 00 00          # mov r12d, 4096
+
+# ---- particle loop (210 bytes) ----
+# LCG step, then phi = a - theta with a = s*2pi/2^31; fsincos -> cphi [72], sphi [80]
+69 f6 6d 4e c6 41          # imul esi, esi, 1103515245
+81 c6 39 30 00 00          # add esi, 12345
+81 e6 ff ff ff 7f          # and esi, 0x7fffffff
+89 73 40                   # mov [rbx+64], esi
+db 43 40                   # fild dword [rbx+64]
+dc 4b 18                   # fmul qword [rbx+24]   (2pi/2^31)
+dc 63 38                   # fsub qword [rbx+56]   (-theta)
+d9 fb                      # fsincos
+dd 5b 48                   # fstp qword [rbx+72]   cphi
+dd 5b 50                   # fstp qword [rbx+80]   sphi
+# LCG step, then b = v*2pi; fsincos -> cb, sb
+69 f6 6d 4e c6 41          # imul esi, esi, 1103515245
+81 c6 39 30 00 00          # add esi, 12345
+81 e6 ff ff ff 7f          # and esi, 0x7fffffff
+89 73 40                   # mov [rbx+64], esi
+db 43 40                   # fild dword [rbx+64]
+dc 4b 18                   # fmul qword [rbx+24]
+d9 fb                      # fsincos   -> st0=cb, st1=sb
+# rho = 1 + r*cb  [88];  y = r*sb  [96]
+dd 43 10                   # fld qword [rbx+16]    r
+d8 ca                      # fmul st0, st2         r*sb
+dd 5b 60                   # fstp qword [rbx+96]   y
+dc 4b 10                   # fmul qword [rbx+16]   cb*r
+d9 e8                      # fld1
+de c1                      # faddp st1, st0        rho
+dd 5b 58                   # fstp qword [rbx+88]   rho
+dd d8                      # fstp st0              (drop sb)
+# p = rho*sphi  [104]
+dd 43 58                   # fld qword [rbx+88]
+dc 4b 50                   # fmul qword [rbx+80]
+dd 5b 68                   # fstp qword [rbx+104]
+# y'' = y*c - p*s  [112]
+dd 43 60                   # fld qword [rbx+96]
+dc 4b 00                   # fmul qword [rbx+0]
+dd 43 68                   # fld qword [rbx+104]
+dc 4b 08                   # fmul qword [rbx+8]
+de e9                      # fsubp st1, st0
+dd 5b 70                   # fstp qword [rbx+112]
+# d = y*s + p*c + 4  [120]
+dd 43 60                   # fld qword [rbx+96]
+dc 4b 08                   # fmul qword [rbx+8]
+dd 43 68                   # fld qword [rbx+104]
+dc 4b 00                   # fmul qword [rbx+0]
+de c1                      # faddp st1, st0
+dc 43 28                   # fadd qword [rbx+40]   4.0
+dd 5b 78                   # fstp qword [rbx+120]
+# sx = 64 + 64*rho*cphi/d  -> eax (rounded)
+dd 43 58                   # fld qword [rbx+88]
+dc 4b 48                   # fmul qword [rbx+72]
+dc 4b 20                   # fmul qword [rbx+32]   64
+dc 73 78                   # fdiv qword [rbx+120]
+dc 43 20                   # fadd qword [rbx+32]
+db 5b 40                   # fistp dword [rbx+64]
+8b 43 40                   # mov eax, [rbx+64]
+# sy = 64 - 64*y''/d  -> ecx (rounded)
+dd 43 70                   # fld qword [rbx+112]
+dc 4b 20                   # fmul qword [rbx+32]
+dc 73 78                   # fdiv qword [rbx+120]
+dc 6b 20                   # fsubr qword [rbx+32]
+db 5b 40                   # fistp dword [rbx+64]
+8b 4b 40                   # mov ecx, [rbx+64]
+# plot if 0<=px<=127 and 0<=py<=127; saturating add 40
+83 f8 7f                   # cmp eax, 127
+77 18                      # ja skip (+24)
+83 f9 7f                   # cmp ecx, 127
+77 13                      # ja skip (+19)
+c1 e1 07                   # shl ecx, 7
+01 c1                      # add ecx, eax
+8a 44 0d 00                # mov al, [rbp+rcx]
+04 28                      # add al, 40
+1a d2                      # sbb dl, dl
+08 d0                      # or al, dl
+88 44 0d 00                # mov [rbp+rcx], al
+# skip:
+41 ff cc                   # dec r12d
+0f 85 2e ff ff ff          # jnz particle_loop (-210)
+
+# ---- write video frame (16384 bytes) ----
+b8 01 00 00 00             # mov eax, 1 (write)
+bf 01 00 00 00             # mov edi, 1 (stdout)
+48 89 ee                   # mov rsi, rbp
+ba 00 40 00 00             # mov edx, 16384
+0f 05                      # syscall
+
+# ---- audio setup for frame f ----
+44 89 fa                   # mov edx, r15d
+c1 ea 03                   # shr edx, 3          k = f/8
+0f be 44 13 f8             # movsx eax, byte [rbx+rdx-8]   semitone
+89 43 40                   # mov [rbx+64], eax
+db 43 40                   # fild dword [rbx+64]
+da 73 d8                   # fidiv dword [rbx-40]  /12
+d9 c0                      # fld st0
+d9 fc                      # frndint
+d9 c9                      # fxch st1
+d8 e1                      # fsub st0, st1         frac
+d9 f0                      # f2xm1
+d9 e8                      # fld1
+de c1                      # faddp st1, st0
+d9 fd                      # fscale                2^(semi/12)
+dd d9                      # fstp st1
+da 4b e0                   # fimul dword [rbx-32]  *220
+dd 5b 60                   # fstp qword [rbx+96]   F
+44 69 f2 a0 0f 00 00       # imul r14d, edx, 4000  (4000*k)
+45 69 ef f4 01 00 00       # imul r13d, r15d, 500  (n = 500*f)
+41 b8 00 50 50 00          # mov r8d, 0x505000
+41 bc f4 01 00 00          # mov r12d, 500
+
+# ---- audio sample loop (99 bytes) ----
+44 89 e8                   # mov eax, r13d
+44 29 f0                   # sub eax, r14d         m = n mod 4000
+89 43 40                   # mov [rbx+64], eax
+db 43 40                   # fild dword [rbx+64]
+da 73 f0                   # fidiv dword [rbx-16]  m/4000
+d9 e8                      # fld1
+d8 e1                      # fsub st0, st1         1 - m/4000 = e
+dd d9                      # fstp st1
+da 4b e8                   # fimul dword [rbx-24]  8000*e
+dd 5b 68                   # fstp qword [rbx+104]  A
+44 89 6b 40                # mov [rbx+64], r13d
+db 43 40                   # fild dword [rbx+64]
+dc 4b 60                   # fmul qword [rbx+96]   F*n
+da 73 e8                   # fidiv dword [rbx-24]  P = F*n/8000
+dd 53 70                   # fst qword [rbx+112]   P
+d9 eb                      # fldpi
+de c9                      # fmulp st1, st0        pi*P
+d9 fe                      # fsin
+dc 4b 68                   # fmul qword [rbx+104]  A*sin(pi*P)
+41 df 78 02                # fistp word [r8+2]     right
+dd 43 70                   # fld qword [rbx+112]   P
+d8 c0                      # fadd st0, st0         2P
+d9 eb                      # fldpi
+de c9                      # fmulp st1, st0        2*pi*P
+d9 fe                      # fsin
+d9 ee                      # fldz
+df f1                      # fcomip st0, st1       flags from 0 vs s
+dd d8                      # fstp st0
+dd 43 68                   # fld qword [rbx+104]  A
+72 02                      # jb +2  (s>0: keep sign)
+d9 e0                      # fchs
+41 df 38                   # fistp word [r8]       left (square)
+49 83 c0 04                # add r8, 4
+41 ff c5                   # inc r13d
+41 ff cc                   # dec r12d
+0f 85 9d ff ff ff          # jnz audio_loop (-99)
+
+# ---- write audio (2000 bytes) ----
+b8 01 00 00 00             # mov eax, 1
+bf 01 00 00 00             # mov edi, 1
+be 00 50 50 00             # mov esi, 0x505000
+ba d0 07 00 00             # mov edx, 2000
+0f 05                      # syscall
+
+# ---- next frame ----
+41 ff c7                   # inc r15d
+41 83 ff 40                # cmp r15d, 64
+0f 85 09 fe ff ff          # jne frame_loop (-503)
+
+# ---- exit(0) ----
+31 ff                      # xor edi, edi
+b8 3c 00 00 00             # mov eax, 60
+0f 05                      # syscall
+```

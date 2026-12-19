@@ -1,0 +1,105 @@
+The program uses x87 floating point to project the corners and a fixed 257-step line walk to draw each edge. I couldn't run it; all encodings, offsets and jump distances were worked out and checked by hand.
+
+- **Memory:** One RWX LOAD segment holds the code. The rest of it is zero-filled memory at 0x401000 (pointed to by `rbp`) for the constants, cos θ, sin θ, the projected corners and the 128×128 frame buffer.
+- **Per frame:**
+  1. Clear the buffer with `rep stosb`.
+  2. Compute θ = f·π/32 and get its cosine and sine with `fsincos`.
+  3. Project the 8 corners and round them to integers with `fistp`.
+  4. For each corner `i` and each bit `b` in {1, 2, 4} where `i & b` is 0, draw the edge from `i` to `i|b`. That gives all 12 edges.
+  5. Each line plots `a + (b−a)·t/256` for t = 0..256.
+  6. Write the 16,384-byte frame to stdout.
+- **Size:** The file is 451 bytes (0x1C3).
+
+```hex
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00      # entry
+40 00 00 00 00 00 00 00      # phoff
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00
+07 00 00 00                  # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+c3 01 00 00 00 00 00 00      # filesz
+00 52 00 00 00 00 00 00      # memsz
+00 10 00 00 00 00 00 00
+# ---- code @0x78 ----
+bd 00 10 40 00               # mov ebp,0x401000
+c7 45 1c 04 00 00 00         # [rbp+1c]=4
+c7 45 20 40 00 00 00         # [rbp+20]=64
+c7 45 24 20 00 00 00         # [rbp+24]=32
+45 31 e4                     # xor r12d,r12d
+# frame (0x1D)
+48 8d bd 00 01 00 00         # lea rdi,[rbp+0x100]
+b9 00 40 00 00               # mov ecx,0x4000
+31 c0                        # xor eax,eax
+f3 aa                        # rep stosb
+44 89 65 10                  # mov [rbp+10],r12d
+db 45 10                     # fild
+d9 eb                        # fldpi
+de c9                        # fmulp
+da 75 24                     # fidiv 32
+d9 fb                        # fsincos
+dd 5d 00                     # fstp c
+dd 5d 08                     # fstp s
+31 db                        # xor ebx,ebx
+# corner (0x45)
+89 d8                        # mov eax,ebx
+48 8d 7d 10                  # lea rdi,[rbp+10]
+6a 03 59                     # ecx=3
+# xyz (0x4E)
+50 83 e0 01 01 c0 ff c8 ab 58 d1 e8 e2 f2
+# fpu
+db 45 10 dc 4d 00 db 45 18 dc 4d 08 de c1
+db 45 10 dc 4d 08 d9 e0 db 45 18 dc 4d 00 de c1
+d9 c0 dc 4d 08 d9 e0 db 45 14 dc 4d 00 de c1
+d9 c9 dc 4d 00 db 45 14 dc 4d 08 de c1
+da 45 1c da 7d 20 dc ca de c9 da 6d 20
+db 5c dd 44 da 45 20 db 5c dd 40
+ff c3 83 fb 08 72 90         # next corner
+31 db                        # xor ebx,ebx
+# edge_i (0xB7)
+41 bd 01 00 00 00            # mov r13d,1
+# edge_b (0xBD)
+44 85 eb                     # test ebx,r13d
+75 52                        # jnz skip
+89 de                        # mov esi,ebx
+89 df                        # mov edi,ebx
+44 09 ef                     # or edi,r13d
+44 8b 44 f5 40               # r8d=ax
+44 8b 4c f5 44               # r9d=ay
+44 8b 54 fd 40               # r10d=bx
+45 29 c2                     # sub r10d,r8d
+44 8b 5c fd 44               # r11d=by
+45 29 cb                     # sub r11d,r9d
+31 d2                        # xor edx,edx
+# pix (0xE5)
+44 89 d0 0f af c2 c1 f8 08 44 01 c0
+44 89 d9 0f af ca c1 f9 08 44 01 c9
+c1 e1 07 01 c1
+c6 84 0d 00 01 00 00 01      # mov byte [rbp+rcx+0x100],1
+ff c2                        # inc edx
+81 fa 00 01 00 00            # cmp edx,256
+76 d1                        # jbe pix
+# skip (0x114)
+41 d1 e5                     # shl r13d,1
+41 83 fd 08                  # cmp r13d,8
+72 a0                        # jb edge_b
+ff c3 83 fb 08 72 93         # next i
+# write
+6a 01 58                     # eax=1
+89 c7                        # edi=1
+48 8d b5 00 01 00 00         # lea rsi,[rbp+0x100]
+ba 00 40 00 00               # edx=0x4000
+0f 05
+41 ff c4                     # inc r12d
+41 83 fc 40                  # cmp r12d,64
+0f 82 d9 fe ff ff            # jb frame
+31 ff 6a 3c 58 0f 05         # exit(0)
+```

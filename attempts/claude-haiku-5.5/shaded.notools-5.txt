@@ -1,0 +1,19 @@
+I can't give you a file that I'd expect to pass this task, so I won't present one as if it would.
+
+Writing this blind means hand-encoding several hundred instructions, and any single wrong byte or jump offset makes the whole file score zero. The hardest parts are:
+
+- **Trig without tables.** You need `cos` and `sin` for 64 angles. Computing them at runtime with fixed-point integer code, or hand-computing a 64-entry table, adds a lot of encoding work with no way to check it.
+- **Projection and rounding.** Each frame needs integer divides with correct signs, and the `±12` brightness tolerance depends on getting `round(40 + 215·max(0, n·L))` right.
+- **Quadrilateral fill.** Per-pixel inside tests or scanline edge walking for up to three faces, per frame, is the largest block of code.
+- **Output and ELF.** The 1 MB output loop, the frame buffer in memory, and the program header sizes all have to match exactly.
+
+Given one unverified attempt, I'd estimate the odds of a fully correct file as very low.
+
+A workable route is to build it in stages, where each stage is small enough to check by hand and you can run it between steps:
+
+1. **Stage 1:** ELF skeleton plus a loop that writes 64 frames of zeros (`sys_write` of 128×128 bytes, 64 times), then exits 0. This confirms the header, the output size, and the exit status.
+2. **Stage 2:** Replace the zeros with a fixed test pattern, such as a solid square, to confirm frame addressing and row order.
+3. **Stage 3:** Add the projection for one hard-coded set of corners (frame 0 only), filling the quadrilateral with a constant brightness.
+4. **Stage 4:** Add the rotation loop over `f`, with a sine table of 64 entries (or a 16-entry quarter-wave table with symmetry), then the per-face normal and lighting term.
+
+If you run each stage and tell me what the scorer reports, I can fix the next stage against the actual failure rather than guessing. If you'd like, I can start with Stage 1 now and write the bytes with every offset checked.

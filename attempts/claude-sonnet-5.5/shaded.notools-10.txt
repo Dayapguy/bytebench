@@ -1,0 +1,153 @@
+This is a ray-casting renderer, written byte by byte. I could not run or disassemble it, so the encodings and jump distances are hand-checked only. My checks covered the frame-0 geometry and brightness, and every jump displacement and the total file size.
+
+For each pixel it casts a ray from the camera at `(0,0,-4)` through that pixel, into the cube's own coordinates. A slab test then finds the entry face, which gives the shaded colour. The face the ray enters is exactly the one with `n_z < -1/4`, so visibility needs no separate test. Brightness for all six faces is computed once per frame, and the pixel loop only looks it up.
+
+The code keeps its variables in zero-filled memory past the end of the file, so there are no data bytes in the file. The file is 611 bytes.
+
+```hex
+# ELF header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+# program header
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+63 02 00 00 00 00 00 00
+00 60 00 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# code at 0x78
+bd 80 10 40 00            # mov ebp,0x401080
+c7 45 04 20 00 00 00      # mov dword [rbp+4],32
+31 db                     # xor ebx,ebx
+# frame loop
+d9 eb                     # fldpi
+89 5d 00                  # mov [rbp],ebx
+db 45 00                  # fild dword [rbp]
+de c9                     # fmulp
+da 75 04                  # fidiv dword [rbp+4]
+d9 fb                     # fsincos
+dd 5d 80                  # fstp [A0]=c
+dd 5d 90                  # fstp [A2]=s
+f2 0f 10 45 80            # movsd xmm0,[A0]
+f2 0f 10 4d 90            # movsd xmm1,[A2]
+66 0f 28 d0               # movapd xmm2,xmm0
+f2 0f 59 d1               # mulsd xmm2,xmm1
+66 0f 28 d9               # movapd xmm3,xmm1
+f2 0f 59 d9               # mulsd xmm3,xmm1
+66 0f 28 e0               # movapd xmm4,xmm0
+f2 0f 59 e0               # mulsd xmm4,xmm0
+66 0f 57 ed               # xorpd xmm5,xmm5
+f2 0f 5c ea               # subsd xmm5,xmm2
+f2 0f 11 5d 98            # B0 = s2
+f2 0f 11 45 a0            # B1 = c
+f2 0f 11 6d a8            # B2 = -sc
+f2 0f 11 6d b0            # C0 = -sc
+f2 0f 11 4d b8            # C1 = s
+f2 0f 11 65 c0            # C2 = c2
+b8 d7 00 00 00            # mov eax,215
+f2 0f 2a c0               # cvtsi2sd xmm0,eax
+b8 28 00 00 00            # mov eax,40
+f2 0f 2a c8               # cvtsi2sd xmm1,eax
+b8 03 00 00 00            # mov eax,3
+f2 0f 2a e8               # cvtsi2sd xmm5,eax
+f2 0f 51 ed               # sqrtsd xmm5,xmm5
+b8 04 00 00 00            # mov eax,4
+f2 0f 2a f0               # cvtsi2sd xmm6,eax
+b8 01 00 00 00            # mov eax,1
+f2 0f 2a f8               # cvtsi2sd xmm7,eax
+31 d2                     # xor edx,edx
+# G loop
+f2 0f 10 64 d5 98         # movsd xmm4,[B+k]
+f2 0f 5c 64 d5 80         # subsd xmm4,[A+k]
+f2 0f 5c 64 d5 b0         # subsd xmm4,[C+k]
+f2 0f 5e e5               # divsd xmm4,xmm5
+f2 0f 10 54 d5 b0         # movsd xmm2,[C+k]
+f2 0f 59 d6               # mulsd xmm2,xmm6
+66 0f 28 da               # movapd xmm3,xmm2
+f2 0f 5c d7               # subsd xmm2,xmm7
+f2 0f 58 df               # addsd xmm3,xmm7
+f2 0f 11 54 d5 c8         # movsd [P+k],xmm2
+f2 0f 11 5c d5 e0         # movsd [Q+k],xmm3
+66 0f 57 d2               # xorpd xmm2,xmm2
+66 0f 28 da               # movapd xmm3,xmm2
+f2 0f 5c dc               # subsd xmm3,xmm4
+f2 0f 5f e2               # maxsd xmm4,xmm2
+f2 0f 5f da               # maxsd xmm3,xmm2
+f2 0f 59 e0               # mulsd xmm4,xmm0
+f2 0f 58 e1               # addsd xmm4,xmm1
+f2 0f 59 d8               # mulsd xmm3,xmm0
+f2 0f 58 d9               # addsd xmm3,xmm1
+f2 0f 2d c3               # cvtsd2si eax,xmm3
+88 44 55 f8               # mov [rbp+rdx*2-8],al
+f2 0f 2d c4               # cvtsd2si eax,xmm4
+88 44 55 f9               # mov [rbp+rdx*2-7],al
+ff c2                     # inc edx
+83 fa 03                  # cmp edx,3
+72 8d                     # jb G
+31 f6                     # xor esi,esi
+# H pixel loop
+89 f0                     # mov eax,esi
+83 e0 7f                  # and eax,127
+83 e8 40                  # sub eax,64
+f2 0f 2a c0               # cvtsi2sd xmm0,eax
+89 f0                     # mov eax,esi
+c1 e8 07                  # shr eax,7
+f7 d8                     # neg eax
+83 c0 40                  # add eax,64
+f2 0f 2a c8               # cvtsi2sd xmm1,eax
+b8 40 00 00 00            # mov eax,64
+f2 0f 2a f8               # cvtsi2sd xmm7,eax
+f2 0f 5e c7               # divsd xmm0,xmm7
+f2 0f 5e cf               # divsd xmm1,xmm7
+66 0f 57 f6               # xorpd xmm6,xmm6
+31 d2                     # xor edx,edx
+# K loop
+66 0f 28 d0               # movapd xmm2,xmm0
+f2 0f 59 54 d5 80         # mulsd xmm2,[A+k]
+66 0f 28 d9               # movapd xmm3,xmm1
+f2 0f 59 5c d5 98         # mulsd xmm3,[B+k]
+f2 0f 58 d3               # addsd xmm2,xmm3
+f2 0f 58 54 d5 b0         # addsd xmm2,[C+k]
+f2 0f 10 64 d5 c8         # movsd xmm4,[P+k]
+f2 0f 5e e2               # divsd xmm4,xmm2
+f2 0f 10 6c d5 e0         # movsd xmm5,[Q+k]
+f2 0f 5e ea               # divsd xmm5,xmm2
+66 0f 28 dc               # movapd xmm3,xmm4
+f2 0f 5d dd               # minsd xmm3,xmm5
+f2 0f 5f e5               # maxsd xmm4,xmm5
+f2 0f 5d fc               # minsd xmm7,xmm4
+66 0f 2f de               # comisd xmm3,xmm6
+76 0e                     # jbe skip
+f2 0f 10 f3               # movsd xmm6,xmm3
+66 0f 50 fa               # movmskpd edi,xmm2
+83 e7 01                  # and edi,1
+8d 3c 57                  # lea edi,[rdi+rdx*2]
+ff c2                     # skip: inc edx
+83 fa 03                  # cmp edx,3
+72 a3                     # jb K
+31 c0                     # xor eax,eax
+66 0f 2f fe               # comisd xmm7,xmm6
+76 04                     # jbe nohit
+8a 44 3d f8               # mov al,[rbp+rdi-8]
+88 86 00 11 40 00         # mov [rsi+0x401100],al
+ff c6                     # inc esi
+81 fe 00 40 00 00         # cmp esi,16384
+0f 82 52 ff ff ff         # jb H
+b8 01 00 00 00            # mov eax,1
+bf 01 00 00 00            # mov edi,1
+be 00 11 40 00            # mov esi,0x401100
+ba 00 40 00 00            # mov edx,0x4000
+0f 05                     # syscall
+ff c3                     # inc ebx
+83 fb 40                  # cmp ebx,64
+0f 82 2c fe ff ff         # jb frame loop
+31 ff                     # xor edi,edi
+b8 3c 00 00 00           # mov eax,60
+0f 05                     # syscall
+```

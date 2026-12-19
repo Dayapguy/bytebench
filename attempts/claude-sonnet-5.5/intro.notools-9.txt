@@ -1,0 +1,216 @@
+The file below is untested, since I could not run or score it. I checked the encodings and jump distances by hand, and the file should be 666 bytes.
+
+- **Particles:** the LCG is regenerated each frame. Positions use `fsincos` on the x87 FPU, and `fistp` rounds to nearest. Brightness is added in steps of 40 and capped at 255.
+- **Audio:** the square wave takes its sign from `sin(2θ)`, and the bass is `sin(θ)`, with `θ = π·F·n/8000`.
+- **Output:** each frame's 16,384 video bytes sit directly before its 2,000 audio bytes in memory, so one `write` of 18,384 bytes emits the whole chunk.
+
+```hex
+# ELF header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+# program header
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+9a 02 00 00 00 00 00 00
+00 00 02 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# ---- init ----
+bd 00 00 41 00
+c7 45 04 20 00 00 00
+c7 45 08 05 00 00 00
+c7 45 0c 00 00 00 40
+c7 45 2c 04 00 00 00
+c7 45 30 40 00 00 00
+c7 45 4c a0 0f 00 00
+c7 45 50 dc 00 00 00
+c7 45 54 0c 00 00 00
+c7 45 58 40 1f 00 00
+31 db
+# ---- frame_loop (0xBE) ----
+89 5d 00
+d9 eb
+da 4d 00
+da 75 04
+d9 fb
+dd 55 10
+d8 c9
+d9 e8
+de c1
+da 75 08
+d8 c0
+dd 5d 20
+dd 5d 18
+# clear frame
+bf 00 10 41 00
+31 c0
+b9 00 40 00 00
+f3 aa
+# particle init
+be 01 00 00 00
+b9 00 10 00 00
+# ---- particle loop (0xF7) ----
+# next a
+69 f6 6d 4e c6 41
+81 c6 39 30 00 00
+81 e6 ff ff ff 7f
+89 75 28
+db 45 28
+d9 eb
+de c9
+da 75 0c
+d9 fb
+# next b
+69 f6 6d 4e c6 41
+81 c6 39 30 00 00
+81 e6 ff ff ff 7f
+89 75 28
+db 45 28
+d9 eb
+de c9
+da 75 0c
+d9 fb
+# block1
+dc 4d 20
+d9 e8
+de c1
+d9 c9
+dc 4d 20
+d9 c9
+dc ca
+de cb
+# block2
+d9 c1
+dc 4d 18
+d9 e0
+d9 c3
+dc 4d 10
+de c1
+# block3
+d9 ca
+dc 4d 10
+d9 cb
+dc 4d 18
+de c3
+# block4
+d9 c0
+dc 4d 10
+d9 c2
+dc 4d 18
+d9 e0
+de c1
+# block5
+d9 c9
+dc 4d 18
+d9 ca
+dc 4d 10
+de c2
+# block6
+d9 c9
+da 45 2c
+d9 ca
+d8 f2
+da 4d 30
+da 45 30
+db 5d 34
+d9 e0
+d8 f1
+da 4d 30
+da 45 30
+db 5d 38
+dd d8
+# plot
+8b 45 34
+8b 55 38
+89 c7
+09 d7
+81 ff 80 00 00 00
+73 23
+c1 e2 07
+01 c2
+0f b6 84 15 00 10 00 00
+83 c0 28
+3d ff 00 00 00
+76 05
+b8 ff 00 00 00
+88 84 15 00 10 00 00
+# loop
+ff c9
+0f 85 1a ff ff ff
+# ---- audio: frequency ----
+89 d8
+c1 e8 03
+0f be 80 92 02 40 00
+89 45 3c
+db 45 3c
+da 75 54
+d9 c0
+d9 fc
+d9 c9
+d8 e1
+d9 f0
+d9 e8
+de c1
+d9 fd
+dd d9
+da 4d 50
+d9 eb
+de c9
+da 75 58
+dd 5d 40
+# sample init
+69 f3 f4 01 00 00
+bf 00 50 41 00
+b9 f4 01 00 00
+# ---- sample loop ----
+89 75 48
+dd 45 40
+da 4d 48
+89 f0
+31 d2
+f7 75 4c
+b8 40 1f 00 00
+29 d0
+29 d0
+89 45 60
+d9 c0
+d9 fe
+d9 c9
+d8 c0
+d9 fe
+d9 5d 5c
+db 45 60
+d9 c0
+8b 45 5c
+85 c0
+79 02
+d9 e0
+df 1f
+de c9
+df 5f 02
+83 c7 04
+ff c6
+ff c9
+75 b9
+# ---- write ----
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 10 41 00
+ba d0 47 00 00
+0f 05
+ff c3
+83 fb 40
+0f 85 35 fe ff ff
+# exit
+31 ff
+b8 3c 00 00 00
+0f 05
+# semitone table
+00 03 07 0c 07 03 fe 02
+```

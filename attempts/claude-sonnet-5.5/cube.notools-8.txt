@@ -1,0 +1,173 @@
+```hex
+# Rotating wireframe cube. Static ELF64, one RWX LOAD segment at 0x400000.
+# Code at 0x78; constants {32,64,4} at 0x207 (rbp); variables and points follow in bss;
+# the 128x128 frame buffer is at 0x401000.
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+# program header
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+13 02 00 00 00 00 00 00
+00 60 00 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# 0x78 start
+bd 07 02 40 00
+45 31 e4
+# 0x80 FRAME
+44 89 65 0c
+d9 eb
+da 4d 0c
+da 75 00
+d9 fb
+dd 5d 10
+dd 5d 18
+48 8d 75 30
+31 db
+# 0x9a CORNER
+48 8d 7d 20
+89 da
+b1 03
+89 d0
+83 e0 01
+8d 44 00 ff
+ab
+d1 ea
+fe c9
+75 f0
+# math
+db 45 20
+dc 4d 10
+db 45 28
+dc 4d 18
+de c1
+db 45 20
+d9 e0
+dc 4d 18
+db 45 28
+dc 4d 10
+de c1
+d9 c0
+d9 e0
+dc 4d 18
+db 45 24
+dc 4d 10
+de c1
+db 45 24
+dc 4d 18
+d9 c2
+dc 4d 10
+de c1
+d9 ca
+dd d8
+d9 c9
+da 45 08
+d9 c9
+d8 f1
+da 4d 04
+d9 e0
+da 45 04
+db 5e 04
+d9 c9
+d8 f1
+da 4d 04
+da 45 04
+db 1e
+dd d8
+48 83 c6 08
+ff c3
+83 fb 08
+0f 85 79 ff ff ff
+# 0x121 edges
+31 db
+# 0x123 EI
+41 b8 01 00 00 00
+# 0x129 EB
+44 85 c3
+75 14
+48 8d 74 dd 30
+89 d8
+44 09 c0
+48 8d 7c c5 30
+e8 4a 00 00 00
+# 0x142 NEXTB
+41 d1 e0
+41 83 f8 08
+75 de
+ff c3
+83 fb 08
+75 d1
+# 0x152 write
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 10 40 00
+ba 00 40 00 00
+0f 05
+bf 00 10 40 00
+b9 00 40 00 00
+31 c0
+f3 aa
+41 ff c4
+41 83 fc 40
+0f 85 fd fe ff ff
+31 ff
+b8 3c 00 00 00
+0f 05
+# 0x18c DRAW
+8b 07
+2b 06
+99
+31 d0
+29 d0
+8b 4f 04
+2b 4e 04
+89 ca
+c1 fa 1f
+31 d1
+29 d1
+39 c8
+73 02
+89 c8
+83 f8 01
+83 d0 00
+41 89 c5
+45 31 f6
+# 0x1b6 PIX
+e8 26 00 00 00
+41 89 c7
+e8 1e 00 00 00
+c1 e0 07
+44 01 f8
+c6 80 00 10 40 00 01
+48 83 ee 08
+48 83 ef 08
+41 ff c6
+45 39 ee
+76 d6
+c3
+# 0x1e1 INTERP
+44 89 e8
+44 29 f0
+0f af 06
+8b 0f
+41 0f af ce
+01 c8
+44 89 e9
+d1 e9
+01 c8
+31 d2
+41 f7 f5
+48 83 c6 04
+48 83 c7 04
+c3
+# 0x207 data: 32, 64, 4
+20 00 00 00
+40 00 00 00
+04 00 00 00
+```

@@ -153,22 +153,30 @@ told not to use any assembler, compiler or byte-generating script.
 - **Main** (`<task>.hex`): tools allowed, pass the task.
 - **No tools** (`<task>.notools-N.hex`, [experiments/notools.py](experiments/notools.py)): one blind
   `claude -p` call with every tool disabled, so nothing can be checked, run or
-  scored. Three tries per model per picture task, ten for calc.
+  scored. Ten tries per model per picture task and for calc.
 - **Repeated agent runs** (`calc.agent-N.hex`): like main, five separate agents per model.
 - **Golf** (`<task>.golf.hex`): tools allowed, starting from the model's main
   solution, aiming for the smallest passing file. At most 15 score runs.
 
-**No tools, passes out of 3 tries:**
+**No tools, passes out of 10 tries:**
 
-| | cube | shaded | intro |
-|---|---|---|---|
-| Opus | 3/3 | 3/3 | 3/3 |
-| Sonnet | 2/3 | 3/3 | 3/3 |
-| Haiku | 2/3 | 2/3* | 2/3* |
+| | cube | shaded | intro | total |
+|---|---|---|---|---|
+| Opus | 9/10 | 8/10 | 10/10 | 27/30 |
+| Sonnet | 8/10 | 10/10 | 9/10 | 27/30 |
+| Haiku | 8/10 | 4/10* | 6/10* | 18/30 |
 
-\* Of Haiku's misses, one cube attempt was a wrong program. The shaded and
-intro misses were refusals: Haiku said it could not write that much code blind,
-and handed in a placeholder that writes blank frames.
+\* 5 of Haiku's 12 misses were refusals: four times it handed in a
+162–164-byte placeholder that writes blank frames, once no program at all.
+One more had English text inside the hex block, and one ran past the time limit.
+
+Blind, Opus and Sonnet are level. Their 6 misses are mostly crashes (4
+SIGSEGV), plus 2 programs that run but draw the wrong picture. Across all
+three models there were 6 crashes, and `lint` flags a likely cause in 5: 3
+errors (the decoded bytes disagree with the author's comment, so a byte was
+dropped or misplaced) and 2 warnings (`xor esp,esp`, which zeroes the stack
+pointer, and a stray REX prefix that turns an `fild` into an `fmul`). It finds
+nothing in the programs that run but draw the wrong picture.
 
 **Smallest passing file per model, in bytes:**
 
@@ -240,7 +248,37 @@ the hidden test lines.
   ("calls nest too deeply to follow"), and it raised one false error on a
   loop that pushes a number word by word.
 
-Caveats: the picture tasks have one to three runs per cell, and the agents
+### render: pilot (one agent run per model)
+
+render was added as a much larger task, closer to the Astra demo. One agent
+per model (tools allowed, 25 score runs at most). All results are on the
+hidden scenes.
+
+| | Result | Size, bytes | Score runs | Tool calls before the first score |
+|---|---|---|---|---|
+| Opus | **PASS** 24/24 | **2,507** | 1 | 1 check |
+| Sonnet | **PASS** 24/24 | 3,358 | 1 | 1 check, 1 lint |
+| Haiku | FAIL 0/24 | 433 | 1 | 3 check, 2 run |
+
+- Opus and Sonnet each wrote a complete renderer (parser, camera, ray-triangle
+  test per pixel inside a screen box, depth buffer, deferred shading with
+  smooth normals, specular and fog) in one go, and it passed on the first
+  score run. Both are within the 4,096-byte tight limit. Both also pass every
+  scene on four more seeds (120/120), match the reference exactly on 300
+  random intersecting triangles, and render the largest allowed scene
+  (8,192 triangles, 256×256) in 3–4 seconds.
+- Opus planned for about 16 minutes before writing anything, then wrote
+  2,507 bytes in one file. It uses doubles and the x87 `fptan`, and a
+  normal blended along the reversed ray, which makes the two-sided rule
+  free. Sonnet uses single-precision SSE.
+- Haiku wrote a 433-byte skeleton (reads stdin, parses `size`, writes a
+  blank picture) and stopped after one score run, saying the rest would take
+  "many more sessions". It did not use the remaining 24 score runs.
+- So render separates Haiku from the other two, but not Opus from Sonnet,
+  apart from size. A program of a few kilobytes of hand-typed SSE is well
+  within what Opus and Sonnet do first time, when the spec is exact.
+
+Caveats: render has one run per model so far, and the agents
 reported their own tool use. The demo task is far smaller in scope than the Astra demo that
 inspired it: 12 seconds instead of a minute, and 16,384 particles instead of 524,288.
 

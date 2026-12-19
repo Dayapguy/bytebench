@@ -1,0 +1,178 @@
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00    # entry 0x400078
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+b4 02 00 00 00 00 00 00    # filesz 0x2b4
+00 00 02 00 00 00 00 00    # memsz 0x20000
+00 10 00 00 00 00 00 00
+
+# ---- startup 0x78 ----
+bd 00 00 41 00             # mov ebp,0x410000
+c7 45 f4 02 00 00 00       # I2
+c7 45 f0 04 00 00 00       # I4
+c7 45 ec 05 00 00 00       # I5
+c7 45 e8 10 00 00 00       # I16
+c7 45 e4 20 00 00 00       # I32
+c7 45 e0 40 00 00 00       # I64
+c7 45 dc a0 0f 00 00       # I4000
+c7 45 d8 40 1f 00 00       # I8000
+c7 45 d4 00 b4 c4 04       # I8e7
+c7 45 d0 00 00 00 40       # I2^30
+d9 eb                      # fldpi
+da 75 d0                   # fidiv 2^30
+dd 5d 18                   # fstp K
+
+# ---- FRAME 0xcb ----
+bf 00 10 41 00             # mov edi,buf
+b9 00 40 00 00             # mov ecx,16384
+31 c0                      # xor eax,eax
+f3 aa                      # rep stosb
+d9 eb                      # fldpi
+da 4d fc                   # fimul f
+da 75 e4                   # fidiv 32
+d9 fb                      # fsincos
+dd 5d 00                   # fstp C
+dd 5d 08                   # fstp S
+d9 eb                      # fldpi
+da 4d fc                   # fimul f
+da 75 e8                   # fidiv 16
+d9 fe                      # fsin
+da 45 f4                   # fiadd 2
+da 75 ec                   # fidiv 5
+dd 5d 10                   # fstp R
+be 01 00 00 00             # mov esi,1
+bb 00 10 00 00             # mov ebx,4096
+
+# ---- P 0x106 ----
+69 f6 6d 4e c6 41          # imul esi,esi,1103515245
+81 c6 39 30 00 00          # add esi,12345
+81 e6 ff ff ff 7f          # and esi,0x7fffffff
+89 75 78                   # mov [rbp+78],esi
+db 45 78                   # fild
+dc 4d 18                   # fmul K
+d9 fb                      # fsincos
+dd 5d 20                   # fstp ca
+dd 5d 28                   # fstp sa
+69 f6 6d 4e c6 41
+81 c6 39 30 00 00
+81 e6 ff ff ff 7f
+89 75 78
+db 45 78
+dc 4d 18
+d9 fb
+dd 5d 30                   # fstp cb
+dd 5d 38                   # fstp sb
+dd 45 10                   # fld R
+dc 4d 30                   # fmul cb
+d9 e8                      # fld1
+de c1                      # faddp -> w
+d9 c0                      # fld st0
+dc 4d 20                   # fmul ca
+dd 5d 40                   # fstp X
+dc 4d 28                   # fmul sa
+dd 5d 50                   # fstp Z
+dd 45 10                   # fld R
+dc 4d 38                   # fmul sb
+dd 5d 48                   # fstp Y
+# x'
+dd 45 40 dc 4d 00 dd 45 50 dc 4d 08 de c1 dd 5d 58
+# z'
+dd 45 50 dc 4d 00 dd 45 40 dc 4d 08 de e9 dd 5d 60
+# y''
+dd 45 48 dc 4d 00 dd 45 60 dc 4d 08 de e9 dd 5d 68
+# d
+dd 45 48 dc 4d 08 dd 45 60 dc 4d 00 de c1 da 45 f0
+# sx
+dd 45 58 d8 f1 da 4d e0 da 45 e0 db 5d 78
+# sy
+dd 45 68 d8 f1 da 4d e0 da 6d e0 db 5d 7c dd d8
+# plot
+8b 45 78                   # mov eax,sx
+83 f8 7f                   # cmp eax,127
+77 1f                      # ja skip
+8b 55 7c                   # mov edx,sy
+83 fa 7f                   # cmp edx,127
+77 17                      # ja skip
+c1 e2 07                   # shl edx,7
+01 c2                      # add edx,eax
+8a 82 00 10 41 00          # mov al,[rdx+buf]
+04 28                      # add al,40
+73 02                      # jnc
+b0 ff                      # mov al,255
+88 82 00 10 41 00          # mov [rdx+buf],al
+# skip
+ff cb                      # dec ebx
+0f 85 08 ff ff ff          # jnz P
+
+# ---- audio setup 0x1fe ----
+bf 00 50 41 00             # mov edi,0x415000
+bb f4 01 00 00             # mov ebx,500
+# ---- A 0x208 ----
+8b 45 f8                   # mov eax,N
+31 d2                      # xor edx,edx
+b9 a0 0f 00 00             # mov ecx,4000
+f7 f1                      # div ecx
+89 55 78                   # mov [m],edx
+d9 e8                      # fld1
+db 45 78                   # fild m
+da 75 dc                   # fidiv 4000
+de e9                      # fsubp -> e
+da 4d d8                   # fimul 8000 -> A
+db 04 85 94 02 40 00       # fild [rax*4+table]
+da 4d f8                   # fimul N
+da 75 d4                   # fidiv 8e7
+d9 eb                      # fldpi
+de c9                      # fmulp -> Q
+d9 c0                      # fld st0
+d8 c0                      # fadd st0,st0
+d9 fe                      # fsin
+dd 5d 70                   # fstp T8
+d9 fe                      # fsin
+d8 c9                      # fmul st0,st1
+db 5d c8                   # fistp TR
+db 5d cc                   # fistp TL
+8b 45 cc                   # mov eax,TL
+f6 45 77 80                # test byte [T8+7],80
+74 02                      # jz
+f7 d8                      # neg eax
+66 89 07                   # mov [rdi],ax
+8b 45 c8                   # mov eax,TR
+66 89 47 02                # mov [rdi+2],ax
+48 83 c7 04                # add rdi,4
+ff 45 f8                   # inc N
+ff cb                      # dec ebx
+75 a0                      # jnz A
+
+# ---- write 0x268 ----
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 10 41 00
+ba d0 47 00 00
+0f 05
+ff 45 fc                   # inc f
+83 7d fc 40                # cmp f,64
+0f 85 40 fe ff ff          # jne FRAME
+# ---- exit 0x28b ----
+31 ff
+b8 3c 00 00 00
+0f 05
+# ---- table 0x294 ----
+c0 91 21 00
+c0 eb 27 00
+14 4c 32 00
+80 23 43 00
+14 4c 32 00
+c0 eb 27 00
+29 e8 1d 00
+29 ae 25 00

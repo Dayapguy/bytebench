@@ -1,0 +1,136 @@
+# ELF header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# program header
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+1a 02 00 00 00 00 00 00     # filesz 0x21a
+00 60 00 00 00 00 00 00     # memsz 0x6000
+00 10 00 00 00 00 00 00
+# ---- code at 0x78 ----
+bb 00 10 40 00              # mov ebx,0x401000
+c7 43 30 00 00 80 bf        # K1 = -1
+c7 43 34 00 00 80 bf
+c7 43 38 00 00 80 bf
+c7 43 3c 00 00 7a c4        # -1000
+c7 43 40 b8 42 f8 42        # 215/sqrt3
+c7 43 44 20 00 00 00        # 32
+66 45 0f 76 f6              # pcmpeqd xmm14,xmm14
+66 41 0f 72 f6 1f           # pslld xmm14,31
+# frame:
+db 43 48                    # fild [rbx+48]
+d9 eb                       # fldpi
+de c9                       # fmulp
+da 73 44                    # fidiv [rbx+44]
+d9 fb                       # fsincos
+d9 53 00                    # fst row0[0]=c
+d9 53 14                    # fst row1[1]=c
+d9 c0                       # fld st0
+d8 c8                       # c*c
+d9 5b 28                    # fstp row2[2]
+d8 c9                       # s*c
+d9 e0                       # fchs
+d9 53 18                    # row1[2]=-sc
+d9 5b 20                    # row2[0]=-sc
+d9 53 08                    # row0[2]=s
+d9 53 24                    # row2[1]=s
+d8 c8                       # s*s
+d9 5b 10                    # row1[0]=s2
+44 0f 10 43 00              # movups xmm8,[rbx]
+44 0f 10 4b 10              # movups xmm9,[rbx+10]
+44 0f 10 53 20              # movups xmm10,[rbx+20]
+45 0f 28 da                 # movaps xmm11,xmm10
+45 0f 58 db                 # addps xmm11,xmm11
+45 0f 58 db                 # addps xmm11,xmm11
+45 0f 28 e3                 # movaps xmm12,xmm11
+0f 10 43 30                 # movups xmm0,[rbx+30]
+44 0f 58 d8                 # addps xmm11,xmm0  P1
+44 0f 5c e0                 # subps xmm12,xmm0  P2
+45 0f 28 e8                 # movaps xmm13,xmm8
+45 0f 5c e9                 # subps xmm13,xmm9
+45 0f 58 ea                 # addps xmm13,xmm10
+f3 0f 10 43 40              # movss xmm0,[rbx+40]
+0f c6 c0 00                 # shufps
+44 0f 59 e8                 # mulps xmm13,xmm0
+b8 40 00 00 00              # mov eax,64
+f3 0f 2a c0                 # cvtsi2ss xmm0,eax
+0f c6 c0 00                 # shufps
+44 0f 59 d0                 # mulps xmm10,xmm0
+bf 00 20 40 00              # mov edi,0x402000
+31 c9                       # xor ecx,ecx
+# rowloop:
+b8 40 00 00 00              # mov eax,64
+29 c8                       # sub eax,ecx
+f3 0f 2a f8                 # cvtsi2ss xmm7,eax
+0f c6 ff 00                 # shufps xmm7
+41 0f 59 f9                 # mulps xmm7,xmm9
+41 0f 58 fa                 # addps xmm7,xmm10
+31 d2                       # xor edx,edx
+# pixloop:
+8d 42 c0                    # lea eax,[rdx-64]
+f3 0f 2a c0                 # cvtsi2ss xmm0,eax
+0f c6 c0 00                 # shufps
+41 0f 59 c0                 # mulps xmm0,xmm8
+0f 58 c7                    # addps xmm0,xmm7  D
+41 0f 28 cb                 # movaps xmm1,xmm11
+0f 5e c8                    # divps xmm1,xmm0
+41 0f 28 d4                 # movaps xmm2,xmm12
+0f 5e d0                    # divps xmm2,xmm0
+0f 28 d9                    # movaps xmm3,xmm1
+0f 5d da                    # minps xmm3,xmm2  tn
+0f 5f ca                    # maxps xmm1,xmm2  tf
+0f 28 e0                    # movaps xmm4,xmm0
+41 0f 54 e6                 # andps xmm4,xmm14
+41 0f 57 e5                 # xorps xmm4,xmm13  H
+0f 28 eb                    # movaps xmm5,xmm3
+0f c6 ed 4e                 # shufps xmm5,4e
+0f 5f eb                    # maxps xmm5,xmm3
+0f 28 f5                    # movaps xmm6,xmm5
+0f c6 f6 b1                 # shufps xmm6,b1
+0f 5f ee                    # maxps xmm5,xmm6
+0f 28 f1                    # movaps xmm6,xmm1
+0f c6 f6 4e                 # shufps
+0f 5d ce                    # minps xmm1,xmm6
+0f 28 f1                    # movaps xmm6,xmm1
+0f c6 f6 b1                 # shufps
+0f 5d ce                    # minps xmm1,xmm6
+0f 2f e9                    # comiss xmm5,xmm1
+b0 00                       # mov al,0
+73 22                       # jae store
+0f c2 dd 00                 # cmpeqps xmm3,xmm5
+0f 54 e3                    # andps xmm4,xmm3
+0f 28 f4                    # movaps xmm6,xmm4
+0f c6 f6 4e                 # shufps
+0f 5f e6                    # maxps xmm4,xmm6
+0f 28 f4                    # movaps xmm6,xmm4
+0f c6 f6 b1                 # shufps
+0f 5f e6                    # maxps xmm4,xmm6
+f3 0f 2d c4                 # cvtss2si eax,xmm4
+83 c0 28                    # add eax,40
+# store:
+aa                          # stosb
+ff c2                       # inc edx
+f6 c2 80                    # test dl,80
+0f 84 6f ff ff ff           # jz pixloop
+ff c1                       # inc ecx
+f6 c1 80                    # test cl,80
+0f 84 4b ff ff ff           # jz rowloop
+b8 01 00 00 00              # mov eax,1
+89 c7                       # mov edi,eax
+be 00 20 40 00              # mov esi,0x402000
+ba 00 40 00 00              # mov edx,0x4000
+0f 05                       # syscall
+ff 43 48                    # inc dword [rbx+48]
+83 7b 48 40                 # cmp dword [rbx+48],64
+0f 82 a1 fe ff ff           # jb frame
+b8 3c 00 00 00              # mov eax,60
+31 ff                       # xor edi,edi
+0f 05                       # syscall

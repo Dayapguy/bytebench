@@ -1,0 +1,1 @@
+run 1: PASS, 24/24 scenes, 2507 bytes, first full version (per-triangle bbox + exact ray-triangle test, z-buffer of triangle ids, deferred shading in view space)

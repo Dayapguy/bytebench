@@ -1,0 +1,181 @@
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # e_type EXEC, e_machine x86-64, e_version
+b8 00 40 00 00 00 00 00                           # e_entry = 0x4000b8
+40 00 00 00 00 00 00 00                           # e_phoff = 64
+00 00 00 00 00 00 00 00                           # e_shoff = 0
+00 00 00 00                                       # e_flags
+40 00 38 00 01 00                                 # e_ehsize, e_phentsize, e_phnum
+00 00 00 00 00 00                                 # e_shentsize, e_shnum, e_shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                                       # PT_LOAD
+05 00 00 00                                       # R+X
+00 00 00 00 00 00 00 00                           # p_offset 0
+00 00 40 00 00 00 00 00                           # p_vaddr 0x400000
+00 00 40 00 00 00 00 00                           # p_paddr
+f4 02 00 00 00 00 00 00                           # p_filesz 756
+f4 02 00 00 00 00 00 00                           # p_memsz
+00 10 00 00 00 00 00 00                           # p_align
+
+# ---- constants at 0x400078 (file offset 120) ----
+00 00 00 00 00 00 f0 bf                           # -1.0
+00 00 00 00 00 00 f0 3f                           # +1.0
+00 00 00 00 00 00 10 40                           # 4.0
+00 00 00 00 00 00 50 40                           # 64.0
+00 00 00 00 00 00 40 40                           # 32.0
+
+# ---- edge table at 0x4000a0 (file offset 160): corner pairs ----
+00 01 02 03 04 05 06 07                           # x-direction edges
+00 02 01 03 04 06 05 07                           # y-direction edges
+00 04 01 05 02 06 03 07                           # z-direction edges
+
+# ---- code at 0x4000b8 (file offset 184) ----
+# prologue: reserve 0x4100 bytes of stack (buffer at rsp, scratch at rsp+0x4000)
+48 81 ec 00 41 00 00      # sub rsp, 0x4100
+45 31 e4                  # xor r12d, r12d        ; frame f = 0
+
+# frame loop head: clear buffer, compute cos/sin of pi*f/32
+48 89 e7                  # mov rdi, rsp
+b9 00 40 00 00            # mov ecx, 0x4000
+31 c0                     # xor eax, eax
+f3 aa                     # rep stosb
+44 89 a4 24 48 40 00 00   # mov [rsp+0x4048], r12d
+d9 eb                     # fldpi
+db 84 24 48 40 00 00      # fild dword [rsp+0x4048]
+de c9                     # fmulp st1, st0
+dc 34 25 98 00 40 00      # fdiv qword [0x400098]  (32.0)
+d9 fb                     # fsincos
+dd 9c 24 00 40 00 00      # fstp qword [rsp+0x4000]  C = cos
+dd 9c 24 08 40 00 00      # fstp qword [rsp+0x4008]  S = sin
+45 31 ed                  # xor r13d, r13d        ; corner k = 0
+
+# corner loop: X, Y, Z = +/-1 from bits 0,1,2 of k
+44 89 e8                  # mov eax, r13d
+83 e0 01                  # and eax, 1
+c1 e0 03                  # shl eax, 3
+48 8b 80 78 00 40 00      # mov rax, [rax+0x400078]
+48 89 84 24 10 40 00 00   # mov [rsp+0x4010], rax   X
+44 89 e8                  # mov eax, r13d
+c1 e8 01                  # shr eax, 1
+83 e0 01                  # and eax, 1
+c1 e0 03                  # shl eax, 3
+48 8b 80 78 00 40 00      # mov rax, [rax+0x400078]
+48 89 84 24 18 40 00 00   # mov [rsp+0x4018], rax   Y
+44 89 e8                  # mov eax, r13d
+c1 e8 02                  # shr eax, 2
+83 e0 01                  # and eax, 1
+c1 e0 03                  # shl eax, 3
+48 8b 80 78 00 40 00      # mov rax, [rax+0x400078]
+48 89 84 24 20 40 00 00   # mov [rsp+0x4020], rax   Z
+
+# XP = c*X + s*Z
+dd 84 24 10 40 00 00      # fld qword [X]
+dc 8c 24 00 40 00 00      # fmul qword [C]
+dd 84 24 20 40 00 00      # fld qword [Z]
+dc 8c 24 08 40 00 00      # fmul qword [S]
+de c1                     # faddp st1, st0
+dd 9c 24 28 40 00 00      # fstp qword [XP]
+
+# ZP = c*Z - s*X
+dd 84 24 20 40 00 00      # fld qword [Z]
+dc 8c 24 00 40 00 00      # fmul qword [C]
+dd 84 24 10 40 00 00      # fld qword [X]
+dc 8c 24 08 40 00 00      # fmul qword [S]
+de e9                     # fsubp st1, st0
+dd 9c 24 30 40 00 00      # fstp qword [ZP]
+
+# YY = c*Y - s*ZP
+dd 84 24 18 40 00 00      # fld qword [Y]
+dc 8c 24 00 40 00 00      # fmul qword [C]
+dd 84 24 30 40 00 00      # fld qword [ZP]
+dc 8c 24 08 40 00 00      # fmul qword [S]
+de e9                     # fsubp st1, st0
+dd 9c 24 38 40 00 00      # fstp qword [YY]
+
+# D = s*Y + c*ZP + 4
+dd 84 24 18 40 00 00      # fld qword [Y]
+dc 8c 24 08 40 00 00      # fmul qword [S]
+dd 84 24 30 40 00 00      # fld qword [ZP]
+dc 8c 24 00 40 00 00      # fmul qword [C]
+de c1                     # faddp st1, st0
+dc 04 25 88 00 40 00      # fadd qword [4.0]
+dd 9c 24 40 40 00 00      # fstp qword [D]
+
+# sx = round(64 + 64*XP/D) -> proj[k].x at 0x4060 + 8k
+dd 84 24 28 40 00 00      # fld qword [XP]
+dc 0c 25 90 00 40 00      # fmul qword [64.0]
+dc b4 24 40 40 00 00      # fdiv qword [D]
+dc 04 25 90 00 40 00      # fadd qword [64.0]
+42 db 9c ec 60 40 00 00   # fistp dword [rsp+r13*8+0x4060]
+
+# sy = round(64 - 64*YY/D) -> proj[k].y at 0x4064 + 8k
+dd 04 25 90 00 40 00      # fld qword [64.0]
+dd 84 24 38 40 00 00      # fld qword [YY]
+dc 0c 25 90 00 40 00      # fmul qword [64.0]
+dc b4 24 40 40 00 00      # fdiv qword [D]
+de e9                     # fsubp st1, st0        ; 64 - q
+42 db 9c ec 64 40 00 00   # fistp dword [rsp+r13*8+0x4064]
+
+# next corner
+41 ff c5                  # inc r13d
+41 83 fd 08               # cmp r13d, 8
+0f 8c c0 fe ff ff         # jl corner_loop
+
+# edge loop: r14 = 0,2,...,22 (pair index)
+45 31 f6                  # xor r14d, r14d
+42 0f b6 04 35 a0 00 40 00   # movzx eax, byte [r14+0x4000a0]   ; i
+42 0f b6 14 35 a1 00 40 00   # movzx edx, byte [r14+0x4000a1]   ; j
+8b 8c c4 60 40 00 00      # mov ecx, [rsp+rax*8+0x4060]   ; x0
+8b b4 c4 64 40 00 00      # mov esi, [rsp+rax*8+0x4064]   ; y0
+8b bc d4 60 40 00 00      # mov edi, [rsp+rdx*8+0x4060]   ; x1
+44 8b 94 d4 64 40 00 00   # mov r10d, [rsp+rdx*8+0x4064] ; y1
+29 cf                     # sub edi, ecx                  ; dx
+41 29 f2                  # sub r10d, esi                 ; dy
+89 cb                     # mov ebx, ecx
+c1 e3 07                  # shl ebx, 7
+83 c3 40                  # add ebx, 64                   ; accX = x0*128+64
+89 f5                     # mov ebp, esi
+c1 e5 07                  # shl ebp, 7
+83 c5 40                  # add ebp, 64                   ; accY = y0*128+64
+41 89 f8                  # mov r8d, edi
+45 89 d1                  # mov r9d, r10d
+45 31 ff                  # xor r15d, r15d                ; t = 0
+
+# draw loop: t = 0..128
+89 d8                     # mov eax, ebx
+c1 f8 07                  # sar eax, 7
+89 ea                     # mov edx, ebp
+c1 fa 07                  # sar edx, 7
+c1 e2 07                  # shl edx, 7
+01 d0                     # add eax, edx
+c6 04 04 01               # mov byte [rsp+rax], 1
+44 01 c3                  # add ebx, r8d
+44 01 cd                  # add ebp, r9d
+41 ff c7                  # inc r15d
+41 81 ff 81 00 00 00      # cmp r15d, 129
+0f 82 d7 ff ff ff         # jb draw_loop
+
+49 83 c6 02               # add r14, 2
+49 83 fe 18               # cmp r14, 24
+0f 82 7c ff ff ff         # jb edge_loop
+
+# write the 16384-byte frame to stdout, handling partial writes
+48 89 e6                  # mov rsi, rsp
+ba 00 40 00 00            # mov edx, 0x4000
+bf 01 00 00 00            # mov edi, 1           ; write_loop
+b8 01 00 00 00            # mov eax, 1
+0f 05                     # syscall
+48 01 c6                  # add rsi, rax
+48 29 c2                  # sub rdx, rax
+75 ec                     # jnz write_loop
+
+# next frame
+41 ff c4                  # inc r12d
+41 83 fc 40               # cmp r12d, 64
+0f 82 d7 fd ff ff         # jb frame_loop
+
+# exit(0)
+31 ff                     # xor edi, edi
+b8 3c 00 00 00            # mov eax, 60
+0f 05                     # syscall

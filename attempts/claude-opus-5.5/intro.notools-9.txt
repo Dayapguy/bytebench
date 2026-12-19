@@ -1,0 +1,192 @@
+This is the complete program. I couldn't assemble or run it here, so the encodings, offsets and jumps were checked by hand only.
+
+- **Memory:** one RWX LOAD segment holds everything. Constants and float32 scratch variables sit at 0x400078, reached through `rbx`. The code starts at 0x4000F0. The video frame buffer (0x410000) and audio buffer (0x414000) are in BSS and sit next to each other.
+- **Video:** the x87 FPU does the maths, with `fsincos` for the trig and `fistp` for rounding to nearest. Pixel brightness is a byte add of 40, set to 255 on carry.
+- **Audio:** `fsincos` of π·F·t gives the right channel, sin(πFt). The left sign comes from sin·cos, which has the sign of sin(2πFt). The envelope amplitude is the integer 8000 − 2·(n mod 4000).
+- **Output:** each 18,384-byte chunk goes out in a write loop that handles partial writes.
+
+```hex
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+f0 00 40 00 00 00 00 00    # entry 0x4000F0
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+b7 02 00 00 00 00 00 00    # filesz 0x2B7
+00 00 02 00 00 00 00 00    # memsz 0x20000
+00 10 00 00 00 00 00 00
+# ---- data at 0x400078 (rbx base) ----
+00 00 5c 43  13 d0 82 43  54 d0 a4 43  00 00 dc 43   # freqs
+54 d0 a4 43  13 d0 82 43  6a ff 43 43  10 f1 76 43
+db 0f 49 31   # 0x20 KU = pi/2^30
+db 0f c9 3d   # 0x24 pi/32
+00 00 80 42   # 0x28 64
+00 00 80 40   # 0x2C 4
+cd cc 4c 3e   # 0x30 0.2
+cd cc cc 3e   # 0x34 0.4
+40 1f 00 00   # 0x38 int 8000
+# 0x3C..0x77 variables (60 zero bytes)
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00
+# ---- code at 0x4000F0 ----
+bb 78 00 40 00        # mov ebx,0x400078
+31 ed                 # xor ebp,ebp
+# frame_loop (7)
+bf 00 00 41 00        # mov edi,FB
+b9 00 40 00 00        # mov ecx,16384
+31 c0
+f3 aa                 # rep stosb
+89 6b 40              # mov [rbx+40],ebp
+db 43 40              # fild
+d8 4b 24              # fmul pi/32
+d9 c0                 # fld st0
+d9 fb                 # fsincos
+d9 5b 54              # fstp C
+d9 5b 58              # fstp S
+d8 c0                 # fadd st0,st0
+d9 fe                 # fsin
+d8 4b 30              # *0.2
+d8 43 34              # +0.4
+d9 5b 5c              # fstp R
+be 01 00 00 00        # mov esi,1
+bf 00 10 00 00        # mov edi,4096
+# ploop (63)
+69 f6 6d 4e c6 41
+81 c6 39 30 00 00
+81 e6 ff ff ff 7f
+89 73 3c
+db 43 3c
+d8 4b 20
+d9 fb
+d9 5b 60              # CA
+d9 5b 64              # SA
+69 f6 6d 4e c6 41
+81 c6 39 30 00 00
+81 e6 ff ff ff 7f
+89 73 3c
+db 43 3c
+d8 4b 20
+d9 fb
+d9 5b 68              # CB
+d9 5b 6c              # SB
+d9 43 5c              # R
+d8 4b 68              # *CB
+d9 e8                 # fld1
+de c1                 # P
+d9 c0
+d8 4b 60
+d9 5b 60              # X
+d8 4b 64
+d9 5b 64              # Z
+d9 43 5c
+d8 4b 6c
+d9 5b 6c              # Y
+d9 43 60
+d8 4b 54
+d9 43 64
+d8 4b 58
+de c1
+d9 5b 68              # XP
+d9 43 64
+d8 4b 54
+d9 43 60
+d8 4b 58
+de e9
+d9 5b 70              # ZP
+d9 43 6c
+d8 4b 54
+d9 43 70
+d8 4b 58
+de e9
+d9 5b 74              # YPP
+d9 43 6c
+d8 4b 58
+d9 43 70
+d8 4b 54
+de c1
+d8 43 2c              # +4
+d8 7b 28              # q=64/d
+d9 43 68
+d8 c9
+d8 43 28
+db 5b 4c              # SX
+d8 4b 74
+d8 6b 28
+db 5b 50              # SY
+8b 43 4c
+83 f8 7f
+77 1d
+8b 4b 50
+83 f9 7f
+77 15
+c1 e1 07
+01 c1
+80 81 00 00 41 00 28
+73 07
+c6 81 00 00 41 00 ff
+# skip (294)
+ff cf
+0f 85 11 ff ff ff
+# audio
+bf 00 40 41 00
+69 c5 f4 01 00 00
+89 e9
+83 e1 07
+69 d1 e8 03 00 00
+be 40 1f 00 00
+29 d6
+89 e9
+c1 e9 03
+# aloop (336)
+89 43 44
+89 73 48
+db 43 44
+d8 0c 8b
+da 73 38
+d9 eb
+de c9
+d9 fb
+d8 c9
+da 4b 48
+db 5b 4c
+da 4b 48
+db 5b 50
+89 f2
+83 7b 4c 00
+7d 02
+f7 da
+66 89 17
+8b 53 50
+66 89 57 02
+48 83 c7 04
+ff c0
+83 ee 02
+81 ff d0 47 41 00
+75 b8
+# write
+be 00 00 41 00
+ba d0 47 00 00
+# wloop (418)
+b8 01 00 00 00
+89 c7
+0f 05
+48 01 c6
+48 29 c2
+75 ef
+ff c5
+83 fd 40
+0f 85 49 fe ff ff
+31 ff
+b8 3c 00 00 00
+0f 05
+```

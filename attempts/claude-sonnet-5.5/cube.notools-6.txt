@@ -1,0 +1,91 @@
+```hex
+# Rotating wireframe cube, 64 frames of 128x128 bytes. x87 math, 256-step line sampling.
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+84 00 40 00 00 00 00 00    # entry 0x400084
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+cb 01 00 00 00 00 00 00    # filesz 0x1cb
+00 52 00 00 00 00 00 00    # memsz 0x5200
+00 10 00 00 00 00 00 00
+# ---- edge table at 0x78 ----
+01 23 45 67 02 13 46 57 04 15 26 37
+# ---- code at 0x84 ----
+bd 00 10 40 00             # mov ebp,0x401000
+c7 45 28 04 00 00 00       # [4]=4
+c7 45 2c 40 00 00 00       # [64]
+c7 45 70 20 00 00 00       # [32]
+# frame_loop:
+48 8d bd 00 01 00 00       # lea rdi,[rbp+0x100]
+b9 00 40 00 00             # mov ecx,16384
+31 c0
+f3 aa
+db 45 1c                   # fild frame
+d9 eb                      # fldpi
+de c9                      # fmulp
+da 75 70                   # fidiv 32
+d9 fb                      # fsincos
+dd 5d 00                   # c
+dd 5d 08                   # s
+31 f6                      # xor esi,esi
+# corner_loop:
+89 f2
+48 8d 7d 10
+6a 03 59
+89 d0 83 e0 01 8d 44 00 ff ab d1 ea e2 f2
+db 45 10 dc 4d 00 db 45 18 dc 4d 08 de c1
+db 45 18 dc 4d 00 db 45 10 dc 4d 08 de e9
+d9 c0 dc 4d 08 db 45 14 dc 4d 00 de e1
+db 45 14 dc 4d 08 d9 ca dc 4d 00 de c2
+d9 c9 da 45 28 d9 e8 de f1 dc c9 de ca
+da 4d 2c d9 e0 db 5c b5 50
+da 4d 2c db 5c b5 30
+ff c6 83 fe 08 72 8f
+be 78 00 40 00
+# edge_loop:
+ac
+89 c2
+c1 ea 04
+83 e0 0f
+8b 5c 95 30
+8b 4c 85 30
+29 d9
+c1 e1 08
+89 4d 20
+c1 e3 10
+81 c3 00 80 40 00
+8b 54 95 50
+8b 4c 85 50
+29 d1
+c1 e1 08
+89 4d 24
+c1 e2 10
+81 c2 00 80 40 00
+b9 00 01 00 00
+# inner:
+89 d8 c1 e8 10 89 d7 c1 ef 10 c1 e7 07 01 f8
+c6 84 05 00 01 00 00 01
+03 5d 20 03 55 24 e2 e1
+40 80 fe 84
+75 9b
+# write
+b8 01 00 00 00
+bf 01 00 00 00
+48 8d b5 00 01 00 00
+ba 00 40 00 00
+0f 05
+ff 45 1c
+83 7d 1c 40
+0f 82 dc fe ff ff
+31 ff
+b8 3c 00 00 00
+0f 05
+```

@@ -1,0 +1,152 @@
+# ELF header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# program header
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+80 02 00 00 00 00 00 00
+00 60 00 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# code at 0x78
+bd 80 10 40 00          # mov ebp, vars+128
+bb 2c 02 40 00          # mov ebx, consts
+# FRAME (0x82)
+db 45 28                # fild dword [rbp+0x28]
+d9 eb                   # fldpi
+de c9                   # fmulp
+da 73 50                # fidiv dword [rbx+0x50]
+d9 fb                   # fsincos
+dd 5d 80                # fstp [A0]=c
+dd 5d 90                # fstp [A2]=s
+f2 0f 10 45 80          # movsd xmm0,c
+f2 0f 10 4d 90          # movsd xmm1,s
+f2 0f 10 d0
+f2 0f 59 d1             # xmm2 = sc
+f2 0f 10 d9
+f2 0f 59 d9             # xmm3 = s2
+f2 0f 10 e0
+f2 0f 59 e0             # xmm4 = c2
+66 0f 57 ed
+f2 0f 5c ea             # xmm5 = -sc
+f2 0f 11 5d 98          # B0 = s2
+f2 0f 11 45 a0          # B1 = c
+f2 0f 11 6d a8          # B2 = -sc
+f2 0f 11 6d b0          # C0 = -sc
+f2 0f 11 4d b8          # C1 = s
+f2 0f 11 65 c0          # C2 = c2
+31 f6                   # xor esi,esi
+# AXIS
+31 c0
+f2 0f 10 54 f5 b0
+f2 0f 10 e2
+f2 0f 59 63 20
+f2 0f 11 64 f5 c8
+f2 0f 10 1b
+66 0f 2f 53 18
+72 0c
+66 0f 2f 53 10
+76 42
+f2 0f 10 5b 08
+f2 0f 10 eb
+f2 0f 5c ec
+f2 0f 11 6c f5 e0
+f2 0f 10 6c f5 98
+f2 0f 5c 6c f5 80
+f2 0f 5c ea
+f2 0f 59 eb
+f2 0f 59 6b 28
+66 0f 57 f6
+f2 0f 5f ee
+f2 0f 59 6b 30
+f2 0f 58 6b 38
+f2 0f 2d c5
+89 44 f5 10
+ff c6
+83 fe 03
+72 8a
+# pixel loop
+31 ff
+89 f8
+83 e0 7f
+83 e8 40
+f2 0f 2a c0
+f2 0f 59 43 40
+89 f8
+c1 e8 07
+f7 d8
+83 c0 40
+f2 0f 2a c8
+f2 0f 59 4b 40
+31 f6
+# DL
+f2 0f 10 54 f5 80
+f2 0f 59 d0
+f2 0f 10 5c f5 98
+f2 0f 59 d9
+f2 0f 58 d3
+f2 0f 58 54 f5 b0
+f2 0f 11 54 f5 f8
+ff c6
+83 fe 03
+72 d5
+31 f6
+# JL
+8b 44 f5 10
+85 c0
+74 32
+f2 0f 10 54 f5 e0
+f2 0f 5e 54 f5 f8
+31 c9
+# KL
+f2 0f 10 5c cd f8
+f2 0f 59 da
+f2 0f 58 5c cd c8
+f2 0f 59 db
+66 0f 2f 5b 48
+77 09
+ff c1
+83 f9 03
+72 de
+eb 09
+# JN
+ff c6
+83 fe 03
+72 bf
+31 c0
+# STORE
+88 87 00 20 40 00
+ff c7
+81 ff 00 40 00 00
+0f 82 56 ff ff ff
+# write frame
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 20 40 00
+ba 00 40 00 00
+0f 05
+ff 45 28
+83 7d 28 40
+0f 82 5f fe ff ff
+31 ff
+b8 3c 00 00 00
+0f 05
+# constants at 0x22c
+00 00 00 00 00 00 f0 3f   # 1.0
+00 00 00 00 00 00 f0 bf   # -1.0
+00 00 00 00 00 00 d0 3f   # 0.25
+00 00 00 00 00 00 d0 bf   # -0.25
+00 00 00 00 00 00 10 c0   # -4.0
+1c 33 90 45 a7 79 e2 3f   # 1/sqrt3
+00 00 00 00 00 e0 6a 40   # 215
+00 00 00 00 00 00 44 40   # 40
+00 00 00 00 00 00 90 3f   # 1/64
+00 00 00 00 00 40 f0 3f   # 1.015625
+20 00 00 00 00 00 00 00   # 32

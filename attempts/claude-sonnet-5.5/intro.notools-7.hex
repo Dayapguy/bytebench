@@ -1,0 +1,191 @@
+# Intro: 4096-particle torus + arpeggio. x87 FPU math. Not run or checked (one attempt, no tools).
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+# ---- program header: RWX, filesz 0x278, memsz 0x20000 ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+78 02 00 00 00 00 00 00
+00 00 02 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# ---- code at 0x78 ----
+bd 4c 02 40 00            # mov ebp,data
+bb 00 00 41 00            # mov ebx,0x410000
+# frame (0x82):
+bf 00 00 41 00            # mov edi,0x410000
+31 c0                     # xor eax,eax
+b9 00 08 00 00            # mov ecx,2048
+f3 48 ab                  # rep stosq
+db 45 50                  # fild f
+d9 eb                     # fldpi
+de c9                     # fmulp
+da 75 0c                  # fidiv 32
+d9 c0                     # fld st0
+d8 c0                     # fadd st0,st0
+d9 fe                     # fsin
+da 45 10                  # fiadd 2
+da 75 14                  # fidiv 5
+dd 5d 40                  # fstp r
+d9 fb                     # fsincos
+dd 5d 30                  # fstp c
+dd 5d 38                  # fstp s
+be 01 00 00 00            # mov esi,1
+bf 00 10 00 00            # mov edi,4096
+# P loop (0xbc): angle a
+69 f6 6d 4e c6 41
+81 c6 39 30 00 00
+81 e6 ff ff ff 7f
+89 75 54
+db 45 54
+d9 eb
+de c9
+da 75 08
+d9 fb
+# angle b
+69 f6 6d 4e c6 41
+81 c6 39 30 00 00
+81 e6 ff ff ff 7f
+89 75 54
+db 45 54
+d9 eb
+de c9
+da 75 08
+d9 fb
+# geometry
+dc 4d 40
+d9 e8
+de c1
+d9 c9
+dc 4d 40
+d9 c9
+dc ca
+de cb
+# rotation 1
+d9 c1
+dc 4d 30
+d9 c3
+dc 4d 38
+de c1
+d9 ca
+dc 4d 38
+d9 e0
+d9 cb
+dc 4d 30
+de c3
+# rotation 2
+d9 c0
+dc 4d 38
+d9 c3
+dc 4d 30
+de c1
+d9 c9
+dc 4d 30
+d9 cb
+dc 4d 38
+d9 e0
+de c3
+# projection
+da 45 04
+d9 c1
+d8 f1
+da 4d 00
+da 45 00
+db 5d 58
+d9 c2
+d8 f1
+da 4d 00
+d9 e0
+da 45 00
+db 5d 5c
+dd d8
+dd d8
+dd d8
+# pixel
+8b 45 58
+8b 55 5c
+3d 80 00 00 00
+73 17
+81 fa 80 00 00 00
+73 0f
+c1 e2 07
+01 c2
+80 04 13 28
+73 04
+c6 04 13 ff
+ff cf
+0f 85 27 ff ff ff
+# audio frequency (0x195)
+8b 45 50
+c1 e8 03
+0f be 44 05 24
+89 45 54
+db 45 54
+da 75 18
+d9 f0
+d9 e8
+de c1
+da 4d 1c
+dd 5d 48
+# audio loop init
+8b 45 50
+44 69 c0 f4 01 00 00
+83 e0 07
+69 c0 e8 03 00 00
+41 b9 40 1f 00 00
+41 29 c1
+bf 00 40 41 00
+# L loop (0x1d6)
+44 89 45 60
+44 89 4d 64
+dd 45 48
+da 4d 60
+d9 eb
+de c9
+da 75 20
+d9 fb
+d8 c9
+dd 5d 68
+da 4d 64
+db 5d 70
+44 89 c8
+48 83 7d 68 00
+7d 02
+f7 d8
+66 89 07
+8b 45 70
+66 89 47 02
+83 c7 04
+41 ff c0
+41 83 e9 02
+81 ff d0 47 41 00
+75 b6
+# write
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 00 41 00
+ba d0 47 00 00
+0f 05
+ff 45 50
+83 7d 50 40
+0f 85 3f fe ff ff
+31 ff
+b8 3c 00 00 00
+0f 05
+# ---- data at 0x24c ----
+40 00 00 00
+04 00 00 00
+00 00 00 40
+20 00 00 00
+02 00 00 00
+05 00 00 00
+0c 00 00 00
+dc 00 00 00
+40 1f 00 00
+00 03 07 0c 07 03 fe 02
