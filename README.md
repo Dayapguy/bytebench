@@ -15,6 +15,7 @@ the agent.
 |---|---|
 | `check prog.hex` | ELF header and segment errors in plain words, plus objdump's decoding of each instruction **next to the agent's own comment for that line**, so intent and reality sit side by side |
 | `lint prog.hex` | Bugs found **without running**, like a type checker: rcx/r11 read after a syscall destroyed them, rax not reloaded between syscalls, `ret` with an unbalanced stack or from the entry point, misaligned `movaps`-style SSE access, stores into a read-only segment, syscall buffers outside mapped memory, branches out of the code. See [Static checks](#static-checks) |
+| `labels prog.hex [--table] [--infer]` | Checks offsets against labels written in comments: `# @loop:` marks an address, and `# jnz @loop` (or `@table+8` next to a RIP-relative `lea`) says where that line must go. Reports every jump, call or address that misses, by how many bytes. The bytes are still typed by hand: labels never produce a byte. `--infer` also reads plain `loop:` / `jnz loop` comments |
 | `run prog.hex [--trace] [--stdin FILE]` | Exit status, or for a crash: the signal and what it usually means, the faulting instruction, its hex line, the fault address, the registers and the memory map. A timeout shows where the loop was stuck. `--trace` logs system calls; short text output is printed |
 | `score prog.hex --task cube` | PASS/FAIL (and TIGHT when within the task's tight size limit), per-frame scores against a reference renderer, and `frames.png` (the agent's frames, the reference and a coloured overlay). For `calc` and `json`: lines right per group, the first wrong lines with the expected answers, and each group's input and output files. For `render`: scenes right, and per scene the input, both pictures and a comparison PNG |
 | `rank` | Scores every `attempts/<agent>/<task>[.variant].hex`, ranks passing programs by size and adds a pass-rate table for repeated runs; `--write LEADERBOARD.md` saves it |
@@ -53,6 +54,29 @@ is followed only the way it goes, and jump tables (`mov r9d,[rdx*4+TABLE]`,
 then `jmp r9`) are followed through their entries. Every main solution (`attempts/*/<task>.hex`) lints clean, and
 `tests/test_lint.py` holds one small broken program per check. The tests also
 run the ones that crash, to confirm the real run agrees.
+
+### Labels: checking offsets, not computing them
+
+The `.hex` format has no labels, so every jump, call and RIP-relative
+address is a number the author works out by hand, and inserting one
+instruction silently breaks every offset that crosses it. `labels` lets the
+author say in a comment where each one should go, and checks it:
+
+```text
+# @loop:
+ff c9                 # dec ecx
+75 fc                 # jnz @loop
+48 8d 35 f1 ff ff ff  # lea rsi,[rip-0xf]  @loop+1
+```
+
+Each line that mentions `@name` must hold an instruction whose branch
+target, RIP-relative address or absolute address is that label (plus the
+offset, if one is given). Otherwise `labels` says where it really goes and
+by how many bytes it misses. It does not say which bytes to type.
+On two real Haiku lisp drafts read with `--infer` (their plain
+`name:` / `jne name` comments): the passing 4,640-byte program has 251
+references and 0 problems; the abandoned one has 122 problems, its unfilled
+and stale offsets.
 
 ## Tasks
 
