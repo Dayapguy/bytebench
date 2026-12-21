@@ -371,10 +371,25 @@ class Linter:
         top = self.elf.entry
         regs = {r: ("c", 0) for r in GPR}    # Linux zeroes the registers at entry
         regs["rsp"] = ("s", 0)
-        self.align = {top: 0}                # entry rsp mod 16, per function (None: varies)
+        # Two passes. A call resumes as soon as its callee has one return, so the
+        # first pass can follow paths built on half a summary (one that says
+        # rcx = 3, say, when another return leaves rcx unknown) and report things
+        # that are not true. It is only used to complete the summaries; the second
+        # pass starts from them, and its findings are the ones kept.
         self.summary = {}                    # function -> registers at its returns
+        self._explore(top, regs)
+        self.findings, self.memory, self.aligned, self.mapped = {}, [], [], []
+        self.reached, self.functions = set(), set()
+        self._explore(top, regs)
+        self._check_memory()
+        self._check_alignment()
+        self._check_overlap()
+        return self
+
+    def _explore(self, top, regs):
+        self.align = {top: 0}                # entry rsp mod 16, per function (None: varies)
         self.waiting = {}                    # function -> call points to resume
-        self.states = {(top, top): State(regs, {})}
+        self.states = {(top, top): State(dict(regs), {})}
         self.work = [(top, top)]
         visits = 0
         while self.work:
@@ -385,10 +400,6 @@ class Linter:
             point = self.work.pop()
             for nxt, new in self.step(point[0], point[1], self.states[point].copy()):
                 self._arrive(nxt, new)
-        self._check_memory()
-        self._check_alignment()
-        self._check_overlap()
-        return self
 
     def _arrive(self, point, new):
         old = self.states.get(point)

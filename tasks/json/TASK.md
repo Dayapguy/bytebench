@@ -105,6 +105,8 @@ program, with 5 seconds allowed.
 
     python3 -m bytebench check  json.hex                       # header errors + decoded listing next to your comments
     python3 -m bytebench run    json.hex --stdin in.txt --trace   # run it on an input file; crash = instruction, registers, syscalls
+    python3 -m bytebench run    json.hex --stdin tests/ --task json  # run once per file in tests/ and compare each
+                                                               # output with the reference answers (first wrong lines)
     python3 -m bytebench score  json.hex --task json --out out    # pass/fail per group, the first wrong lines, and
                                                                # out/<group>.in .expected .got for each group
 

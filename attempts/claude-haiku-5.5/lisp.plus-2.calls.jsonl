@@ -1,0 +1,30 @@
+{"time": 1797644999.6, "argv": ["--help"], "exit": null}
+{"time": 1797645489.3, "argv": ["check", "lisp.hex"], "exit": 1}
+{"time": 1797645501.1, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797645593.4, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645597.5, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645620.5, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645851.9, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797645855.4, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645864.3, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645988.1, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797645989.5, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645995.4, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797646003.2, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797646016.3, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797646056.7, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797646252.4, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797646260.7, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797646269.5, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797646287.2, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797646288.7, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797646365.9, "argv": ["labels", "lisp.hex"], "exit": 0}
+{"time": 1797646373.5, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797646381.3, "argv": ["lint", "lisp.hex"], "exit": 0, "lint": [0, 4]}
+{"time": 1797646382.7, "argv": ["run", "lisp.hex", "--stdin"], "exit": null}
+{"time": 1797646389.4, "argv": ["run", "lisp.hex", "--stdin", "tests/smoke.lisp"], "exit": 1}
+{"time": 1797646457.8, "argv": ["labels", "lisp.hex"], "exit": 0}
+{"time": 1797646463.3, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797646464.9, "argv": ["run", "lisp.hex", "--stdin", "tests/smoke.lisp"], "exit": 0}
+{"time": 1797646490.6, "argv": ["run", "lisp.hex", "--stdin", "tests/", "--task", "lisp"], "exit": 0}
+{"time": 1797646497.4, "argv": ["score", "lisp.hex", "--task", "lisp", "--out", "out"], "exit": 0, "passed": true, "right": 230}

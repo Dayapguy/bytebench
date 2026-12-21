@@ -1,0 +1,22 @@
+{"time": 1797645388.6, "argv": ["--help"], "exit": null}
+{"time": 1797645497.5, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645500.2, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645559.6, "argv": ["labels", "lisp.hex"], "exit": null}
+{"time": 1797645562.8, "argv": ["labels", "lisp.hex"], "exit": null}
+{"time": 1797645565.5, "argv": ["check", "lisp.hex"], "exit": null}
+{"time": 1797645577.5, "argv": ["labels", "lisp.hex"], "exit": null}
+{"time": 1797645578.7, "argv": ["labels", "lisp.hex"], "exit": null}
+{"time": 1797645579.9, "argv": ["check", "lisp.hex"], "exit": null}
+{"time": 1797645609.3, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645612.7, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645614.2, "argv": ["check", "lisp.hex"], "exit": 1}
+{"time": 1797645630.2, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645635.7, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645707.1, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645749.3, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645944.1, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797645985.3, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797646099.6, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797646119.0, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797646307.8, "argv": ["labels", "lisp.hex"], "exit": 1}
+{"time": 1797646340.7, "argv": ["check", "lisp.hex"], "exit": 0}

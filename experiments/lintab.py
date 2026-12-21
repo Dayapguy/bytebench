@@ -1,6 +1,6 @@
 """Does `lint` help? A/B runs of agents on one task, with and without the lint tool.
 
-    python3 experiments/lintab.py prepare ROOT ARM MODEL N    # ARM: lint | nolint | blind | static
+    python3 experiments/lintab.py prepare ROOT ARM MODEL N    # ARM: lint | nolint | blind | static | plus
     python3 experiments/lintab.py collect ROOT [--copy]       # table; --copy saves into attempts/
 
 The task is json unless BYTEBENCH_TASK names another stdin task (e.g. lisp).
@@ -11,7 +11,8 @@ nolint arm the lint command is removed. The blind and static arms test
 writing without running: blind has no tools at all, static has only `check`
 and `lint`, which never run the program. Every tool call is appended to
 calls.jsonl by the tool itself, so the numbers below come from the log, not
-from what the agent reports.
+from what the agent reports. The plus arm is the lint arm with every later
+tool (labels, batch run); its prompt adds planning advice.
 """
 
 import json
@@ -108,7 +109,7 @@ def prepare(root, arm, model, n):
         source = source.replace("import os\n", "import os\nimport re\n", 1)
     with open(os.path.join(ROOT, "tasks", TASK, "TASK.md"), encoding="utf-8") as handle:
         task = handle.read()
-    if arm == "lint":
+    if arm in ("lint", "plus"):
         task = task.replace(
             "    python3 -m bytebench run ",
             f"    python3 -m bytebench lint   {TASK}.hex                       # static checks without "
@@ -116,7 +117,21 @@ def prepare(root, arm, model, n):
             "                                                               # jumps into the middle of "
             "an instruction, alignment, bad memory\n"
             "    python3 -m bytebench run ", 1)
-    else:
+    if arm == "plus":
+        task = task.replace(
+            "    python3 -m bytebench run ",
+            f"    python3 -m bytebench labels {TASK}.hex [--table]             # every jump, call or address "
+            "whose comment names a label\n"
+            "                                                               # (# @name: defines, @name refers) "
+            "but which lands elsewhere\n"
+            "    python3 -m bytebench run ", 1)
+    else:   # the tools the first runs had: no labels, no batch run
+        os.remove(os.path.join(work, "bytebench", "labels.py"))
+        source = re.sub(r'    p = sub.add_parser\("labels".*?set_defaults\(func=cmd_labels\)\n', "",
+                        source, flags=re.S)
+        task = re.sub(r"    python3 -m bytebench run .*--stdin tests/.*\n.*\n", "", task)
+        source = re.sub(r"    python3 -m bytebench run .*--stdin tests/.*\n", "", source)
+    if arm not in ("lint", "plus"):
         os.remove(os.path.join(work, "bytebench", "lint.py"))
         source = re.sub(r'    p = sub.add_parser\("lint".*?set_defaults\(func=cmd_lint\)\n', "",
                         source, flags=re.S)
@@ -179,7 +194,7 @@ def collect(root, copy=False):
     rows = []
     for name in sorted(os.listdir(root)):
         work = os.path.join(root, name)
-        match = re.fullmatch(r"(lint|nolint|blind|static)-(\w+)-(\d+)", name)
+        match = re.fullmatch(r"(lint|nolint|blind|static|plus)-(\w+)-(\d+)", name)
         if not match or not os.path.isdir(work):
             continue
         arm, model, n = match.groups()

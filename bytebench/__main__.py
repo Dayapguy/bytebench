@@ -3,6 +3,7 @@
     python3 -m bytebench check  prog.hex            headers + decoded listing
     python3 -m bytebench lint   prog.hex            static checks, without running
     python3 -m bytebench run    prog.hex [--trace]  run under ptrace, explain crashes
+    python3 -m bytebench run    prog.hex --stdin tests/ --task lisp   run every input, check answers
     python3 -m bytebench score  prog.hex --task cube [--out DIR]
     python3 -m bytebench score  prog.hex --task calc   (stdin task: public test lines)
     python3 -m bytebench build  prog.hex -o prog    write the raw executable
@@ -125,14 +126,22 @@ def describe_run(result, elf, sources, stdout_hint=True):
 
 
 def cmd_run(args):
+    if args.task:
+        module = io_module(args.task)
+        if not (hasattr(module, "answers") or hasattr(module, "answer")):
+            sys.exit(f"--task {args.task}: this task's output is not checked line by line "
+                     "(use score)")
     data, sources = _load(args.program)
     elf = elfcheck.Elf(data)
     if not elf.ok:
         print(elf.report())
         print("(running anyway)")
+    inputs = _inputs(args.stdin or [])
+    if len(inputs) > 1:
+        return _run_many(data, inputs, args)
     stdin = None
-    if args.stdin:
-        with open(args.stdin, "rb") as handle:
+    if inputs:
+        with open(inputs[0], "rb") as handle:
             stdin = handle.read()
     result = runner.run(data, timeout=args.timeout, trace_syscalls=args.trace, stdin=stdin)
     print(describe_run(result, elf, sources))
@@ -142,7 +151,86 @@ def cmd_run(args):
     if args.stdout:
         with open(args.stdout, "wb") as handle:
             handle.write(result["stdout"])
-    return 0 if result["exit_code"] == 0 else 1
+    right = True
+    if args.task and stdin is not None:
+        right = _compare(args.task, stdin, result["stdout"], args.show)[0]
+    return 0 if result["exit_code"] == 0 and right else 1
+
+
+# files that are outputs of earlier runs or scores, not inputs
+_NOT_INPUT = (".expected", ".got", ".json", ".hex", ".out")
+
+
+def _inputs(paths):
+    """Expand folders into the input files they hold (sorted), keep files as given."""
+    found = []
+    for path in paths:
+        if os.path.isdir(path):
+            found += sorted(os.path.join(path, name) for name in os.listdir(path)
+                            if os.path.isfile(os.path.join(path, name))
+                            and not name.endswith(_NOT_INPUT) and not name.startswith("."))
+        else:
+            found.append(path)
+    return found
+
+
+def expected_lines(task_name, text):
+    """The reference answers for one stdin input of a line-based task."""
+    module = io_module(task_name)
+    if hasattr(module, "answers"):          # whole-program tasks (lisp)
+        return module.answers(text)
+    return [module.answer(line) for line in text.splitlines()]
+
+
+def _compare(task_name, stdin, stdout, show):
+    """Print where the output differs from the reference; returns (all right, right, total)."""
+    try:
+        want = expected_lines(task_name, stdin.decode("utf-8", "replace"))
+    except RecursionError:
+        print("  not compared: this input recurses too deeply for the reference "
+              "(it is past the task's limits)")
+        return False, 0, 0
+    got = stdout.decode("utf-8", "replace").split("\n")
+    if got and got[-1] == "":
+        got.pop()
+    right = sum(1 for i, line in enumerate(want) if i < len(got) and got[i] == line)
+    extra = max(0, len(got) - len(want))
+    shown = 0
+    for i in range(max(len(want), len(got))):
+        w = want[i] if i < len(want) else "(no line)"
+        g = got[i] if i < len(got) else "(no line)"
+        if w != g and shown < show:
+            print(f"  line {i + 1}: expected {w!r}\n  {' ' * len(str(i + 1))}       got      {g!r}")
+            shown += 1
+    note = f", {extra} extra lines" if extra else ""
+    print(f"  {right}/{len(want)} lines right{note}")
+    return right == len(want) and not extra, right, len(want)
+
+
+def _run_many(data, inputs, args):
+    """Run every input once; one short report per input, then a summary."""
+    ok = 0
+    for path in inputs:
+        with open(path, "rb") as handle:
+            stdin = handle.read()
+        result = runner.run(data, timeout=args.timeout, stdin=stdin)
+        if result["timed_out"]:
+            status = f"timed out after {args.timeout:g} s"
+        elif result["signal"]:
+            status = f"crashed: {result['signal']}"
+        else:
+            status = f"exit {result['exit_code']}"
+        print(f"== {path}: {status}, {result['stdout_total']} bytes out")
+        good = result["exit_code"] == 0
+        if args.task:
+            good = _compare(args.task, stdin, result["stdout"], args.show)[0] and good
+        else:
+            out = result["stdout"][:600].decode("utf-8", "replace").rstrip("\n")
+            if out:
+                print("  " + out.replace("\n", "\n  "))
+        ok += good
+    print(f"{ok}/{len(inputs)} inputs ran clean" + (" and matched the reference" if args.task else ""))
+    return 0 if ok == len(inputs) else 1
 
 
 def io_module(task_name):
@@ -396,7 +484,13 @@ def main(argv=None):
         p.set_defaults(func=func)
         if name == "run":
             p.add_argument("--stdout", help="save the program's stdout to this file")
-            p.add_argument("--stdin", help="give the program this file on stdin")
+            p.add_argument("--stdin", nargs="+", metavar="FILE",
+                           help="give the program this file on stdin; with several files or a "
+                           "folder, run once per file and report each run briefly")
+            p.add_argument("--task", choices=sorted(n for n, t in TASKS.items()
+                                                    if t.get("kind") == "io"),
+                           help="also check the output against the task's reference answers")
+            p.add_argument("--show", type=int, default=5, help="wrong lines to show per input")
         else:
             p.add_argument("--task", default="cube", choices=sorted(TASKS))
             p.add_argument("--out", default="bytebench-out")

@@ -141,6 +141,8 @@ state, errors, mixed), each a separate run, printing about 250 lines in all.
 
     python3 -m bytebench check  lisp.hex                       # header errors + decoded listing next to your comments
     python3 -m bytebench run    lisp.hex --stdin prog.lisp --trace   # run it on an input file; crash = instruction, registers, syscalls
+    python3 -m bytebench run    lisp.hex --stdin tests/ --task lisp  # run once per file in tests/ and compare each
+                                                               # output with the reference answers (first wrong lines)
     python3 -m bytebench score  lisp.hex --task lisp --out out    # pass/fail per program, the first wrong lines, and
                                                                # out/<group>.in .expected .got for each program
 

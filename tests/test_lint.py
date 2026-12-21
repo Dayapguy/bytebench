@@ -43,6 +43,10 @@ DEAD_BRANCH = H("31d2" "83fa40" "7709") + EXIT0 + H("8a02") + EXIT0
 # the same: rax is 0, so "je" is always taken; two paths (ebx 0 or 1) meet before it
 MERGED_BRANCH = (H("488b0c24" "31c0" "31db" "4885c9" "7402" "ffc3" "4885c0" "7404" "488b4010")
                  + EXIT0)
+# f returns rcx = 3 on the path analysed first and rcx = rdx (unknown) on the other,
+# so after the call rcx is unknown: no error, even though one return alone says 3
+PARTIAL_SUMMARY = (H("0f31" "89c7" "e80c000000" "0fb601") + EXIT0
+                   + H("85ff" "7404" "4889d1" "c3" "b903000000" "c3"))
 # rdtsc gives an unknown index into a 2-entry jump table: exit, or a top-level ret
 JUMP_TABLE = (H("0f31" "83e001" "8b048586004000" "ffe0") + H("8e004000" "97004000")
               + EXIT0 + H("c3"))
@@ -91,6 +95,9 @@ class Lint(unittest.TestCase):
     def test_impossible_branch_is_not_followed(self):
         self.assertEqual(errors(DEAD_BRANCH), [])
         self.assertEqual(errors(MERGED_BRANCH), [])
+
+    def test_findings_come_from_complete_summaries(self):
+        self.assertEqual(errors(PARTIAL_SUMMARY), [])
 
     def test_jump_table_targets_are_followed(self):
         self.assertTrue(any("top level" in e for e in errors(JUMP_TABLE)))

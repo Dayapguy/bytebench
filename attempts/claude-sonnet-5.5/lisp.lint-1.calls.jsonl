@@ -1,0 +1,5 @@
+{"time": 1797645518.7, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797645521.2, "argv": ["lint", "lisp.hex"], "exit": 1, "lint": [2, 4]}
+{"time": 1797645529.9, "argv": ["score", "lisp.hex", "--task", "lisp", "--out", "out"], "exit": 1, "passed": false, "right": 191}
+{"time": 1797645551.1, "argv": ["check", "lisp.hex"], "exit": 0}
+{"time": 1797645564.3, "argv": ["score", "lisp.hex", "--task", "lisp", "--out", "out"], "exit": 0, "passed": true, "right": 230}

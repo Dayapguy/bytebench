@@ -16,7 +16,7 @@ the agent.
 | `check prog.hex` | ELF header and segment errors in plain words, plus objdump's decoding of each instruction **next to the agent's own comment for that line**, so intent and reality sit side by side |
 | `lint prog.hex` | Bugs found **without running**, like a type checker: rcx/r11 read after a syscall destroyed them, rax not reloaded between syscalls, `ret` with an unbalanced stack or from the entry point, misaligned `movaps`-style SSE access, stores into a read-only segment, syscall buffers outside mapped memory, branches out of the code. See [Static checks](#static-checks) |
 | `labels prog.hex [--table] [--infer]` | Checks offsets against labels written in comments: `# @loop:` marks an address, and `# jnz @loop` (or `@table+8` next to a RIP-relative `lea`) says where that line must go. Reports every jump, call or address that misses, by how many bytes. The bytes are still typed by hand: labels never produce a byte. `--infer` also reads plain `loop:` / `jnz loop` comments |
-| `run prog.hex [--trace] [--stdin FILE]` | Exit status, or for a crash: the signal and what it usually means, the faulting instruction, its hex line, the fault address, the registers and the memory map. A timeout shows where the loop was stuck. `--trace` logs system calls; short text output is printed |
+| `run prog.hex [--trace] [--stdin FILE]` | Exit status, or for a crash: the signal and what it usually means, the faulting instruction, its hex line, the fault address, the registers and the memory map. A timeout shows where the loop was stuck. `--trace` logs system calls; short text output is printed. With several files or a folder after `--stdin` it runs once per input, and `--task lisp` (or `calc`, `json`) shows the first lines that differ from the reference |
 | `score prog.hex --task cube` | PASS/FAIL (and TIGHT when within the task's tight size limit), per-frame scores against a reference renderer, and `frames.png` (the agent's frames, the reference and a coloured overlay). For `calc` and `json`: lines right per group, the first wrong lines with the expected answers, and each group's input and output files. For `render`: scenes right, and per scene the input, both pictures and a comparison PNG |
 | `rank` | Scores every `attempts/<agent>/<task>[.variant].hex`, ranks passing programs by size and adds a pass-rate table for repeated runs; `--write LEADERBOARD.md` saves it |
 
@@ -168,6 +168,17 @@ real 32-byte stack imbalance and a jump one byte into an instruction, plus a
 false error (a known `test` result was lost when two paths merged; fixed, with
 a test). So with feedback Haiku can write a 4.6 KB interpreter; what stops it is
 deciding to try and wiring up hundreds of offsets by hand.
+
+**More tools and Sonnet (lisp, 2026-12-19).** Three more Haiku runs also had
+`labels`, the multi-input `run`, and prompt advice to plan first, label every
+routine and keep a tests folder. Two passed on their first `score` run (3,973
+bytes, under the tight limit, and 4,165 bytes), each in under half an hour,
+against about 50 minutes for the pass above. The third wrote the whole program
+with its offsets still empty and stopped, with `labels` reporting 338 problems.
+Two Sonnet runs with the earlier tools both passed, at 2,222 and 2,605 bytes
+(both tight), in under 15 minutes each. All four passes score 1.0 on the hidden
+seed and on seeds 3–7. Three runs per arm is too few to call 2/3 better than
+1/3, and three things changed at once, so this does not say which one helped.
 
 Every picture scorer was calibrated before use. Correct implementations that differ in
 legitimate ways (float32, other rounding or fill rules, a sample of audio
