@@ -1,0 +1,4 @@
+run 1 FAIL 0/24 388 bytes: stage 1 = read stdin, parse size, PGM header + zero picture (no shading yet)
+run 2 FAIL 0/24 3967 bytes: full pipeline (parse, camera, normals, per-pixel nearest hit, shading, fog); mean pixel 0.27, next: fix shading/geometry
+run 3 FAIL 23/24 3967 bytes: barycentric u/w sign fix (swap CROSS operands); big-meshes-1 and big-meshes-3 time out (brute-force pixel x triangle loop)
+run 4 PASS 24/24 4551 bytes: per-triangle screen bbox (table at PR+0x1a0000, PR-stride) computed once, per-pixel bbox test before the ray test

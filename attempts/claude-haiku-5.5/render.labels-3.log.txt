@@ -1,0 +1,4 @@
+run 1 (blank example, baseline): FAIL, 0/24, 160 bytes, placeholder program only
+run 2: FAIL, 23/24 (big-meshes-1 timeout at row 190/192), 2785 bytes; full ray caster, per-pixel loop over all triangles
+run 3: FAIL, 7/24 (score 0.2917), 3937 bytes; triangle-major bbox phase (no timeouts); smooth/lights/fog/near/big-meshes/format groups failing
+run 4: PASS, 24/24 (score 1.0), 3939 bytes; fixed missing REX.B on u/v loads in ACCEPT (smooth/format wrong) and re-fixed 23 jump/RIP displacements after +2 bytes

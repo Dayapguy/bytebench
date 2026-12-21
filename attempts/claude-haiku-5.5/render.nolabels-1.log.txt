@@ -1,0 +1,4 @@
+run 1 | FAIL | 0/24 | 433 B | header+zero background, parses size, exits 0
+run 2 | FAIL | 21/24 | 5448 B | full shading (flat, smooth, lights, specular, fog); big meshes time out (full-screen raster per triangle)
+run 3 | FAIL | 17/24 | 6078 B | per-triangle screen bbox added; SIGSEGV on smooth-1 (do-while raster loop ran with out-of-range start bounds)
+run 4 | PASS | 24/24 | 6279 B | bbox bounds clamped to [0,W-1]/[0,W] and [0,H-1]/[0,H]; all scenes pass (mean pixel 0.998)

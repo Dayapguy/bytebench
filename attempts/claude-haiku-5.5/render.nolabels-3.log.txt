@@ -1,0 +1,3 @@
+run 1: FAIL, scenes right 0/24, size 129 bytes, baseline exit0 template (scenes fetched)
+run 2: FAIL, 0/24 scenes, mean pixel 0.021, size 3332 bytes, first full renderer (parse+camera+raycast+shade+output); all pixels wrong
+run 3: FAIL, 21/24 scenes right (big-meshes all TIMEOUT at 10s), size 3332 bytes; fixed VSUB call displacements (e1,e2) that made every ray miss

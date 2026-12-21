@@ -1,0 +1,818 @@
+# ELF header + program header
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+01 00 00 00
+07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+58 0d 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 10 00 00 00 00 00 00
+
+# _start
+bd 00 00 60 00
+c7 85 04 00 08 00 00 00 80 3f
+c7 85 08 00 08 00 cd cc cc 3d
+c7 85 0c 00 08 00 00 00 7f 43
+c7 85 10 00 08 00 00 00 80 7f
+c7 85 14 00 08 00 00 00 00 3f
+c7 85 18 00 08 00 00 00 b4 43
+31 db
+# @rd:
+b8 00 00 00 00
+31 ff
+89 ee
+01 de
+ba 00 00 08 00
+29 da
+0f 05
+85 c0
+0f 8e 07 00 00 00                       # jle @rdone
+01 c3
+e9 dd ff ff ff                          # jmp @rd
+# @rdone:
+89 ee
+
+# parse main
+# @pmain:
+e8 cb 01 00 00                          # call @skipws
+0f b6 06
+85 c0
+0f 84 cd 02 00 00                       # jz @pdone
+0f b6 56 01
+83 f8 76
+0f 84 59 00 00 00                       # je @h_v
+83 f8 63
+0f 84 7a 00 00 00                       # je @h_cam
+83 f8 61
+0f 84 8a 00 00 00                       # je @h_amb
+83 f8 6c
+0f 84 9a 00 00 00                       # je @h_light
+83 f8 66
+0f 85 0e 00 00 00                       # jne @notf
+83 fa 6f
+0f 84 b2 00 00 00                       # je @h_fog
+e9 0c 01 00 00                          # jmp @h_flat
+# @notf:
+83 f8 73
+0f 85 17 00 00 00                       # jne @skipc
+83 fa 69
+0f 84 be 00 00 00                       # je @h_size
+83 fa 68
+0f 84 ce 00 00 00                       # je @h_shine
+e9 16 01 00 00                          # jmp @h_smooth
+# @skipc:
+ff c6
+e9 8a ff ff ff                          # jmp @pmain
+
+# handlers
+# @h_v:
+8b 85 60 00 08 00
+6b c0 18
+05 00 10 68 00
+89 c7
+ff 85 60 00 08 00
+e8 25 01 00 00                          # call @skipword
+b9 03 00 00 00
+e8 88 01 00 00                          # call @parserec
+e9 60 ff ff ff                          # jmp @pmain
+# @h_cam:
+bf 20 00 68 00
+e8 0c 01 00 00                          # call @skipword
+b9 07 00 00 00
+e8 6f 01 00 00                          # call @parserec
+e9 47 ff ff ff                          # jmp @pmain
+# @h_amb:
+bf 3c 00 68 00
+e8 f3 00 00 00                          # call @skipword
+b9 01 00 00 00
+e8 56 01 00 00                          # call @parserec
+e9 2e ff ff ff                          # jmp @pmain
+# @h_light:
+8b 85 68 00 08 00
+c1 e0 04
+05 00 02 68 00
+89 c7
+ff 85 68 00 08 00
+e8 c9 00 00 00                          # call @skipword
+b9 04 00 00 00
+e8 2c 01 00 00                          # call @parserec
+e9 04 ff ff ff                          # jmp @pmain
+# @h_fog:
+bf 40 00 68 00
+c7 85 48 00 08 00 01 00 00 00
+e8 a6 00 00 00                          # call @skipword
+b9 02 00 00 00
+e8 09 01 00 00                          # call @parserec
+e9 e1 fe ff ff                          # jmp @pmain
+# @h_size:
+bf 58 00 68 00
+e8 8d 00 00 00                          # call @skipword
+b9 02 00 00 00
+e8 f0 00 00 00                          # call @parserec
+e9 c8 fe ff ff                          # jmp @pmain
+# @h_shine:
+bf 4c 00 68 00
+c7 85 54 00 08 00 01 00 00 00
+e8 6a 00 00 00                          # call @skipword
+b9 02 00 00 00
+e8 cd 00 00 00                          # call @parserec
+e9 a5 fe ff ff                          # jmp @pmain
+# @h_flat:
+8b 85 64 00 08 00
+6b c0 50
+05 38 10 6b 00
+89 c7
+ff 85 64 00 08 00
+e8 40 00 00 00                          # call @skipword
+b9 03 00 00 00
+e8 a3 00 00 00                          # call @parserec
+e9 7b fe ff ff                          # jmp @pmain
+# @h_smooth:
+8b 85 64 00 08 00
+6b c0 50
+05 38 10 6b 00
+89 c7
+c7 47 0c 01 00 00 00
+ff 85 64 00 08 00
+e8 0f 00 00 00                          # call @skipword
+b9 03 00 00 00
+e8 72 00 00 00                          # call @parserec
+e9 4a fe ff ff                          # jmp @pmain
+
+# skipword
+# @skipword:
+0f b6 06
+83 c8 20
+83 e8 61
+83 f8 19
+0f 87 07 00 00 00                       # ja @swret
+ff c6
+e9 e7 ff ff ff                          # jmp @skipword
+# @swret:
+c3
+
+# skipws
+# @skipws:
+0f b6 06
+83 f8 20
+0f 84 3f 00 00 00                       # je @swadv
+83 f8 09
+0f 84 36 00 00 00                       # je @swadv
+83 f8 0a
+0f 84 2d 00 00 00                       # je @swadv
+83 f8 0d
+0f 84 24 00 00 00                       # je @swadv
+83 f8 23
+0f 85 22 00 00 00                       # jne @swret2
+# @swcom:
+0f b6 06
+85 c0
+0f 84 17 00 00 00                       # jz @swret2
+83 f8 0a
+0f 84 07 00 00 00                       # je @swadv
+ff c6
+e9 e5 ff ff ff                          # jmp @swcom
+# @swadv:
+ff c6
+e9 ae ff ff ff                          # jmp @skipws
+# @swret2:
+c3
+
+# parserec: ecx values into [edi], edi += 4
+# @parserec:
+# @prloop:
+51
+e8 a7 ff ff ff                          # call @skipws
+e8 11 00 00 00                          # call @parsenum
+f3 0f 11 07
+83 c7 04
+59
+ff c9
+0f 85 e5 ff ff ff                       # jne @prloop
+c3
+
+# parsenum: signed decimal at esi -> xmm0
+# @parsenum:
+31 d2
+31 db
+31 c9
+0f b6 06
+83 f8 2d
+0f 85 07 00 00 00                       # jne @pnnosign
+ba 01 00 00 00
+ff c6
+# @pnnosign:
+# @pnint:
+0f b6 06
+83 e8 30
+83 f8 09
+0f 87 0c 00 00 00                       # ja @pnintdone
+6b db 0a
+01 c3
+ff c6
+e9 e5 ff ff ff                          # jmp @pnint
+# @pnintdone:
+0f b6 06
+83 f8 2e
+0f 85 28 00 00 00                       # jne @pnnumdone
+ff c6
+# @pnfrac:
+0f b6 06
+83 e8 30
+83 f8 09
+0f 87 17 00 00 00                       # ja @pnnumdone
+ff c6
+83 f9 06
+0f 83 e6 ff ff ff                       # jae @pnfrac
+6b db 0a
+01 c3
+ff c1
+e9 da ff ff ff                          # jmp @pnfrac
+# @pnnumdone:
+b8 01 00 00 00
+# @pnpow:
+85 c9
+0f 84 0a 00 00 00                       # jz @pnpowdone
+6b c0 0a
+ff c9
+e9 ee ff ff ff                          # jmp @pnpow
+# @pnpowdone:
+f3 0f 2a c3
+f3 0f 2a c8
+f3 0f 5e c1
+85 d2
+0f 84 0a 00 00 00                       # jz @pnret
+0f 57 c9
+f3 0f 5c c8
+0f 28 c1
+# @pnret:
+c3
+
+# post-parse: W, H, half sizes, 1/f via x87, fog delta
+# @pdone:
+f3 0f 2c 85 58 00 08 00
+89 85 6c 00 08 00
+f3 0f 2c 85 5c 00 08 00
+89 85 70 00 08 00
+f3 0f 2a 85 6c 00 08 00
+f3 0f 59 85 14 00 08 00
+f3 0f 11 85 74 00 08 00
+f3 0f 2a 8d 70 00 08 00
+f3 0f 59 8d 14 00 08 00
+f3 0f 11 8d 78 00 08 00
+d9 85 38 00 08 00
+d9 eb
+de c9
+d8 b5 18 00 08 00
+d9 f2
+dd d8
+d8 c0
+db 85 70 00 08 00
+de f9
+d9 9d 7c 00 08 00
+f3 0f 10 85 44 00 08 00
+f3 0f 5c 85 40 00 08 00
+f3 0f 11 85 80 00 08 00
+
+# normalize light directions
+bb 00 02 68 00
+8b 8d 68 00 08 00
+85 c9
+0f 84 12 00 00 00                       # jz @lndone
+# @lnloop:
+89 de
+e8 20 08 00 00                          # call @norm3
+83 c3 10
+ff c9
+0f 85 ee ff ff ff                       # jne @lnloop
+# @lndone:
+
+# camera basis
+be 20 00 68 00
+bf 2c 00 68 00
+ba 90 00 68 00
+e8 75 07 00 00                          # call @vsub
+be 90 00 68 00
+e8 f7 07 00 00                          # call @norm3
+8b 85 98 00 08 00
+35 00 00 00 80
+89 85 a0 00 08 00
+c7 85 a4 00 08 00 00 00 00 00
+8b 85 90 00 08 00
+89 85 a8 00 08 00
+be a0 00 68 00
+e8 c6 07 00 00                          # call @norm3
+be a0 00 68 00
+bf 90 00 68 00
+ba b0 00 68 00
+e8 01 08 00 00                          # call @cross
+
+# triangle preprocessing: T = ebx (80 bytes), ecx = count
+bb 00 10 6b 00
+8b 8d 64 00 08 00
+85 c9
+0f 84 f0 00 00 00                       # jz @p3done
+# @p3loop:
+f3 0f 2c 43 38
+ff c8
+89 43 38
+f3 0f 2c 43 3c
+ff c8
+89 43 3c
+f3 0f 2c 43 40
+ff c8
+89 43 40
+8b 43 38
+6b c0 18
+05 00 10 68 00
+89 c6
+8b 43 3c
+6b c0 18
+05 00 10 68 00
+89 c7
+89 da
+e8 d4 06 00 00                          # call @vsub
+8b 43 40
+6b c0 18
+05 00 10 68 00
+89 c7
+8d 53 0c
+e8 bf 06 00 00                          # call @vsub
+bf 20 00 68 00
+8d 53 18
+e8 b2 06 00 00                          # call @vsub
+89 de
+8d 7b 0c
+8d 53 24
+e8 80 07 00 00                          # call @cross
+83 7b 44 00
+0f 84 3f 00 00 00                       # je @p3noacc
+8b 43 38
+6b c0 18
+05 0c 10 68 00
+89 c7
+8d 73 24
+e8 d6 06 00 00                          # call @add3
+8b 43 3c
+6b c0 18
+05 0c 10 68 00
+89 c7
+8d 73 24
+e8 c1 06 00 00                          # call @add3
+8b 43 40
+6b c0 18
+05 0c 10 68 00
+89 c7
+8d 73 24
+e8 ac 06 00 00                          # call @add3
+# @p3noacc:
+8d 73 24
+e8 e0 06 00 00                          # call @norm3
+8d 73 24
+8d 7b 18
+e8 74 06 00 00                          # call @dot
+c7 43 30 00 00 80 3f
+0f 2f 85 00 00 08 00
+0f 83 07 00 00 00                       # jae @p3keep
+c7 43 30 00 00 80 bf
+# @p3keep:
+83 c3 50
+ff c9
+0f 85 10 ff ff ff                       # jne @p3loop
+# @p3done:
+
+# normalize vertex normals
+bb 0c 10 68 00
+8b 8d 60 00 08 00
+85 c9
+0f 84 12 00 00 00                       # jz @vndone
+# @vnloop:
+89 de
+e8 95 06 00 00                          # call @norm3
+83 c3 18
+ff c9
+0f 85 ee ff ff ff                       # jne @vnloop
+# @vndone:
+
+# pixel loop
+c7 85 58 01 08 00 00 00 00 00
+# @pyloop:
+c7 85 54 01 08 00 00 00 00 00
+# @pxloop:
+8b 85 54 01 08 00
+f3 0f 2a c0
+f3 0f 58 85 14 00 08 00
+f3 0f 5c 85 74 00 08 00
+f3 0f 59 85 7c 00 08 00
+f3 0f 11 85 0c 01 08 00
+8b 85 58 01 08 00
+f3 0f 2a c8
+f3 0f 58 8d 14 00 08 00
+f3 0f 10 85 78 00 08 00
+f3 0f 5c c1
+f3 0f 59 85 7c 00 08 00
+f3 0f 11 85 10 01 08 00
+f3 0f 10 85 0c 01 08 00
+f3 0f 59 85 a0 00 08 00
+f3 0f 10 8d 10 01 08 00
+f3 0f 59 8d b0 00 08 00
+f3 0f 58 c1
+f3 0f 58 85 90 00 08 00
+f3 0f 11 85 e0 00 08 00
+f3 0f 10 85 0c 01 08 00
+f3 0f 59 85 a4 00 08 00
+f3 0f 10 8d 10 01 08 00
+f3 0f 59 8d b4 00 08 00
+f3 0f 58 c1
+f3 0f 58 85 94 00 08 00
+f3 0f 11 85 e4 00 08 00
+f3 0f 10 85 0c 01 08 00
+f3 0f 59 85 a8 00 08 00
+f3 0f 10 8d 10 01 08 00
+f3 0f 59 8d b8 00 08 00
+f3 0f 58 c1
+f3 0f 58 85 98 00 08 00
+f3 0f 11 85 e8 00 08 00
+c7 85 00 01 08 00 00 00 00 00
+c7 85 fc 00 08 00 00 00 80 7f
+bb 00 10 6b 00
+8b 8d 64 00 08 00
+85 c9
+0f 84 32 01 00 00                       # jz @tridone
+# @trloop:
+be e0 00 68 00
+8d 7b 0c
+ba c0 00 68 00
+e8 98 05 00 00                          # call @cross
+89 de
+bf c0 00 68 00
+e8 dc 04 00 00                          # call @dot
+0f 2f 85 00 00 08 00
+0f 84 fc 00 00 00                       # je @trnext
+f3 0f 10 8d 04 00 08 00
+f3 0f 5e c8
+f3 0f 11 8d f0 00 08 00
+8d 73 18
+bf c0 00 68 00
+e8 ae 04 00 00                          # call @dot
+f3 0f 59 85 f0 00 08 00
+f3 0f 11 85 f4 00 08 00
+0f 2f 85 00 00 08 00
+0f 82 be 00 00 00                       # jb @trnext
+0f 2f 85 04 00 08 00
+0f 87 b1 00 00 00                       # ja @trnext
+8d 73 18
+89 df
+ba d0 00 68 00
+e8 25 05 00 00                          # call @cross
+be e0 00 68 00
+bf d0 00 68 00
+e8 66 04 00 00                          # call @dot
+f3 0f 59 85 f0 00 08 00
+f3 0f 11 85 f8 00 08 00
+0f 2f 85 00 00 08 00
+0f 82 76 00 00 00                       # jb @trnext
+f3 0f 10 8d f4 00 08 00
+f3 0f 58 c8
+0f 2f 8d 04 00 08 00
+0f 87 5d 00 00 00                       # ja @trnext
+8d 73 0c
+bf d0 00 68 00
+e8 23 04 00 00                          # call @dot
+f3 0f 59 85 f0 00 08 00
+0f 2f 85 08 00 08 00
+0f 82 3b 00 00 00                       # jb @trnext
+0f 2f 85 fc 00 08 00
+0f 83 2e 00 00 00                       # jae @trnext
+f3 0f 11 85 fc 00 08 00
+89 9d 00 01 08 00
+f3 0f 10 95 f4 00 08 00
+f3 0f 11 95 04 01 08 00
+f3 0f 10 95 f8 00 08 00
+f3 0f 11 95 08 01 08 00
+# @trnext:
+83 c3 50
+ff c9
+0f 85 ce fe ff ff                       # jne @trloop
+# @tridone:
+8b 85 00 01 08 00
+85 c0
+0f 84 05 00 00 00                       # jz @pxnext
+e8 dc 00 00 00                          # call @shade
+# @pxnext:
+ff 85 54 01 08 00
+8b 85 54 01 08 00
+3b 85 6c 00 08 00
+0f 82 88 fd ff ff                       # jb @pxloop
+ff 85 58 01 08 00
+8b 85 58 01 08 00
+3b 85 70 00 08 00
+0f 82 66 fd ff ff                       # jb @pyloop
+
+# output
+c7 85 00 10 16 00 50 35 0a 00
+bf 03 10 76 00
+8b 85 6c 00 08 00
+e8 5d 00 00 00                          # call @putnum
+c6 07 20
+ff c7
+8b 85 70 00 08 00
+e8 4d 00 00 00                          # call @putnum
+c7 07 0a 32 35 35
+c6 47 04 0a
+83 c7 05
+89 fa
+81 ea 00 10 76 00
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 10 76 00
+0f 05
+b8 01 00 00 00
+bf 01 00 00 00
+be 00 10 75 00
+8b 95 6c 00 08 00
+0f af 95 70 00 08 00
+0f 05
+b8 3c 00 00 00
+31 ff
+0f 05
+
+# putnum: eax (16..256) as decimal at edi
+# @putnum:
+3d 64 00 00 00
+0f 82 12 00 00 00                       # jb @pn2
+31 d2
+b9 64 00 00 00
+f7 f1
+83 c0 30
+88 07
+ff c7
+89 d0
+# @pn2:
+31 d2
+b9 0a 00 00 00
+f7 f1
+83 c0 30
+88 07
+ff c7
+83 c2 30
+88 17
+ff c7
+c3
+
+# shade: hit triangle at BESTT, barycentrics BU (b), BV (c)
+# @shade:
+8b 9d 00 01 08 00
+83 7b 44 00
+0f 84 9a 00 00 00                       # je @shflat
+c7 85 20 01 08 00 00 00 00 00
+c7 85 24 01 08 00 00 00 00 00
+c7 85 28 01 08 00 00 00 00 00
+f3 0f 10 95 04 00 08 00
+f3 0f 5c 95 04 01 08 00
+f3 0f 5c 95 08 01 08 00
+8b 43 38
+6b c0 18
+05 0c 10 68 00
+89 c6
+bf 20 01 68 00
+e8 7f 03 00 00                          # call @madd
+f3 0f 10 95 04 01 08 00
+8b 43 3c
+6b c0 18
+05 0c 10 68 00
+89 c6
+bf 20 01 68 00
+e8 60 03 00 00                          # call @madd
+f3 0f 10 95 08 01 08 00
+8b 43 40
+6b c0 18
+05 0c 10 68 00
+89 c6
+bf 20 01 68 00
+e8 41 03 00 00                          # call @madd
+be 20 01 68 00
+e8 95 02 00 00                          # call @norm3
+e9 1b 00 00 00                          # jmp @shflip
+# @shflat:
+8b 43 24
+89 85 20 01 08 00
+8b 43 28
+89 85 24 01 08 00
+8b 43 2c
+89 85 28 01 08 00
+# @shflip:
+f3 0f 10 53 30
+f3 0f 10 85 20 01 08 00
+f3 0f 59 c2
+f3 0f 11 85 20 01 08 00
+f3 0f 10 85 24 01 08 00
+f3 0f 59 c2
+f3 0f 11 85 24 01 08 00
+f3 0f 10 85 28 01 08 00
+f3 0f 59 c2
+f3 0f 11 85 28 01 08 00
+8b 85 e0 00 08 00
+35 00 00 00 80
+89 85 30 01 08 00
+8b 85 e4 00 08 00
+35 00 00 00 80
+89 85 34 01 08 00
+8b 85 e8 00 08 00
+35 00 00 00 80
+89 85 38 01 08 00
+be 30 01 68 00
+e8 f7 01 00 00                          # call @norm3
+
+# lights
+8b 85 3c 00 08 00
+89 85 50 01 08 00
+bb 00 02 68 00
+8b 8d 68 00 08 00
+85 c9
+0f 84 ce 00 00 00                       # jz @shdone
+# @lloop:
+be 20 01 68 00
+89 df
+e8 6b 01 00 00                          # call @dot
+0f 2f 85 00 00 08 00
+0f 86 aa 00 00 00                       # jbe @lnext
+f3 0f 10 4b 0c
+f3 0f 59 c8
+f3 0f 58 8d 50 01 08 00
+f3 0f 11 8d 50 01 08 00
+83 bd 54 00 08 00 00
+0f 84 84 00 00 00                       # je @lnext
+89 de
+bf 40 01 68 00
+e8 7c 01 00 00                          # call @copy3
+be 30 01 68 00
+bf 40 01 68 00
+e8 42 01 00 00                          # call @add3
+be 40 01 68 00
+e8 74 01 00 00                          # call @norm3
+be 20 01 68 00
+bf 40 01 68 00
+e8 04 01 00 00                          # call @dot
+0f 2f 85 00 00 08 00
+0f 86 43 00 00 00                       # jbe @lnext
+0f 28 d0
+f3 0f 10 8d 04 00 08 00
+f3 0f 2c 95 50 00 08 00
+# @pwloop:
+85 d2
+0f 84 0b 00 00 00                       # jz @pwdone
+f3 0f 59 ca
+ff ca
+e9 ed ff ff ff                          # jmp @pwloop
+# @pwdone:
+f3 0f 59 8d 4c 00 08 00
+f3 0f 59 4b 0c
+f3 0f 58 8d 50 01 08 00
+f3 0f 11 8d 50 01 08 00
+# @lnext:
+83 c3 10
+ff c9
+0f 85 32 ff ff ff                       # jne @lloop
+# @shdone:
+
+# final value: min(1,b)*255, fog, round, clamp >= 1, store
+f3 0f 10 85 50 01 08 00
+f3 0f 5d 85 04 00 08 00
+f3 0f 59 85 0c 00 08 00
+83 bd 48 00 08 00 00
+0f 84 2c 00 00 00                       # je @nofog
+f3 0f 10 8d 44 00 08 00
+f3 0f 5c 8d fc 00 08 00
+f3 0f 5e 8d 80 00 08 00
+f3 0f 5f 8d 00 00 08 00
+f3 0f 5d 8d 04 00 08 00
+f3 0f 59 c1
+# @nofog:
+f3 0f 2d c0
+83 f8 01
+0f 8d 05 00 00 00                       # jge @pxok
+b8 01 00 00 00
+# @pxok:
+8b 95 58 01 08 00
+0f af 95 6c 00 08 00
+03 95 54 01 08 00
+88 84 15 00 10 15 00
+c3
+
+# helpers
+# vsub: esi=A, edi=B, edx=OUT ; OUT = B - A
+# @vsub:
+f3 0f 10 07
+f3 0f 5c 06
+f3 0f 11 02
+f3 0f 10 47 04
+f3 0f 5c 46 04
+f3 0f 11 42 04
+f3 0f 10 47 08
+f3 0f 5c 46 08
+f3 0f 11 42 08
+c3
+
+# dot: esi=A, edi=B ; xmm0 = A.B
+# @dot:
+f3 0f 10 06
+f3 0f 59 07
+f3 0f 10 4e 04
+f3 0f 59 4f 04
+f3 0f 58 c1
+f3 0f 10 4e 08
+f3 0f 59 4f 08
+f3 0f 58 c1
+c3
+
+# add3: esi=src, edi=dst ; dst += src
+# @add3:
+f3 0f 10 07
+f3 0f 58 06
+f3 0f 11 07
+f3 0f 10 47 04
+f3 0f 58 46 04
+f3 0f 11 47 04
+f3 0f 10 47 08
+f3 0f 58 46 08
+f3 0f 11 47 08
+c3
+
+# copy3: esi=src, edi=dst
+# @copy3:
+8b 06
+89 07
+8b 46 04
+89 47 04
+8b 46 08
+89 47 08
+c3
+
+# norm3: esi=ptr ; normalize vec3 in place
+# @norm3:
+f3 0f 10 06
+f3 0f 59 c0
+f3 0f 10 4e 04
+f3 0f 59 c9
+f3 0f 58 c1
+f3 0f 10 4e 08
+f3 0f 59 c9
+f3 0f 58 c1
+f3 0f 51 c0
+f3 0f 10 0e
+f3 0f 5e c8
+f3 0f 11 0e
+f3 0f 10 4e 04
+f3 0f 5e c8
+f3 0f 11 4e 04
+f3 0f 10 4e 08
+f3 0f 5e c8
+f3 0f 11 4e 08
+c3
+
+# cross: esi=A, edi=B, edx=OUT ; OUT = A x B
+# @cross:
+f3 0f 10 46 04
+f3 0f 59 47 08
+f3 0f 10 4e 08
+f3 0f 59 4f 04
+f3 0f 5c c1
+f3 0f 11 02
+f3 0f 10 46 08
+f3 0f 59 07
+f3 0f 10 0e
+f3 0f 59 4f 08
+f3 0f 5c c1
+f3 0f 11 42 04
+f3 0f 10 06
+f3 0f 59 47 04
+f3 0f 10 4e 04
+f3 0f 59 0f
+f3 0f 5c c1
+f3 0f 11 42 08
+c3
+
+# madd: esi=src, edi=dst, xmm2=w ; dst += w*src
+# @madd:
+f3 0f 10 0e
+f3 0f 59 ca
+f3 0f 58 0f
+f3 0f 11 0f
+f3 0f 10 4e 04
+f3 0f 59 ca
+f3 0f 58 4f 04
+f3 0f 11 4f 04
+f3 0f 10 4e 08
+f3 0f 59 ca
+f3 0f 58 4f 08
+f3 0f 11 4f 08
+c3

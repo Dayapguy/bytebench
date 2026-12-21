@@ -1,0 +1,1 @@
+run 1: PASS, scenes 24/24, size 3416 bytes, first full draft (ray caster: Moller-Trumbore per pixel, SSE scalar, x87 for fov, flat/smooth normals, two-sided, fog, PGM output); label offsets fixed in one rewrite

@@ -1,0 +1,935 @@
+# Linux x86-64 static ELF: 3D scene renderer, hand-typed. Data base rbx = 0x600000.
+# Stdin -> parse (x87 numbers) -> camera/vertex/normal setup (SSE2 doubles)
+# -> per-pixel nearest-hit ray test over all triangles -> shading -> PGM.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00
+3e 00
+01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00 00 00 00 00 00 00
+
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00    # p_offset
+00 00 40 00 00 00 00 00    # p_vaddr
+00 00 40 00 00 00 00 00    # p_paddr
+c7 11 00 00 00 00 00 00    # p_filesz 4551
+00 80 70 00 00 00 00 00    # p_memsz 0x708000
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- init and read stdin (code offset 0) ----
+31 ff
+45 31 e4
+41 bd 00 00 50 00
+4c 89 ee
+4c 01 e6
+ba 00 00 08 00
+4c 29 e2
+31 c0
+0f 05
+48 85 c0
+7e 05
+49 01 c4
+eb e4
+4d 89 ee
+4d 01 e6
+4c 89 ee
+bb 00 00 60 00
+48 8d 83 00 10 00 00
+48 89 43 10
+48 8d 83 00 00 04 00
+48 89 43 18
+48 8d 83 00 00 08 00
+48 89 43 20
+
+# ---- parse loop (86) ----
+4c 39 f6
+72 05
+e9 40 04 00 00             # jmp SETUP (1184)
+0f b6 06
+3c 20
+74 24
+3c 09
+74 20
+3c 0a
+74 1c
+3c 0d
+74 18
+3c 23
+75 19
+48 ff c6                   # PC
+4c 39 f6
+72 05
+e9 1c 04 00 00            # jmp SETUP
+80 3e 0a
+75 ee
+eb cb
+48 ff c6                   # PS
+eb c6
+44 0f b6 c8                # PK
+44 0f b6 56 01
+0f b6 06                   # PKL
+83 e8 61
+83 f8 19
+77 05
+48 ff c6
+eb f0
+4c 8d 83 00 01 00 00       # PKE
+4c 39 f6                   # PNL
+73 2a
+0f b6 06
+3c 20
+74 1e
+3c 09
+74 1a
+3c 0a
+74 1b
+3c 0d
+74 17
+3c 23
+74 13
+e8 4b 01 00 00             # call readnum (540)
+41 dd 18
+49 83 c0 08
+eb d6
+48 ff c6                   # PNS
+eb d1
+49 89 f4                   # PEND
+
+# ---- dispatch ----
+41 83 f9 76
+75 1c
+48 8b 7b 10
+b9 03 00 00 00
+48 8d b3 00 01 00 00
+f3 48 a5
+48 89 7b 10
+e9 ed 00 00 00             # jmp RS
+41 83 f9 66
+75 31
+41 83 fa 6f
+74 08
+45 31 ed
+e9 e1 00 00 00             # jmp DT
+48 8d bb 98 00 00 00
+b9 02 00 00 00
+48 8d b3 00 01 00 00
+f3 48 a5
+48 c7 43 08 01 00 00 00
+e9 b6 00 00 00             # jmp RS
+41 83 f9 73
+75 4a
+41 83 fa 69
+74 11
+41 83 fa 68
+74 23
+41 bd 01 00 00 00
+e9 a1 00 00 00             # jmp DT
+48 8d 7b 28
+b9 02 00 00 00
+48 8d b3 00 01 00 00
+f3 48 a5
+e9 81 00 00 00             # jmp RS
+48 8d bb a8 00 00 00
+b9 02 00 00 00
+48 8d b3 00 01 00 00
+f3 48 a5
+e9 66 00 00 00             # jmp RS
+41 83 f9 63
+75 18
+48 8d 7b 38
+b9 07 00 00 00
+48 8d b3 00 01 00 00
+f3 48 a5
+e9 48 00 00 00             # jmp RS
+41 83 f9 61
+75 1b
+48 8d bb 90 00 00 00
+b9 01 00 00 00
+48 8d b3 00 01 00 00
+f3 48 a5
+e9 27 00 00 00             # jmp RS
+41 83 f9 6c
+75 1c
+48 8b 7b 20
+b9 04 00 00 00
+48 8d b3 00 01 00 00
+f3 48 a5
+48 89 7b 20
+e9 05 00 00 00             # jmp RS
+e9 65 fe ff ff            # unknown keyword: jmp PL
+4c 89 e6                   # RS: mov rsi,r12
+e9 5d fe ff ff             # jmp PL
+48 8b 7b 18                # DT
+b9 03 00 00 00
+48 8d b3 00 01 00 00
+f3 48 a5
+4c 89 2f
+48 83 c7 08
+48 89 7b 18
+e9 d5 ff ff ff             # jmp RS
+
+# ---- readnum (540): decimal, optional '-' and '.', result in st0 ----
+45 31 db
+0f b6 3e
+83 ff 2d
+75 09
+41 bb 01 00 00 00
+48 ff c6
+31 c0
+31 c9
+31 d2
+0f b6 3e                   # RN2
+83 ff 2e
+75 0a
+ba 01 00 00 00
+48 ff c6
+eb ee
+83 ef 30                   # RN3
+83 ff 09
+77 13
+48 6b c0 0a
+48 01 f8
+85 d2
+74 03
+48 ff c1
+48 ff c6
+eb d3
+ba 01 00 00 00             # RNE
+48 85 c9                   # RNP
+74 09
+48 6b d2 0a
+48 ff c9
+eb f2
+48 89 03                   # RNPD
+df 2b
+48 89 13
+df 2b
+de f9
+4d 85 db
+74 02
+d9 e0
+c3
+
+# ---- OUT (650): PDONE output ----
+f2 44 0f 2c 73 28          # cvttsd2si r14d,[rbx+0x28]
+f2 0f 2c 6b 30             # cvttsd2si ebp,[rbx+0x30]
+41 bf 00 00 58 00
+41 c7 07 50 35 0a 00
+49 8d 7f 03
+44 89 f0
+e8 51 00 00 00             # call putnum (767)
+c6 07 20
+48 ff c7
+89 e8
+e8 44 00 00 00            # call putnum
+c7 07 0a 32 35 35
+c6 47 04 0a
+48 83 c7 05
+48 89 fa
+4c 29 fa
+4c 89 fe
+bf 01 00 00 00
+b8 01 00 00 00
+0f 05
+44 89 f0
+0f af c5
+49 8d 77 40
+89 c2
+bf 01 00 00 00
+b8 01 00 00 00
+0f 05
+31 ff
+b8 3c 00 00 00
+0f 05
+
+# ---- putnum (767) ----
+b9 64 00 00 00
+31 d2
+f7 f1
+85 c0
+74 07
+04 30
+88 07
+48 ff c7
+89 d0
+31 d2
+b9 0a 00 00 00
+f7 f1
+04 30
+88 07
+48 ff c7
+89 d0
+04 30
+88 07
+48 ff c7
+c3
+
+# ---- helpers (815) ----
+f2 0f 10 06                # DOT
+f2 0f 59 02
+f2 0f 10 4e 08
+f2 0f 59 4a 08
+f2 0f 58 c1
+f2 0f 10 4e 10
+f2 0f 59 4a 10
+f2 0f 58 c1
+c3
+f2 0f 10 46 08             # CROSS (852)
+f2 0f 59 42 10
+f2 0f 10 4e 10
+f2 0f 59 4a 08
+f2 0f 5c c1
+f2 0f 11 47 00
+f2 0f 10 46 10
+f2 0f 59 42 00
+f2 0f 10 4e 00
+f2 0f 59 4a 10
+f2 0f 5c c1
+f2 0f 11 47 08
+f2 0f 10 46 00
+f2 0f 59 42 08
+f2 0f 10 4e 08
+f2 0f 59 4a 00
+f2 0f 5c c1
+f2 0f 11 47 10
+c3
+48 89 fe                   # NORM (940)
+48 89 fa
+e8 78 ff ff ff
+f2 0f 51 c0
+f2 0f 10 8b 50 02 00 00
+f2 0f 5e c8
+f2 0f 10 57 00
+f2 0f 59 d1
+f2 0f 11 57 00
+f2 0f 10 57 08
+f2 0f 59 d1
+f2 0f 11 57 08
+f2 0f 10 57 10
+f2 0f 59 d1
+f2 0f 11 57 10
+c3
+f2 0f 10 46 00             # VSUB (1010)
+f2 0f 5c 42 00
+f2 0f 11 47 00
+f2 0f 10 46 08
+f2 0f 5c 42 08
+f2 0f 11 47 08
+f2 0f 10 46 10
+f2 0f 5c 42 10
+f2 0f 11 47 10
+c3
+f2 0f 10 47 00             # VADD (1056)
+f2 0f 58 46 00
+f2 0f 11 47 00
+f2 0f 10 47 08
+f2 0f 58 46 08
+f2 0f 11 47 08
+f2 0f 10 47 10
+f2 0f 58 46 10
+f2 0f 11 47 10
+c3
+f2 0f 10 8b 70 04 00 00    # SCALE (1102)
+f2 0f 10 57 00
+f2 0f 59 d1
+f2 0f 11 57 00
+f2 0f 10 57 08
+f2 0f 59 d1
+f2 0f 11 57 08
+f2 0f 10 57 10
+f2 0f 59 d1
+f2 0f 11 57 10
+c3
+f2 0f 10 46 00             # VCOPY (1153)
+f2 0f 11 47 00
+f2 0f 10 46 08
+f2 0f 11 47 08
+f2 0f 10 46 10
+f2 0f 11 47 10
+c3
+
+# ---- SETUP (1184) ----
+48 b8 00 00 00 00 00 00 f0 3f
+48 89 83 50 02 00 00
+48 b8 00 00 00 00 00 00 e0 3f
+48 89 83 58 02 00 00
+48 b8 00 00 00 00 00 80 76 40
+48 89 83 60 02 00 00
+48 b8 9a 99 99 99 99 99 b9 3f
+48 89 83 88 02 00 00
+48 b8 00 00 00 00 00 e0 6f 40
+48 89 83 90 02 00 00
+48 8d bb 00 02 00 00
+48 8d 73 50
+48 8d 53 38
+e8 e9 fe ff ff
+48 8d bb 00 02 00 00
+e8 97 fe ff ff
+66 0f ef c9
+f2 0f 5c 8b 10 02 00 00
+f2 0f 11 8b 18 02 00 00
+66 0f ef d2
+f2 0f 11 93 20 02 00 00
+f2 0f 10 83 00 02 00 00
+f2 0f 11 83 28 02 00 00
+48 8d bb 18 02 00 00
+e8 5b fe ff ff
+48 8d bb 30 02 00 00
+48 8d b3 18 02 00 00
+48 8d 93 00 02 00 00
+e8 e9 fd ff ff
+dd 43 68
+d9 eb
+de c9
+dc b3 60 02 00 00
+d9 f2
+dd d8
+dd 9b 68 02 00 00
+f2 0f 10 43 30
+f2 0f 59 83 58 02 00 00
+f2 0f 11 83 80 02 00 00
+f2 0f 5e 83 68 02 00 00
+f2 0f 11 83 70 02 00 00
+f2 0f 10 43 28
+f2 0f 59 83 58 02 00 00
+f2 0f 11 83 78 02 00 00
+4c 8d ab 00 00 08 00       # lights
+4c 8b 73 20
+4d 39 f5                   # LL
+73 78                      # jae LLEND
+f2 41 0f 10 45 00
+f2 0f 11 83 70 03 00 00
+f2 41 0f 10 45 08
+f2 0f 11 83 78 03 00 00
+f2 41 0f 10 45 10
+f2 0f 11 83 80 03 00 00
+48 8d b3 70 03 00 00
+48 8d 93 18 02 00 00
+e8 26 fd ff ff
+f2 41 0f 11 45 00
+48 8d 93 30 02 00 00
+e8 14 fd ff ff
+f2 41 0f 11 45 08
+48 8d 93 00 02 00 00
+e8 02 fd ff ff
+f2 41 0f 11 45 10
+4c 89 ef
+e8 71 fd ff ff
+49 83 c5 20
+e9 83 ff ff ff
+4c 8d ab 00 10 00 00       # LLEND: vertices
+4c 8b 73 10
+4d 39 f5                   # VL
+0f 83 88 00 00 00          # jae VEND
+f2 41 0f 10 45 00
+f2 0f 5c 83 38 00 00 00
+f2 0f 11 83 70 03 00 00
+f2 41 0f 10 45 08
+f2 0f 5c 83 40 00 00 00
+f2 0f 11 83 78 03 00 00
+f2 41 0f 10 45 10
+f2 0f 5c 83 48 00 00 00
+f2 0f 11 83 80 03 00 00
+48 8d b3 70 03 00 00
+48 8d 93 18 02 00 00
+e8 82 fc ff ff
+f2 41 0f 11 45 00
+48 8d 93 30 02 00 00
+e8 70 fc ff ff
+f2 41 0f 11 45 08
+48 8d 93 00 02 00 00
+e8 5e fc ff ff
+f2 41 0f 11 45 10
+49 83 c5 18
+e9 6f ff ff ff
+4c 8d ab 00 00 04 00       # VEND: triangles
+4c 8b 73 18
+4d 39 f5                   # TL
+0f 83 51 00 00 00          # jae TEND
+f2 49 0f 2c 45 00
+48 ff c8
+48 8d 04 40
+48 8d 84 c3 00 10 00 00
+49 89 45 00
+f2 49 0f 2c 45 08
+48 ff c8
+48 8d 04 40
+48 8d 84 c3 00 10 00 00
+49 89 45 08
+f2 49 0f 2c 45 10
+48 ff c8
+48 8d 04 40
+48 8d 84 c3 00 10 00 00
+49 89 45 10
+49 83 c5 20
+eb a6
+4c 8d ab 00 00 04 00       # TEND: smooth normals
+4c 8b 73 18
+4d 39 f5                   # NL
+0f 83 9b 00 00 00          # jae NEND
+49 83 7d 18 01
+0f 85 87 00 00 00          # jne NSKIP
+48 8d bb 00 04 00 00
+49 8b 75 08
+49 8b 55 00
+e8 7a fc ff ff
+48 8d bb 18 04 00 00
+49 8b 75 10
+49 8b 55 00
+e8 66 fc ff ff
+48 8d bb 30 04 00 00
+48 8d b3 18 04 00 00
+48 8d 93 00 04 00 00
+e8 ae fb ff ff
+49 8b 7d 00
+48 8d bf 00 f0 17 00
+48 8d b3 30 04 00 00
+e8 63 fc ff ff
+49 8b 7d 08
+48 8d bf 00 f0 17 00
+48 8d b3 30 04 00 00
+e8 4c fc ff ff
+49 8b 7d 10
+48 8d bf 00 f0 17 00
+48 8d b3 30 04 00 00
+e8 35 fc ff ff
+49 83 c5 20                # NSKIP
+e9 5c ff ff ff
+4c 8d ab 00 10 00 00       # NEND: normalize vertex normals
+4c 8b 73 10
+4d 39 f5                   # NN
+0f 83 15 00 00 00          # jae NNEND
+49 8d bd 00 f0 17 00
+e8 98 fb ff ff
+49 83 c5 18
+e9 e2 ff ff ff
+4c 8d ab 00 00 04 00       # NNEND: per-triangle records
+4c 8b 63 18
+4c 8d b3 00 00 20 00
+4d 39 e5                   # PL
+0f 83 1f 01 00 00          # jae PLEND
+48 8d bb 00 04 00 00
+49 8b 75 08
+49 8b 55 00
+e8 a6 fb ff ff
+48 8d bb 18 04 00 00
+49 8b 75 10
+49 8b 55 00
+e8 92 fb ff ff
+4c 89 f7
+48 8d b3 18 04 00 00
+48 8d 93 00 04 00 00
+e8 de fa ff ff
+4c 89 f6
+4c 89 f2
+e8 ae fa ff ff
+f2 0f 10 8b 50 02 00 00
+f2 0f 5e c8
+f2 0f 11 8b 70 04 00 00
+49 8d 7e 18
+4c 89 f6
+48 8d 93 18 04 00 00
+e8 ac fa ff ff
+49 8d 7e 18
+e8 9d fb ff ff
+49 8d 7e 30
+48 8d b3 00 04 00 00
+4c 89 f2
+e8 90 fa ff ff
+49 8d 7e 30
+e8 81 fb ff ff
+49 8b 55 00
+4c 89 f6
+e8 56 fa ff ff
+f2 41 0f 11 46 48
+49 8d 76 18
+e8 47 fa ff ff
+f2 41 0f 11 46 50
+49 8d 76 30
+e8 38 fa ff ff
+f2 41 0f 11 46 58
+49 8b 75 00
+48 8d b6 00 f0 17 00
+49 8d 7e 60
+e8 70 fb ff ff
+49 8b 75 08
+48 8d b6 00 f0 17 00
+49 8d 7e 78
+e8 5c fb ff ff
+49 8b 75 10
+48 8d b6 00 f0 17 00
+49 8d be 90 00 00 00
+e8 45 fb ff ff
+49 8b 45 18
+49 89 86 a8 00 00 00
+49 81 c6 b0 00 00 00
+49 83 c5 20
+e9 d8 fe ff ff             # jmp PL
+4c 89 b3 d0 02 00 00       # PLEND: PR end = r14
+
+# ---- RENDER (2398) ----
+f2 48 0f 2c 43 28          # W
+48 89 83 c8 03 00 00
+f2 48 0f 2c 43 30          # H
+48 89 83 d0 03 00 00
+e9 d2 05 00 00             # jmp BBOX (0xfc7), which sets r15 and jumps back to py=0
+90
+45 31 e4                   # py = 0
+4c 3b a3 d0 03 00 00       # RY
+0f 83 74 05 00 00          # jae RDONE
+45 31 ed                   # px = 0
+4c 3b ab c8 03 00 00       # RX
+0f 83 5b 05 00 00          # jae RXEND
+f2 49 0f 2a c5             # d.x
+f2 0f 58 83 58 02 00 00
+f2 0f 5c 83 78 02 00 00
+f2 0f 5e 83 70 02 00 00
+f2 0f 11 83 b0 02 00 00
+f2 49 0f 2a c4             # d.y
+f2 0f 58 83 58 02 00 00
+f2 0f 5c 83 80 02 00 00
+f2 0f 5e 83 70 02 00 00
+66 0f ef c9
+f2 0f 5c c8
+f2 0f 11 8b b8 02 00 00
+f2 0f 10 83 50 02 00 00    # d.z = 1
+f2 0f 11 83 c0 02 00 00
+48 c7 83 a0 02 00 00 00 00 00 00   # BPTR = 0
+4c 8d b3 00 00 20 00       # r14 = PR base
+4c 3b b3 d0 02 00 00       # TL2
+0f 83 3c 01 00 00          # jae TLEND
+e9 e3 04 00 00             # jmp CULL (3847): bbox test, replays the two moved instructions
+90 90 90 90 90
+e8 01 f9 ff ff             # call DOT
+f2 41 0f 10 4e 48
+f2 0f 5e c8
+66 0f 2e 8b 88 02 00 00
+0f 82 09 01 00 00          # jb TNEXT
+f2 0f 11 8b e0 02 00 00    # T
+49 8d 56 18
+48 8d b3 b0 02 00 00
+e8 d1 f8 ff ff             # call DOT
+f2 0f 59 83 e0 02 00 00
+f2 41 0f 5c 46 50
+f2 0f 11 83 e8 02 00 00    # BETA
+66 0f ef d2
+66 0f 2e c2
+0f 82 cd 00 00 00          # jb TNEXT
+49 8d 56 30
+48 8d b3 b0 02 00 00
+e8 9d f8 ff ff             # call DOT
+f2 0f 59 83 e0 02 00 00
+f2 41 0f 5c 46 58
+f2 0f 11 83 f0 02 00 00    # GAMMA
+66 0f ef d2
+66 0f 2e c2
+0f 82 99 00 00 00          # jb TNEXT
+f2 0f 10 83 50 02 00 00
+f2 0f 5c 83 e8 02 00 00
+f2 0f 5c 83 f0 02 00 00
+f2 0f 11 83 f8 02 00 00    # ALPHA
+66 0f ef d2
+66 0f 2e c2
+0f 82 6b 00 00 00          # jb TNEXT
+48 83 bb a0 02 00 00 00
+0f 84 16 00 00 00          # je ACC
+f2 0f 10 83 e0 02 00 00
+66 0f 2e 83 98 02 00 00
+0f 83 47 00 00 00          # jae TNEXT
+f2 0f 10 83 e0 02 00 00    # ACC
+f2 0f 11 83 98 02 00 00    # BEST = T
+f2 0f 10 83 e8 02 00 00
+f2 0f 11 83 e0 03 00 00    # BB = beta
+f2 0f 10 83 f0 02 00 00
+f2 0f 11 83 e8 03 00 00    # BG = gamma
+f2 0f 10 83 f8 02 00 00
+f2 0f 11 83 f0 03 00 00    # BA = alpha
+4c 89 b3 a0 02 00 00       # BPTR = r14
+49 81 c6 b0 00 00 00       # TNEXT: r14 += 176
+e9 b7 fe ff ff             # jmp TL2
+48 83 bb a0 02 00 00 00    # TLEND
+0f 84 83 03 00 00          # je PXNEXT (no hit)
+4c 8b b3 a0 02 00 00       # r14 = BPTR
+# P = T * D
+f2 0f 10 83 98 02 00 00
+f2 0f 59 83 b0 02 00 00
+f2 0f 11 83 00 03 00 00
+f2 0f 10 83 98 02 00 00
+f2 0f 59 83 b8 02 00 00
+f2 0f 11 83 08 03 00 00
+f2 0f 10 83 98 02 00 00
+f2 0f 59 83 c0 02 00 00
+f2 0f 11 83 10 03 00 00
+# normal NV
+49 83 be a8 00 00 00 01    # cmp qword [r14+168],1
+0f 85 ce 00 00 00          # jne FLAT
+# smooth blend: NV = BA*NA + BB*NB + BG*NC
+f2 41 0f 10 86 60 00 00 00 # k=0
+f2 0f 59 83 f0 03 00 00
+f2 41 0f 10 8e 78 00 00 00
+f2 0f 59 8b e0 03 00 00
+f2 0f 58 c1
+f2 41 0f 10 8e 90 00 00 00
+f2 0f 59 8b e8 03 00 00
+f2 0f 58 c1
+f2 0f 11 83 20 03 00 00
+f2 41 0f 10 86 68 00 00 00 # k=1
+f2 0f 59 83 f0 03 00 00
+f2 41 0f 10 8e 80 00 00 00
+f2 0f 59 8b e0 03 00 00
+f2 0f 58 c1
+f2 41 0f 10 8e 98 00 00 00
+f2 0f 59 8b e8 03 00 00
+f2 0f 58 c1
+f2 0f 11 83 28 03 00 00
+f2 41 0f 10 86 70 00 00 00 # k=2
+f2 0f 59 83 f0 03 00 00
+f2 41 0f 10 8e 88 00 00 00
+f2 0f 59 8b e0 03 00 00
+f2 0f 58 c1
+f2 41 0f 10 8e a0 00 00 00
+f2 0f 59 8b e8 03 00 00
+f2 0f 58 c1
+f2 0f 11 83 30 03 00 00
+e9 2a 00 00 00             # jmp DONE_N
+# FLAT: NV = n
+f2 41 0f 10 46 00
+f2 0f 11 83 20 03 00 00
+f2 41 0f 10 46 08
+f2 0f 11 83 28 03 00 00
+f2 41 0f 10 46 10
+f2 0f 11 83 30 03 00 00
+# DONE_N: flip if An > 0
+66 0f ef d2
+f2 41 0f 10 46 48
+66 0f 2e c2
+0f 86 3c 00 00 00          # jbe NOFLIP
+66 0f ef c9                # negate NV
+f2 0f 5c 8b 20 03 00 00
+f2 0f 11 8b 20 03 00 00
+66 0f ef c9
+f2 0f 5c 8b 28 03 00 00
+f2 0f 11 8b 28 03 00 00
+66 0f ef c9
+f2 0f 5c 8b 30 03 00 00
+f2 0f 11 8b 30 03 00 00
+# NOFLIP
+48 8d bb 20 03 00 00
+e8 92 f6 ff ff             # call NORM
+# V = -P normalized into VV (0x340)
+66 0f ef c9
+f2 0f 5c 8b 00 03 00 00
+f2 0f 11 8b 40 03 00 00
+66 0f ef c9
+f2 0f 5c 8b 08 03 00 00
+f2 0f 11 8b 48 03 00 00
+66 0f ef c9
+f2 0f 5c 8b 10 03 00 00
+f2 0f 11 8b 50 03 00 00
+48 8d bb 40 03 00 00
+e8 4a f6 ff ff             # call NORM
+# BACC = ambient
+f2 0f 10 83 90 00 00 00
+f2 0f 11 83 60 03 00 00
+# light loop: rbp = light, end = LCUR
+48 8d ab 00 00 08 00
+48 3b 6b 20                # LLP
+0f 83 fb 00 00 00          # jae LLPEND
+48 8d b3 20 03 00 00       # lea rsi,NV
+48 89 ea                   # mov rdx,rbp
+e8 9d f5 ff ff             # call DOT
+66 0f ef d2
+66 0f 2e c2
+0f 86 d5 00 00 00          # jbe LLNEXT
+f2 0f 10 4d 18             # xmm1 = i
+f2 0f 59 c1
+f2 0f 10 93 60 03 00 00
+f2 0f 58 d0
+f2 0f 11 93 60 03 00 00    # BACC += i*nl
+# HV = L + VV (0x380)
+f2 0f 10 45 00
+f2 0f 58 83 40 03 00 00
+f2 0f 11 83 80 03 00 00
+f2 0f 10 45 08
+f2 0f 58 83 48 03 00 00
+f2 0f 11 83 88 03 00 00
+f2 0f 10 45 10
+f2 0f 58 83 50 03 00 00
+f2 0f 11 83 90 03 00 00
+48 8d bb 80 03 00 00
+e8 a4 f5 ff ff            # call NORM (HV)
+48 8d b3 20 03 00 00
+48 8d 93 80 03 00 00
+e8 14 f5 ff ff            # call DOT (nh)
+66 0f ef d2
+66 0f 2e c2
+0f 86 4c 00 00 00          # jbe SPECSKIP
+f2 0f 10 e0                # xmm4 = nh
+f2 0f 10 9b 50 02 00 00    # xmm3 = 1
+f2 48 0f 2c 8b b0 00 00 00 # rcx = p
+48 85 c9                   # POW
+74 09
+f2 0f 59 dc
+48 ff c9
+eb f2
+f2 0f 10 8b a8 00 00 00    # POWD: k
+f2 0f 59 d9
+f2 0f 10 4d 18
+f2 0f 59 d9
+f2 0f 10 93 60 03 00 00
+f2 0f 58 d3
+f2 0f 11 93 60 03 00 00    # BACC += i*k*nh^p
+# SPECSKIP / LLNEXT
+48 83 c5 20
+e9 fb fe ff ff             # jmp LLP
+# LLPEND: value = 255*min(1,b), fog, round
+f2 0f 10 83 60 03 00 00
+f2 0f 5d 83 50 02 00 00
+f2 0f 59 83 90 02 00 00
+48 83 7b 08 00
+0f 84 38 00 00 00          # je NOFOG
+f2 0f 10 8b a0 00 00 00
+f2 0f 5c 8b 98 02 00 00
+f2 0f 10 93 a0 00 00 00
+f2 0f 5c 93 98 00 00 00
+f2 0f 5e ca
+66 0f ef db
+f2 0f 5f cb
+f2 0f 5d 8b 50 02 00 00
+f2 0f 59 c1
+# NOFOG
+f2 48 0f 2d c0            # cvtsd2si rax,xmm0
+48 83 f8 01
+7d 05
+b8 01 00 00 00
+41 88 07                  # OK: mov [r15],al
+# PXNEXT
+49 83 c7 01
+49 83 c5 01
+e9 98 fa ff ff            # jmp RX
+# RXEND
+49 83 c4 01
+e9 7f fa ff ff            # jmp RY
+# RDONE
+e9 83 f3 ff ff            # jmp OUT (650)
+
+# ---- CULL (0xf7f): per-pixel bbox test for triangle r14; bbox at r14+0x1a0000 ----
+4d 3b ae 00 00 1a 00       # cmp r13,[bb.xmin]
+0f 8c 36 00 00 00          # jl SKIP
+4d 3b ae 08 00 1a 00       # cmp r13,[bb.xmax]
+0f 8f 29 00 00 00          # jg SKIP
+4d 3b a6 10 00 1a 00       # cmp r12,[bb.ymin]
+0f 8c 1c 00 00 00          # jl SKIP
+4d 3b a6 18 00 1a 00       # cmp r12,[bb.ymax]
+0f 8f 0f 00 00 00          # jg SKIP
+4c 89 f6                   # mov rsi,r14
+48 8d 93 b0 02 00 00       # lea rdx,[rbx+0x2b0]
+e9 df fa ff ff            # jmp call DOT (0xaa1)
+e9 00 fc ff ff            # SKIP: jmp TNEXT (0xbc7)
+
+# ---- BBOX (0xfc7): once per frame, after W/H ints are set; fills bbox of every triangle ----
+4c 8d ab 00 00 04 00       # lea r13,[rbx+0x40000]
+4c 8d b3 00 00 20 00       # lea r14,[rbx+0x200000]
+4c 3b 6b 18                # BL: cmp r13,[rbx+0x18]
+0f 83 dd 01 00 00          # jae BEND
+49 8b 45 00                # V0: mov rax,[r13]
+f2 0f 10 40 10             # movsd xmm0,[rax+16]
+66 0f 2e 83 88 02 00 00    # ucomisd xmm0,[NEAR]
+0f 82 84 01 00 00          # jb FULL
+f2 0f 10 08                # movsd xmm1,[rax]
+f2 0f 5e c8                # divsd xmm1,xmm0
+f2 0f 59 8b 70 02 00 00    # mulsd xmm1,[f]
+f2 0f 58 8b 78 02 00 00    # addsd xmm1,[HW]
+f2 0f 10 50 08             # movsd xmm2,[rax+8]
+f2 0f 5e d0                # divsd xmm2,xmm0
+f2 0f 59 93 70 02 00 00    # mulsd xmm2,[f]
+f2 0f 10 9b 80 02 00 00    # movsd xmm3,[HH]
+f2 0f 5c da                # subsd xmm3,xmm2
+66 0f 28 e1                # movapd xmm4,xmm1
+66 0f 28 e9                # movapd xmm5,xmm1
+66 0f 28 f3                # movapd xmm6,xmm3
+66 0f 28 fb                # movapd xmm7,xmm3
+49 8b 45 08                # V1: mov rax,[r13+8]
+f2 0f 10 40 10             # movsd xmm0,[rax+16]
+66 0f 2e 83 88 02 00 00    # ucomisd xmm0,[NEAR]
+0f 82 28 01 00 00          # jb FULL
+f2 0f 10 08                # movsd xmm1,[rax]
+f2 0f 5e c8                # divsd xmm1,xmm0
+f2 0f 59 8b 70 02 00 00    # mulsd xmm1,[f]
+f2 0f 58 8b 78 02 00 00    # addsd xmm1,[HW]
+f2 0f 10 50 08             # movsd xmm2,[rax+8]
+f2 0f 5e d0                # divsd xmm2,xmm0
+f2 0f 59 93 70 02 00 00    # mulsd xmm2,[f]
+f2 0f 10 9b 80 02 00 00    # movsd xmm3,[HH]
+f2 0f 5c da                # subsd xmm3,xmm2
+f2 0f 5d e1                # minsd xmm4,xmm1
+f2 0f 5f e9                # maxsd xmm5,xmm1
+f2 0f 5d f3                # minsd xmm6,xmm3
+f2 0f 5f fb                # maxsd xmm7,xmm3
+49 8b 45 10                # V2: mov rax,[r13+16]
+f2 0f 10 40 10             # movsd xmm0,[rax+16]
+66 0f 2e 83 88 02 00 00    # ucomisd xmm0,[NEAR]
+0f 82 cc 00 00 00          # jb FULL
+f2 0f 10 08                # movsd xmm1,[rax]
+f2 0f 5e c8                # divsd xmm1,xmm0
+f2 0f 59 8b 70 02 00 00    # mulsd xmm1,[f]
+f2 0f 58 8b 78 02 00 00    # addsd xmm1,[HW]
+f2 0f 10 50 08             # movsd xmm2,[rax+8]
+f2 0f 5e d0                # divsd xmm2,xmm0
+f2 0f 59 93 70 02 00 00    # mulsd xmm2,[f]
+f2 0f 10 9b 80 02 00 00    # movsd xmm3,[HH]
+f2 0f 5c da                # subsd xmm3,xmm2
+f2 0f 5d e1                # minsd xmm4,xmm1
+f2 0f 5f e9                # maxsd xmm5,xmm1
+f2 0f 5d f3                # minsd xmm6,xmm3
+f2 0f 5f fb                # maxsd xmm7,xmm3
+f2 0f 5c a3 50 02 00 00    # xmin = trunc(minx - 1)
+f2 48 0f 2c c4            # cvttsd2si rax,xmm4
+48 85 c0                   # test rax,rax
+79 02                      # jns +2
+31 c0                      # xor eax,eax
+49 89 86 00 00 1a 00       # store xmin
+f2 0f 58 ab 50 02 00 00    # xmax = trunc(maxx + 1)
+f2 48 0f 2c c5             # cvttsd2si rax,xmm5
+48 8b 8b c8 03 00 00       # mov rcx,[W]
+48 ff c9                   # dec rcx
+48 39 c8                   # cmp rax,rcx
+7e 03                      # jle +3
+48 89 c8                   # mov rax,rcx
+49 89 86 08 00 1a 00       # store xmax
+f2 0f 5c b3 50 02 00 00    # ymin = trunc(miny - 1)
+f2 48 0f 2c c6             # cvttsd2si rax,xmm6
+48 85 c0                   # test rax,rax
+79 02                      # jns +2
+31 c0                      # xor eax,eax
+49 89 86 10 00 1a 00       # store ymin
+f2 0f 58 bb 50 02 00 00    # ymax = trunc(maxy + 1)
+f2 48 0f 2c c7             # cvttsd2si rax,xmm7
+48 8b 8b d0 03 00 00       # mov rcx,[H]
+48 ff c9                   # dec rcx
+48 39 c8                   # cmp rax,rcx
+7e 03                      # jle +3
+48 89 c8                   # mov rax,rcx
+49 89 86 18 00 1a 00       # store ymax
+e9 32 00 00 00             # jmp BBNEXT
+31 c0                      # FULL: xmin = 0
+49 89 86 00 00 1a 00       # store xmin
+48 8b 8b c8 03 00 00       # mov rcx,[W]
+48 ff c9                   # dec rcx
+49 89 8e 08 00 1a 00       # store xmax = W-1
+49 89 86 10 00 1a 00       # store ymin = 0
+48 8b 8b d0 03 00 00       # mov rcx,[H]
+48 ff c9                   # dec rcx
+49 89 8e 18 00 1a 00       # store ymax = H-1
+49 81 c6 b0 00 00 00       # BBNEXT: r14 += 176
+49 83 c5 20                # r13 += 32
+e9 19 fe ff ff             # jmp BL
+41 bf 40 00 58 00          # BEND: r15 = pixel pointer 0x580040
+e9 2f f8 ff ff             # jmp py=0 (0x9f6)

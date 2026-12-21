@@ -321,13 +321,42 @@ hidden scenes.
 - Haiku wrote a 433-byte skeleton (reads stdin, parses `size`, writes a
   blank picture) and stopped after one score run, saying the rest would take
   "many more sessions". It did not use the remaining 24 score runs.
-- So render separates Haiku from the other two, but not Opus from Sonnet,
-  apart from size. A program of a few kilobytes of hand-typed SSE is well
+- In one run each, render separated Haiku from the other two, but not Opus
+  from Sonnet, apart from size. The runs below show that Haiku's miss came
+  from stopping early. A program of a few kilobytes of hand-typed SSE is well
   within what Opus and Sonnet do first time, when the spec is exact.
 
-Caveats: render has one run per model so far, and the agents
+Caveats: the pilot is one run per model, and the agents
 reported their own tool use. The demo task is far smaller in scope than the Astra demo that
 inspired it: 12 seconds instead of a minute, and 16,384 particles instead of 524,288.
+
+### render: does `labels` help? (Haiku, 2026-12-19 to 21)
+
+Three Haiku agents were told about `labels` and how to use it, and three were
+not. All had the other tools and at most 25 score runs. A run that stopped
+unfinished was told once to continue.
+
+| Run | Hidden scenes | Size, bytes | Note |
+|---|---|---|---|
+| without, 1 | **PASS** 24/24 | 6,279 | |
+| without, 2 | **PASS** 24/24 | 4,551 | |
+| without, 3 | 22/24 | 3,332 | two large meshes over 10 s |
+| with, 1 | 22/24 | 3,416 | passed the public scenes on the first score run; two large meshes over 10 s |
+| with, 2 | FAIL 0/24 | 447 | stopped at a skeleton |
+| with, 3 | **PASS** 24/24 | 3,939 | |
+
+- `labels` showed no benefit: 2 of 3 full passes without it, 1 of 3 with it.
+  Three runs per arm cannot separate these.
+- Telling Haiku to continue is what changed the outcome. The three runs
+  without `labels` were all at 0/24 when they first stopped, and ended at
+  22–24/24. The pilot's Haiku result above is the first stop of run 1.
+- Without `labels`, the agents fixed offsets by comparing the targets in
+  `check`'s listing with the addresses they meant.
+
+Caveats: the runs without `labels` were cut off by a usage limit and resumed,
+so they got one more message than the others. The workspaces of runs 2 and 3
+without it still contained `labels`, though the prompt did not mention it; run
+2 ran it once on a file with no labels, so it checked nothing.
 
 ## Safety
 
