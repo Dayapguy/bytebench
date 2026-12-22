@@ -2,7 +2,8 @@
 
 Feedback tools and tasks for agents that write **x86-64 Linux machine code by
 hand**: every byte typed, with no assembler or compiler. Inspired by the claim that
-GPT-6.3 Astra wrote a 16 KiB demo this way.
+GPT-6.3 Astra wrote a 16 KiB demo this way
+([post](https://x.com/goodside/status/2132004419512549836), not checked here).
 
 > Vibe-coded: built quickly with Claude, tested but not reviewed carefully.
 
@@ -19,6 +20,7 @@ the agent.
 | `lint prog.hex` | Bugs found **without running**, like a type checker: rcx/r11 read after a syscall destroyed them, rax not reloaded between syscalls, `ret` with an unbalanced stack or from the entry point, misaligned `movaps`-style SSE access, stores into a read-only segment, syscall buffers outside mapped memory, branches out of the code. See [Static checks](#static-checks) |
 | `run prog.hex [--trace] [--stdin FILE]` | Exit status, or for a crash: the signal and what it usually means, the faulting instruction, its hex line, the fault address, the registers and the memory map. A timeout shows where the loop was stuck. `--trace` logs system calls; short text output is printed. With several files or a folder after `--stdin` it runs once per input, and `--task lisp` (or `calc`, `json`) shows the first lines that differ from the reference |
 | `score prog.hex --task cube` | PASS/FAIL (and TIGHT when within the task's tight size limit), per-frame scores against a reference renderer, and `frames.png` (the agent's frames, the reference and a coloured overlay). For `calc` and `json`: lines right per group, the first wrong lines with the expected answers, and each group's input and output files. For `render`: scenes right, and per scene the input, both pictures and a comparison PNG |
+| `film prog.hex --out DIR` | For the `film` task: runs the demo (`--start`, `--step` and `--frames` preview a part), checks the lighting card against a reference, and writes a contact sheet, frames, the sound and a spectrogram |
 | `rank` | Scores every `attempts/<agent>/<task>[.variant].hex`, ranks passing programs by size and adds a pass-rate table for repeated runs; `--write LEADERBOARD.md` saves it |
 | `speed` | Times every passing program on the hidden inputs (CPU time, best of 5) and ranks them; `--task` picks one task, `--write SPEED.md` saves it |
 
@@ -70,6 +72,16 @@ run the ones that crash, to confirm the real run agrees.
 | **churn** ([TASK.md](tasks/churn/TASK.md)) | the same interpreter, with 4 MiB of address space in total and test programs that build far more data than fits, so it has to reclaim memory | 16,384 | 4,096 |
 | **json** ([TASK.md](tasks/json/TASK.md)) | reads one JSON document per line and prints its canonical form (strings re-escaped, `\u` hex lowercase) or `error N` at the exact first bad byte | 8,192 | 2,048 |
 | **render** ([TASK.md](tasks/render/TASK.md)) | reads a 3D scene from stdin (camera, lights, fog, up to 8,192 flat or smooth triangles) and writes a greyscale PGM: perspective, near-plane clipping, depth buffer, smooth normals, diffuse and specular light, two-sided faces | 16,384 | 4,096 |
+
+**film** ([TASK.md](tasks/film/TASK.md)) is the showpiece: a 30 to 90 second
+demo with global illumination and its own music, at most 65,536 bytes. A person
+judges how it looks. The computer checks only that it runs within 10 minutes and
+that its first frame, a lighting card built from numbers read at run time,
+matches a path-traced reference (95% of 10×10 blocks within ±8). Calibration
+([experiments/film_calibrate.py](experiments/film_calibrate.py), on both cards):
+a correct stand-in scores 100%; hard shadows from a point light 86–90%; no
+bounces, no gamma or white side walls about 45%.
+[experiments/film_video.py](experiments/film_video.py) turns a run into an MP4.
 
 **calc** is different from the picture tasks: the program reads input it has
 never seen, and the expected output is exact. `score` runs it on 200 public

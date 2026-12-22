@@ -1,0 +1,2854 @@
+# BYTE BY BYTE - a hand-typed path-traced demo (AVX2, 8 threads)
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+c0 03 40 00 00 00 00 00    # e_entry 0x4003c0
+40 00 00 00 00 00 00 00    # e_phoff
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 02 00          # ehsize, phentsize, phnum=2
+00 00 00 00 00 00
+# ---- phdr 0: code R+X ----
+01 00 00 00 05 00 00 00
+00 00 00 00 00 00 00 00    # offset
+00 00 40 00 00 00 00 00    # vaddr
+00 00 40 00 00 00 00 00
+00 00 01 00 00 00 00 00    # filesz 0x10000
+00 00 01 00 00 00 00 00    # memsz
+00 10 00 00 00 00 00 00
+# ---- phdr 1: bss RW 0x600000..0x1000000 ----
+01 00 00 00 06 00 00 00
+00 00 00 00 00 00 00 00
+00 00 60 00 00 00 00 00
+00 00 60 00 00 00 00 00
+00 00 00 00 00 00 00 00    # filesz 0
+00 00 a0 00 00 00 00 00    # memsz 0xa00000
+00 10 00 00 00 00 00 00
+
+# ==== function table at 0x4000b0 (16 x 8 bytes) ====
+3e05400000000000    # T0 rand      @b0
+7d05400000000000    # T1 normalize @b8
+a605400000000000    # T2 sin2pi    @c0
+f005400000000000    # T3 gen_ray   @c8
+4208400000000000    # T4 render    @d0
+3909400000000000    # T5 intersect @d8
+380b400000000000    # T6 march     @e0
+ee0b400000000000    # T7 sdf       @e8
+8f0c400000000000    # T8 trace     @f0
+230f400000000000    # T9 surface   @f8
+8813400000000000    # T10 shade    @100
+271a400000000000    # T11 post     @108
+c61c400000000000    # T12 audio    @110
+e823400000000000    # T13 setup    @118
+1905400000000000    # T14 wait     @120
+3238400000000000    # T15 overlay  @128
+
+# ==== constants at 0x400130 (64 floats), rbx=0x4001b0 ====
+0000803f 0000003f 00000040 6f12833a    # 0 1.0, .5, 2.0, .001
+00002043 0000b442 00007a43 caf24971    # 4 160, 90, 250, 1e30
+208fa16f ffffff7f 00000080 00f07f45    # 8 1e29, abs, sign, 4095
+00007f43 2fbae83e 00008041 00000041    # 12 255, 1/2.2, 16, 8
+6666663e db0fc940 0000803e 9a99993e    # 16 .225, 2pi, .25, .3
+d7a32040 8fc2f53c 1f851b40 3d0a173f    # 20 2.51, .03, 2.43, .59
+00000000 0000803f 00000040 00004040    # 24 lanes 0..3
+00008040 0000a040 0000c040 0000e040    # 28 lanes 4..7
+295c0f3e 0000c03f abaa2a3f 0ad7233d    # 32 .14, 1.5, .6667, .04
+77be7f3f 45468c3b 7d9c873f 00803b47    # 36 .999, w0, semitone, 48000
+0000c041 00004041 00004040 00008040    # 40 24, 12, 3, 4
+cdcccc3d cdcc4c3d 3333333f 000080bf    # 44 .1, .05, .7, -1
+83f9a23f 00000000 00000000 00000000    # 48 4/pi
+6f12033b 09050c07 03040404 00020103    # 52 .002, chord roots, thirds, arp pattern
+00020301 00000000 00000000 00000000    # 56
+00000000 00000000 00000000 00000000    # 60
+
+# ==== wall templates at 0x400230 (5 x 64 bytes) ====
+# cx cy cz kind | sx sy sz r | g b spec rough | er eg eb extra
+00000000 6f1203bb 00000000 000080bf 1283803f 6f12033b 0000803f 0000403f    # floor
+0000403f 0000403f 00000000 00000000 00000000 00000000 00000000 00000000
+00000000 c5200040 00000000 000080bf 1283803f 6f12033b 0000803f 0000403f    # ceiling
+0000403f 0000403f 00000000 00000000 00000000 00000000 00000000 00000000
+00000000 0000803f 8941803f 000080bf 1283803f 1283803f 6f12033b 0000403f    # back
+0000403f 0000403f 00000000 00000000 00000000 00000000 00000000 00000000
+894180bf 0000803f 00000000 000080bf 6f12033b 1283803f 0000803f 0000403f    # left red
+0000803e 0000803e 00000000 00000000 00000000 00000000 00000000 00000000
+8941803f 0000803f 00000000 000080bf 6f12033b 1283803f 0000803f 0000803e    # right green
+0000403f 0000803e 00000000 00000000 00000000 00000000 00000000 00000000
+
+# ==== arrangement at 0x400370: 8 four-bar blocks of
+# pad bass arp kick clap hat lead fx ====
+c8 00 5a 00 00 00 00 ff
+b4 b4 8c c8 00 50 00 ff
+96 c8 96 e6 96 6e 00 ff
+96 c8 82 e6 a0 78 96 ff
+e6 00 a0 00 00 32 00 ff
+c8 a0 aa b4 00 5a 5a ff
+b4 d2 96 f0 aa 78 aa ff
+c8 b4 96 c8 8c 64 b4 ff
+# ==== melody at 0x4003b0 (16 quarter notes) ====
+34 32 30 2d 30 2d 29 2d 2b 30 34 37 32 2f 2b 2f
+
+# ==================== _start at 0x4003c0 ====================
+31 c0                   # xor eax,eax          read(0, G, 56)
+31 ff                   # xor edi,edi
+be 00 00 60 00          # mov esi,0x600000
+ba 38 00 00 00          # mov edx,56
+0f 05                   # syscall
+bb b0 01 40 00          # mov ebx,0x4001b0     constants
+b9 01 00 00 00          # mov ecx,1            gamma table
+bf 00 10 60 00          # mov edi,0x601000
+89 4c 24 f8             # gl: mov [rsp-8],ecx
+d9 43 b4                # fld 1/2.2
+db 44 24 f8             # fild [rsp-8]
+d8 73 ac                # fdiv 4095
+d9 f1                   # fyl2x
+d9 c0                   # fld st0
+d9 fc                   # frndint
+dc e9                   # fsub st1,st0
+d9 c9                   # fxch
+d9 f0                   # f2xm1
+d9 e8                   # fld1
+de c1                   # faddp
+d9 fd                   # fscale
+dd d9                   # fstp st1
+d8 4b b0                # fmul 255
+db 5c 24 f8             # fistp [rsp-8]
+8b 44 24 f8             # mov eax,[rsp-8]
+88 04 0f                # mov [rdi+rcx],al
+ff c1                   # inc ecx
+81 f9 00 10 00 00       # cmp ecx,4096
+7c c6                   # jl gl
+d9 43 14                # fld w0               note table
+bf 00 20 60 00          # mov edi,0x602000
+b9 60 00 00 00          # mov ecx,96
+d9 17                   # nl: fst [rdi]
+d8 4b 18                # fmul semitone
+83 c7 04                # add edi,4
+ff c9                   # dec ecx
+75 f4                   # jnz nl
+dd d8                   # fstp st0
+45 31 ff                # xor r15d,r15d        spawn 7 threads
+41 ff c7                # sp: inc r15d
+41 83 ff 08             # cmp r15d,8
+7d 2c                   # jge main
+44 89 f8                # mov eax,r15d
+c1 e0 14                # shl eax,20
+05 00 00 80 00          # add eax,0x800000     stack top
+48 89 c6                # mov rsi,rax
+48 83 ee 40             # sub rsi,64
+bf 00 0f 01 00          # mov edi,0x10f00      clone flags
+31 d2                   # xor edx,edx
+45 31 d2                # xor r10d,r10d
+45 31 c0                # xor r8d,r8d
+b8 38 00 00 00          # mov eax,56           clone
+0f 05                   # syscall
+85 c0                   # test eax,eax
+74 0a                   # jz worker
+eb cb                   # jmp sp
+45 31 ff                # main: xor r15d,r15d
+bc c0 ff 7f 00          # mov esp,0x7fffc0
+44 89 f8                # worker: mov eax,r15d
+c1 e0 14                # shl eax,20
+8d a8 00 00 71 00       # lea ebp,[rax+0x710000]
+41 bd 01 00 00 00       # job: mov r13d,1
+f0 44 0f c1 2c 25 40 00 60 00    # lock xadd [0x600040],r13d
+44 89 e8                # mov eax,r13d
+0f af 04 25 34 00 60 00 # imul eax,[step]
+03 04 25 30 00 60 00    # add eax,[start]
+41 89 c6                # mov r14d,eax         frame
+3d 00 06 00 00          # cmp eax,1536
+73 5d                   # jae finish
+ff 14 25 d0 00 40 00    # call render
+ff 14 25 10 01 40 00    # call audio
+ff 14 25 20 01 40 00    # call wait
+8d b5 00 00 01 00       # lea esi,[rbp+0x10000]  chunk
+ba 40 c2 02 00          # mov edx,180800
+bf 01 00 00 00          # wr: mov edi,1
+b8 01 00 00 00          # mov eax,1
+0f 05                   # syscall write
+48 85 c0                # test rax,rax
+7e 33                   # jle die
+01 c6                   # add esi,eax
+29 c2                   # sub edx,eax
+7f e9                   # jg wr
+41 8d 45 01             # lea eax,[r13+1]
+89 04 25 44 00 60 00    # mov [turn],eax
+bf 44 00 60 00          # mov edi,turn
+be 81 00 00 00          # mov esi,WAKE_PRIVATE
+ba e8 03 00 00          # mov edx,1000
+b8 ca 00 00 00          # mov eax,202 futex
+0f 05                   # syscall
+e9 77 ff ff ff          # jmp job
+ff 14 25 20 01 40 00    # finish: call wait
+31 ff                   # die: xor edi,edi
+b8 e7 00 00 00          # mov eax,231 exit_group
+0f 05                   # syscall
+8b 04 25 44 00 60 00    # wait: mov eax,[turn]
+44 39 e8                # cmp eax,r13d
+74 18                   # je wdone
+89 c2                   # mov edx,eax
+bf 44 00 60 00          # mov edi,turn
+be 80 00 00 00          # mov esi,WAIT_PRIVATE
+45 31 d2                # xor r10d,r10d
+b8 ca 00 00 00          # mov eax,202
+0f 05                   # syscall
+eb dc                   # jmp wait
+c3                      # wdone: ret
+
+# ==================== rand: ymm0 in [0,1), clobbers ymm1 ====================
+c5 fc 10 8d 00 01 00 00    # RAND vmovups ymm1,[s12]
+c5 fd 72 f1 0d             # vpslld ymm0,ymm1,13
+c5 f5 ef c8                # vpxor
+c5 fd 72 d1 11             # vpsrld ymm0,ymm1,17
+c5 f5 ef c8                # vpxor
+c5 fd 72 f1 05             # vpslld ymm0,ymm1,5
+c5 f5 ef c8                # vpxor
+c5 fc 11 8d 00 01 00 00    # store s12
+c5 fd 72 d1 09             # vpsrld ymm0,ymm1,9
+c4 e2 7d 18 4b 80          # vbroadcastss ymm1,1.0
+c5 fc 56 c1                # vorps
+c5 fc 5c c1                # vsubps
+c3                         # ret
+
+# ==================== normalize ymm0..2 (clobbers ymm3,4) ====================
+c5 fc 59 d8                # NORMALIZE vmulps ymm3,ymm0,ymm0
+c4 e2 75 b8 d9             # vfmadd231ps ymm3,ymm1,ymm1
+c4 e2 6d b8 da             # vfmadd231ps ymm3,ymm2,ymm2
+c5 fc 51 db                # vsqrtps
+c4 e2 7d 18 63 80          # vbroadcastss ymm4,1.0
+c5 dc 5e db                # vdivps ymm3,ymm4,ymm3
+c5 fc 59 c3                # x
+c5 f4 59 cb                # y
+c5 ec 59 d3                # z
+c3
+
+# ==================== sin2pi: ymm0 -> sin(2pi ymm0), clobbers ymm1,2 ====================
+c4 e3 7d 08 c8 00          # SIN vroundps ymm1,ymm0,near
+c5 fc 5c c1                # vsubps
+c4 e2 7d 18 4b a4          # ymm1=abs mask
+c5 fc 54 c9                # |x|
+c4 e2 7d 18 53 b8          # 16
+c5 f4 59 ca                # 16|x|
+c4 e2 7d 18 53 bc          # 8
+c5 ec 5c d1                # 8-16|x|
+c5 fc 59 c2                # y
+c4 e2 7d 18 4b a4          # abs
+c5 f4 54 c8                # |y|
+c5 f4 59 c8                # y|y|
+c5 f4 5c c8                # y|y|-y
+c4 e2 7d 18 53 c0          # .225
+c4 e2 75 b8 c2             # y += .225*(...)
+c3
+
+# ==================== gen_ray (r8d=y, r9d=packet) ====================
+ff 14 25 b0 00 40 00       # GENRAY call rand (dx)
+44 89 c8                   # mov eax,r9d
+c1 e0 03                   # shl eax,3
+c5 ea 2a d0                # vcvtsi2ss xmm2,eax
+c4 e2 7d 18 d2             # broadcast
+c5 ec 58 53 e0             # + lanes
+c5 ec 58 d0                # + dx
+c4 e2 7d 18 5b 90          # 160
+c5 ec 5c fb                # ymm7 = sx
+ff 14 25 b0 00 40 00       # call rand (dy)
+c4 c1 6a 2a d0             # vcvtsi2ss xmm2,r8d
+c4 e2 7d 18 d2
+c5 ec 58 d0                # y+dy
+c4 e2 7d 18 5b 94          # 90
+c5 e4 5c f2                # ymm6 = sy = 90-(y+dy)
+c4 e2 7d 18 6b 98          # ymm5 = 250
+# rd = fwd*250 + right*sx + up*sy
+c4 e2 7d 18 85 1c 20 00 00 # fwd.x
+c5 fc 59 c5
+c4 e2 7d 18 8d 28 20 00 00 # right.x
+c4 e2 45 b8 c1
+c4 e2 7d 18 8d 34 20 00 00 # up.x
+c4 e2 4d b8 c1
+c5 fc 11 45 e0             # s3
+c4 e2 7d 18 85 20 20 00 00 # fwd.y
+c5 fc 59 c5
+c4 e2 7d 18 8d 2c 20 00 00
+c4 e2 45 b8 c1
+c4 e2 7d 18 8d 38 20 00 00
+c4 e2 4d b8 c1
+c5 fc 11 45 00             # s4
+c4 e2 7d 18 85 24 20 00 00 # fwd.z
+c5 fc 59 c5
+c4 e2 7d 18 8d 30 20 00 00
+c4 e2 45 b8 c1
+c4 e2 7d 18 8d 3c 20 00 00
+c4 e2 4d b8 c1
+c5 fc 11 45 20             # s5
+# lens sample on a disc
+ff 14 25 b0 00 40 00       # u
+c4 e2 7d 18 53 88          # 2.0
+c5 fc 59 c2
+c4 e2 7d 18 5b 80          # 1.0
+c5 fc 5c e3                # ymm4 = u
+ff 14 25 b0 00 40 00       # v
+c5 fc 59 c2
+c5 fc 5c eb                # ymm5 = v
+c5 d4 59 c5                # v*v
+c4 e2 7d 18 4b 84          # .5
+c5 fc 59 c1
+c5 e4 5c c0
+c5 fc 51 c0
+c5 dc 59 f0                # ymm6 = u*sqrt(1-v^2/2)
+c5 dc 59 c4                # u*u
+c5 fc 59 c1
+c5 e4 5c c0
+c5 fc 51 c0
+c5 d4 59 f8                # ymm7 = v*sqrt(1-u^2/2)
+c4 e2 7d 18 85 40 20 00 00 # aperture
+c5 cc 59 f0
+c5 c4 59 f8
+c4 e2 7d 18 ad 44 20 00 00 # ymm5 = focus
+c4 e2 7d 18 43 98          # 250
+c5 d4 5e e8                # ymm5 = focus/250
+# per axis: o = right*u + up*v; ro = cam+o; rd = rd*s - o
+c4 e2 7d 18 85 28 20 00 00
+c5 fc 59 c6
+c4 e2 7d 18 8d 34 20 00 00
+c4 e2 75 b8 c7
+c4 e2 7d 18 8d 10 20 00 00
+c5 f4 58 c8
+c5 fc 11 4d 80             # s0 = ro.x
+c5 fc 10 4d e0
+c4 e2 55 aa c8             # rd = rd*f - o
+c5 fc 11 4d e0
+c4 e2 7d 18 85 2c 20 00 00
+c5 fc 59 c6
+c4 e2 7d 18 8d 38 20 00 00
+c4 e2 75 b8 c7
+c4 e2 7d 18 8d 14 20 00 00
+c5 f4 58 c8
+c5 fc 11 4d a0             # s1 = ro.y
+c5 fc 10 4d 00
+c4 e2 55 aa c8
+c5 fc 11 4d 00
+c4 e2 7d 18 85 30 20 00 00
+c5 fc 59 c6
+c4 e2 7d 18 8d 3c 20 00 00
+c4 e2 75 b8 c7
+c4 e2 7d 18 8d 18 20 00 00
+c5 f4 58 c8
+c5 fc 11 4d c0             # s2 = ro.z
+c5 fc 10 4d 20
+c4 e2 55 aa c8
+c5 fc 11 4d 20
+# normalize rd
+c5 fc 10 45 e0
+c5 fc 10 4d 00
+c5 fc 10 55 20
+ff 14 25 b8 00 40 00       # call normalize
+c5 fc 11 45 e0
+c5 fc 11 4d 00
+c5 fc 11 55 20
+c4 e2 7d 18 43 80          # thr = 1
+c5 fc 11 45 40
+c5 fc 11 45 60
+c5 fc 11 85 80 00 00 00
+c5 fd 76 c0                # spec flag = all ones
+c5 fc 11 85 20 01 00 00
+c3
+
+# ==================== render (r14d=frame) ====================
+ff 14 25 18 01 40 00       # RENDER call setup
+45 31 c0                   # xor r8d,r8d
+45 31 c9                   # yl: xor r9d,r9d
+c5 fc 57 c0                # xl: zero
+c5 fc 11 85 80 03 00 00
+c5 fc 11 85 a0 03 00 00
+c5 fc 11 85 c0 03 00 00
+44 89 c0                   # mov eax,r8d
+6b c0 28                   # imul eax,40
+44 01 c8                   # add eax,r9d
+44 89 f1                   # mov ecx,r14d
+83 f9 18                   # cmp ecx,24
+73 02                      # jae +2
+31 c9                      # xor ecx,ecx
+69 c9 ef 1e 00 00          # imul ecx,ecx,7919
+01 c8                      # add eax,ecx
+c5 f9 6e c0                # vmovd xmm0,eax
+c4 e2 7d 58 c0             # vpbroadcastd
+c5 fd 72 f0 03             # *8
+c5 fe 5b 4b e0             # ymm1 = int lanes
+c5 fd fe c1                # + lane
+b8 b9 79 37 9e             # hash
+c5 f9 6e c8
+c4 e2 7d 58 c9
+c4 e2 7d 40 c1             # vpmulld
+c5 ed 72 d0 0f
+c5 fd ef c2
+b8 6b ca eb 85
+c5 f9 6e c8
+c4 e2 7d 58 c9
+c4 e2 7d 40 c1
+c5 ed 72 d0 0d
+c5 fd ef c2
+c5 f5 76 c9                # ymm1 = -1
+c5 f5 72 d1 1f             # = 1
+c5 fd eb c1                # seed |= 1
+c5 fc 11 85 00 01 00 00    # s12 = rng
+45 31 d2                   # xor r10d,r10d
+44 89 95 a8 20 00 00       # sl: mov [sample],r10d
+ff 14 25 c8 00 40 00       # call gen_ray
+ff 14 25 f0 00 40 00       # call trace
+41 ff c2                   # inc r10d
+44 3b 95 78 20 00 00       # cmp r10d,[spp]
+7c df                      # jl sl
+ff 14 25 08 01 40 00       # call post
+41 ff c1                   # inc r9d
+41 83 f9 28                # cmp r9d,40
+0f 8c 2d ff ff ff          # jl xl
+41 ff c0                   # inc r8d
+41 81 f8 b4 00 00 00       # cmp r8d,180
+0f 8c 1a ff ff ff          # jl yl
+ff 24 25 28 01 40 00       # jmp overlay
+
+# ==================== intersect: edx=count, ymm6=tmin in/out, ymm7=id ====================
+c5 7c 10 45 80             # INTERSECT ymm8 = ro.x
+c5 7c 10 4d a0
+c5 7c 10 55 c0
+c5 7c 10 5d e0             # ymm11 = rd.x
+c5 7c 10 65 00
+c5 7c 10 6d 20
+c4 62 7d 18 73 80          # ymm14 = 1
+c5 8c 5e 45 e0             # 1/rd
+c5 fc 11 85 e0 03 00 00
+c5 8c 5e 45 00
+c5 fc 11 85 00 04 00 00
+c5 8c 5e 45 20
+c5 fc 11 85 20 04 00 00
+c4 41 04 57 ff             # ymm15 = 0
+31 c9                      # xor ecx,ecx
+48 8d b5 00 30 00 00       # lea rsi,[prims]
+39 d1                      # loop: cmp ecx,edx
+0f 8d 8d 01 00 00          # jge done
+83 7e 0c 00                # cmp kind,0
+0f 85 78 00 00 00          # jne box
+c4 e2 7d 18 06             # sphere: cx
+c5 bc 5c c0                # ox
+c4 e2 7d 18 4e 04
+c5 b4 5c c9                # oy
+c4 e2 7d 18 56 08
+c5 ac 5c d2                # oz
+c5 a4 59 d8                # b
+c4 e2 1d b8 d9
+c4 e2 15 b8 da
+c5 fc 59 e0                # c
+c4 e2 75 b8 e1
+c4 e2 6d b8 e2
+c4 e2 7d 18 46 10          # r
+c4 e2 7d bc e0             # c -= r*r
+c4 e2 65 ba e3             # disc = b*b - c
+c5 84 c2 c4 01             # hit = 0 < disc
+c5 84 5f e4                # max(disc,0)
+c5 fc 51 e4                # sqrt
+c5 dc 5c cb                # t1 = sq - b
+c5 e4 58 d4                # b+sq
+c5 84 5c d2                # t0 = -(b+sq)
+c4 e2 7d 18 5b 8c          # eps
+c5 ec c2 e3 0e             # t0 > eps
+c4 e3 75 4a d2 40          # t = mask? t0 : t1
+e9 d3 00 00 00             # jmp merge
+c4 e2 7d 18 63 9c          # box: tf = 1e30
+c5 84 5c dc                # tn = -1e30
+c4 e2 7d 18 06             # x: c
+c5 bc 5c c0                # o
+c4 e2 7d 18 4e 10          # h
+c5 f4 5c d0                # h-o
+c5 f4 58 c8                # h+o
+c5 ec 59 95 e0 03 00 00
+c5 f4 59 8d e0 03 00 00
+c5 84 5c c9                # t1 = -(h+o)*inv
+c5 f4 5d c2
+c5 f4 5f ca
+c5 e4 5f d8
+c5 dc 5d e1
+c4 e2 7d 18 46 04          # y: c
+c5 b4 5c c0
+c4 e2 7d 18 4e 14
+c5 f4 5c d0
+c5 f4 58 c8
+c5 ec 59 95 00 04 00 00
+c5 f4 59 8d 00 04 00 00
+c5 84 5c c9
+c5 f4 5d c2
+c5 f4 5f ca
+c5 e4 5f d8
+c5 dc 5d e1
+c4 e2 7d 18 46 08          # z: c
+c5 ac 5c c0
+c4 e2 7d 18 4e 18
+c5 f4 5c d0
+c5 f4 58 c8
+c5 ec 59 95 20 04 00 00
+c5 f4 59 8d 20 04 00 00
+c5 84 5c c9
+c5 f4 5d c2
+c5 f4 5f ca
+c5 e4 5f d8
+c5 dc 5d e1
+c4 e2 7d 18 4b 8c          # eps
+c5 e4 c2 c1 0e             # tn > eps
+c4 e3 5d 4a d3 00          # t = tn>eps ? tn : tf
+c5 e4 c2 c4 02             # tn <= tf
+c4 e2 7d 18 4b 8c          # merge: eps
+c5 ec c2 e1 0e             # t > eps
+c5 fc 54 c4
+c5 ec c2 e6 01             # t < tmin
+c5 fc 54 c4
+c4 e3 4d 4a f2 00          # tmin = blend
+c5 f9 6e c9
+c4 e2 7d 58 c9
+c4 e3 45 4a f9 00          # id = blend
+48 83 c6 40                # add rsi,64
+ff c1                      # inc ecx
+e9 6b fe ff ff             # jmp loop
+83 bd 0c 20 00 00 00       # done: cmp [sdf],0
+74 07                      # je ret
+ff 24 25 e0 00 40 00       # jmp march
+c3
+
+# ==================== march (SDF), updates ymm6/ymm7 ====================
+c4 e2 7d 18 85 9c 20 00 00 # MARCH c
+c5 fc 11 85 20 03 00 00    # s29 = c
+c4 e2 7d 18 43 84          # .5
+c5 fc 11 85 40 03 00 00    # s30 = .5
+c4 e2 7d 18 43 88          # 2
+c5 fc 11 85 60 03 00 00    # s31 = 2
+c4 62 7d 18 73 34          # t = .05
+c4 e2 7d 18 43 24          # 12
+c5 4c 5d f8                # ymm15 = min(tmax,12)
+b8 38 00 00 00             # mov eax,56
+c5 8c 59 45 e0             # ml: p = ro + rd*t
+c5 bc 58 c0
+c5 8c 59 4d 00
+c5 b4 58 c9
+c5 8c 59 55 20
+c5 ac 58 d2
+ff 14 25 e8 00 40 00       # call sdf
+c4 e2 7d 18 43 50          # hit eps .002
+c5 8c 59 c0                # eps*t
+c5 e4 c2 c0 01             # hit = d < eps*t
+c4 c1 0c c2 cf 05          # out = t >= tmax
+c5 fc 56 c1
+c5 fc 50 c8                # movmskps ecx
+81 f9 ff 00 00 00          # cmp ecx,255
+74 0c                      # je mend
+c5 fc 55 cb                # d & ~done
+c5 0c 58 f1                # t += d
+ff c8                      # dec eax
+75 ad                      # jnz ml
+c4 c1 0c c2 c7 01          # mend: t < tmax
+c4 c3 4d 4a f6 00          # tmin = blend
+b9 1f 00 00 00             # id 31
+c5 f9 6e c9
+c4 e2 7d 58 c9
+c4 e3 45 4a f9 00
+c3
+
+# ==================== sdf: p=ymm0..2 -> d=ymm3, trap=ymm5 ====================
+c4 e2 7d 18 63 80          # SDF scale=1
+c4 e2 7d 18 6b b8          # trap=16
+b9 06 00 00 00             # 6 folds
+c5 fc 59 9d 40 03 00 00    # fl: p*.5
+c4 e3 7d 08 db 00          # round
+c4 e2 65 bc 85 60 03 00 00 # p -= 2*round
+c5 f4 59 9d 40 03 00 00
+c4 e3 7d 08 db 00
+c4 e2 65 bc 8d 60 03 00 00
+c5 ec 59 9d 40 03 00 00
+c4 e3 7d 08 db 00
+c4 e2 65 bc 95 60 03 00 00
+c5 fc 59 d8                # r2
+c4 e2 75 b8 d9
+c4 e2 6d b8 da
+c5 d4 5d eb                # trap=min
+c5 fc 53 db                # 1/r2
+c5 e4 59 9d 20 03 00 00    # *c
+c5 fc 59 c3
+c5 f4 59 cb
+c5 ec 59 d3
+c5 dc 59 e3                # scale*=k
+ff c9                      # dec ecx
+75 89                      # jnz fl
+c4 e2 7d 18 5b a4          # abs
+c5 e4 54 d9                # |y|
+c5 e4 5e dc                # /scale
+c4 e2 7d 18 63 c8          # .25
+c5 e4 59 dc
+c3
+
+# ==================== trace one sample ====================
+45 31 e4                   # TRACE xor r12d,r12d
+8b 95 00 20 00 00          # bl: mov edx,[nprims]
+c4 e2 7d 18 73 9c          # ymm6 = 1e30
+c5 c4 57 ff                # ymm7 = 0
+ff 14 25 d8 00 40 00       # call intersect
+c5 fc 11 b5 40 01 00 00    # s14 = t
+c5 fc 11 bd 60 01 00 00    # s15 = id
+c4 e2 7d 18 43 a0          # 1e29
+c5 cc c2 e8 0e             # miss = t > 1e29
+c5 fc 50 c5                # movmskps
+85 c0                      # test eax,eax
+0f 84 46 01 00 00          # jz nomiss
+c5 dc 57 e4                # sky: ymm4=0
+c5 dc 5f 65 00             # max(rd.y,0)
+c4 e2 7d 18 85 6c 20 00 00 # sundir.x
+c5 fc 59 5d e0
+c4 e2 7d 18 85 70 20 00 00
+c4 e2 7d b8 5d 00
+c4 e2 7d 18 85 74 20 00 00
+c4 e2 7d b8 5d 20
+c5 fc 57 c0
+c5 e4 5f d8                # max(dot,0)
+c5 e4 59 db                # ^128
+c5 e4 59 db
+c5 e4 59 db
+c5 e4 59 db
+c5 e4 59 db
+c5 e4 59 db
+c5 e4 59 db
+c4 e2 7d 18 85 48 20 00 00 # R bottom
+c4 e2 7d 18 8d 54 20 00 00 # top
+c5 f4 5c c8
+c4 e2 75 b8 c4
+c4 e2 7d 18 8d 60 20 00 00 # sun colour
+c4 e2 75 b8 c3
+c5 fc 54 c5                # & miss
+c5 fc 59 45 40             # * thr.r
+c5 fc 58 85 80 03 00 00
+c5 fc 11 85 80 03 00 00
+c4 e2 7d 18 85 4c 20 00 00 # G
+c4 e2 7d 18 8d 58 20 00 00
+c5 f4 5c c8
+c4 e2 75 b8 c4
+c4 e2 7d 18 8d 64 20 00 00
+c4 e2 75 b8 c3
+c5 fc 54 c5
+c5 fc 59 45 60
+c5 fc 58 85 a0 03 00 00
+c5 fc 11 85 a0 03 00 00
+c4 e2 7d 18 85 50 20 00 00 # B
+c4 e2 7d 18 8d 5c 20 00 00
+c5 f4 5c c8
+c4 e2 75 b8 c4
+c4 e2 7d 18 8d 68 20 00 00
+c4 e2 75 b8 c3
+c5 fc 54 c5
+c5 fc 59 85 80 00 00 00
+c5 fc 58 85 c0 03 00 00
+c5 fc 11 85 c0 03 00 00
+c5 d4 55 45 40             # thr &= ~miss
+c5 fc 11 45 40
+c5 d4 55 45 60
+c5 fc 11 45 60
+c5 d4 55 85 80 00 00 00
+c5 fc 11 85 80 00 00 00
+c5 fc 10 45 40             # nomiss: any alive?
+c5 fc 56 45 60
+c5 fc 56 85 80 00 00 00
+c4 e2 7d 17 c0             # vptest
+0f 84 ef 00 00 00          # jz tdone
+45 85 e4                   # fog on the primary ray only
+0f 85 c8 00 00 00          # jne nofog
+c4 e2 7d 18 85 b0 20 00 00 # density
+c5 fc 10 8d 40 01 00 00    # t
+c4 e2 7d 18 53 ac          # min(t, 4095): a miss has t=1e30
+c5 f4 5d ca
+c5 f4 59 c9
+c5 fc 59 c1                # d*t*t
+c4 e2 7d 18 4b 80          # 1
+c5 fc 58 c1
+c5 f4 5e c0                # f = 1/(1+d t^2)
+c5 f4 5c c8                # 1-f
+c4 e2 7d 18 95 b4 20 00 00 # fog r
+c5 ec 59 d1
+c5 fc 10 5d 40
+c5 ec 59 d3
+c5 ec 58 95 80 03 00 00
+c5 fc 11 95 80 03 00 00
+c5 e4 59 d8
+c5 fc 11 5d 40
+c4 e2 7d 18 95 b8 20 00 00 # fog g
+c5 ec 59 d1
+c5 fc 10 5d 60
+c5 ec 59 d3
+c5 ec 58 95 a0 03 00 00
+c5 fc 11 95 a0 03 00 00
+c5 e4 59 d8
+c5 fc 11 5d 60
+c4 e2 7d 18 95 bc 20 00 00 # fog b
+c5 ec 59 d1
+c5 fc 10 9d 80 00 00 00
+c5 ec 59 d3
+c5 ec 58 95 c0 03 00 00
+c5 fc 11 95 c0 03 00 00
+c5 e4 59 d8
+c5 fc 11 9d 80 00 00 00
+ff 14 25 f8 00 40 00       # nofog: call surface
+ff 14 25 00 01 40 00       # call shade
+41 ff c4                   # inc r12d
+44 3b a5 7c 20 00 00       # cmp r12d,[bounces]
+0f 8c 70 fd ff ff          # jl bl
+c3                         # tdone
+
+# ==================== surface: hit point, material, normal ====================
+c4 e2 7d 18 43 ac          # SURFACE 4095: keeps missed lanes finite
+c5 fc 5d 85 40 01 00 00    # t = min(t, 4095)
+c5 fc 59 4d e0
+c5 f4 58 4d 80
+c5 fc 11 8d 80 01 00 00    # s16 = px
+c5 fc 59 4d 00
+c5 f4 58 4d a0
+c5 fc 11 8d a0 01 00 00
+c5 fc 59 4d 20
+c5 f4 58 4d c0
+c5 fc 11 8d c0 01 00 00    # s18 = pz
+41 50                      # push r8
+41 51                      # push r9
+41 54                      # push r12
+53                         # push rbx
+41 52                      # push r10 (sample counter)
+8b 85 60 01 00 00          # record offsets = id*64
+c1 e0 06
+8b 8d 64 01 00 00
+c1 e1 06
+8b 95 68 01 00 00
+c1 e2 06
+8b bd 6c 01 00 00
+c1 e7 06
+44 8b 85 70 01 00 00
+41 c1 e0 06
+44 8b 8d 74 01 00 00
+41 c1 e1 06
+44 8b 95 78 01 00 00
+41 c1 e2 06
+44 8b 9d 7c 01 00 00
+41 c1 e3 06
+48 8d b5 00 30 00 00       # rsi = prims
+48 8d 9d 80 05 00 00       # rbx = field slots
+41 bc 04 00 00 00          # 4 groups of 4 fields
+c5 f8 10 04 06             # gl: load xmm for lanes 0..3
+c5 f8 10 0c 0e
+c5 f8 10 14 16
+c5 f8 10 1c 3e
+c4 a3 7d 18 04 06 01       # lanes 4..7
+c4 a3 75 18 0c 0e 01
+c4 a3 6d 18 14 16 01
+c4 a3 65 18 1c 1e 01
+c5 fc 14 e1                # transpose
+c5 ec 14 eb
+c5 fc 15 f1
+c5 ec 15 fb
+c5 dc c6 c5 44
+c5 dc c6 cd ee
+c5 cc c6 d7 44
+c5 cc c6 df ee
+c5 fc 11 03
+c5 fc 11 4b 20
+c5 fc 11 53 40
+c5 fc 11 5b 60
+48 81 c3 80 00 00 00       # next slots
+48 83 c6 10                # next fields
+41 ff cc                   # dec r12d
+75 89                      # jnz gl
+41 5a                      # pop r10
+5b                         # pop rbx
+41 5c
+41 59
+41 58
+c5 fc 10 85 80 01 00 00    # d = p - c
+c5 fc 5c 85 80 05 00 00
+c5 fc 10 8d a0 01 00 00
+c5 f4 5c 8d a0 05 00 00
+c5 fc 10 95 c0 01 00 00
+c5 ec 5c 95 c0 05 00 00
+c5 fc 5e 9d 00 06 00 00    # sphere n = d/r
+c5 f4 5e a5 00 06 00 00
+c5 ec 5e ad 00 06 00 00
+c5 fc 5e 85 00 06 00 00    # box q = d/h
+c5 f4 5e 8d 20 06 00 00
+c5 ec 5e 95 40 06 00 00
+c4 e2 7d 18 73 a4          # abs mask
+c5 fc 54 fe                # ymm7=|x|
+c5 74 54 c6                # ymm8=|y|
+c5 6c 54 ce                # ymm9=|z|
+c5 3c c2 d7 02             # ay<=ax
+c5 34 c2 df 02             # az<=ax
+c4 41 2c 54 d3             # ymm10 = x major
+c4 41 34 c2 d8 02          # az<=ay
+c4 41 2c 55 db             # ymm11 = y major
+c4 c1 2c 56 fb             # ymm7 = x|y
+c4 e2 7d 18 73 a8          # sign
+c4 62 7d 18 43 80          # ymm8 = 1.0
+c5 fc 54 c6                # nx
+c5 bc 56 c0
+c5 ac 54 c0
+c5 f4 54 ce                # ny
+c5 bc 56 c9
+c5 a4 54 c9
+c5 ec 54 d6                # nz
+c5 bc 56 d2
+c5 c4 55 d2
+c5 fc 10 b5 e0 05 00 00    # kind
+c4 e3 65 4a c0 60          # box? box n : sphere n
+c4 e3 5d 4a c9 60
+c4 e3 55 4a d2 60
+83 bd 0c 20 00 00 00       # cmp [sdf],0
+0f 84 78 01 00 00          # je nosdf
+c4 62 7d 18 73 8c          # ymm14 = eps*t
+c5 0c 59 b5 40 01 00 00
+c5 fc 11 85 60 02 00 00    # s19..21 = prim normal
+c5 fc 11 8d 80 02 00 00
+c5 fc 11 95 a0 02 00 00
+48 8d b5 40 04 00 00       # lea rsi,[s38]
+31 d2                      # i=0
+c5 fc 10 85 80 01 00 00    # sn: p
+c5 fc 10 8d a0 01 00 00
+c5 fc 10 95 c0 01 00 00
+83 fa 00
+75 04
+c5 8c 58 c0
+83 fa 01
+75 04
+c5 8c 58 c9
+83 fa 02
+75 04
+c5 8c 58 d2
+ff 14 25 e8 00 40 00       # call sdf
+c5 fc 11 1e                # store d
+83 c6 20
+ff c2
+83 fa 04
+7c b8                      # jl sn
+c5 fc 11 ad c0 04 00 00    # s42 = trap
+c5 fc 10 9d a0 04 00 00    # d(p)
+c5 fc 10 85 40 04 00 00
+c5 fc 5c c3
+c5 fc 10 8d 60 04 00 00
+c5 f4 5c cb
+c5 fc 10 95 80 04 00 00
+c5 ec 5c d3
+ff 14 25 b8 00 40 00       # call normalize
+c5 fc 10 a5 60 01 00 00    # id
+b8 1f 00 00 00
+c5 f9 6e d8
+c4 e2 7d 58 db
+c5 dd 76 e3                # ymm4 = id==31
+c5 fc 10 9d 60 02 00 00
+c4 e3 65 4a c0 40
+c5 fc 10 9d 80 02 00 00
+c4 e3 65 4a c9 40
+c5 fc 10 9d a0 02 00 00
+c4 e3 65 4a d2 40
+c5 fc 10 9d c0 04 00 00    # trap
+c4 e2 7d 18 6b 80
+c5 e4 5d dd
+c5 e4 54 dc                # only for fractal
+c5 fc 10 ad 00 06 00 00    # alb = a + (b-a)*trap
+c5 d4 5c ad 60 06 00 00
+c5 d4 59 eb
+c5 d4 58 ad 60 06 00 00
+c5 fc 11 ad 60 06 00 00
+c5 fc 10 ad 20 06 00 00
+c5 d4 5c ad 80 06 00 00
+c5 d4 59 eb
+c5 d4 58 ad 80 06 00 00
+c5 fc 11 ad 80 06 00 00
+c5 fc 10 ad 40 06 00 00
+c5 d4 5c ad a0 06 00 00
+c5 d4 59 eb
+c5 d4 58 ad a0 06 00 00
+c5 fc 11 ad a0 06 00 00
+c5 fc 59 5d e0             # nosdf: dn = n.rd
+c4 e2 75 b8 5d 00
+c4 e2 6d b8 5d 20
+c4 e2 7d 18 63 a8          # sign
+c5 e4 55 e4                # flip if dn>0
+c5 fc 57 c4
+c5 f4 57 cc
+c5 ec 57 d4
+c5 fc 11 9d 00 03 00 00    # s28 = dn
+c5 fc 11 85 e0 01 00 00    # s19.. = n  (0x1e0)
+c5 fc 11 8d 00 02 00 00
+c5 fc 11 95 20 02 00 00
+c4 e2 7d 18 5b 80          # checker: extra==1
+c5 fc 10 a5 60 07 00 00
+c5 dc c2 e3 00
+c4 e3 7d 08 85 80 01 00 00 01
+c4 e3 7d 08 8d c0 01 00 00 01
+c5 fc 58 c1
+c5 fd 5b c0
+c5 fd 72 f0 1f
+c5 fc 54 c4
+c4 e2 7d 18 6b cc          # .3
+c5 fc 10 8d 60 06 00 00
+c5 f4 59 d5
+c4 e3 75 4a ca 00
+c5 fc 11 8d 60 06 00 00
+c5 fc 10 8d 80 06 00 00
+c5 f4 59 d5
+c4 e3 75 4a ca 00
+c5 fc 11 8d 80 06 00 00
+c5 fc 10 8d a0 06 00 00
+c5 f4 59 d5
+c4 e3 75 4a ca 00
+c5 fc 11 8d a0 06 00 00
+c3
+
+# ==================== shade: emission, direct light, next ray ====================
+c5 fc 10 85 00 07 00 00    # SHADE emit.r
+c5 fc 54 85 20 01 00 00    # & spec flag
+c5 fc 59 45 40
+c5 fc 58 85 80 03 00 00
+c5 fc 11 85 80 03 00 00
+c5 fc 10 85 20 07 00 00
+c5 fc 54 85 20 01 00 00
+c5 fc 59 45 60
+c5 fc 58 85 a0 03 00 00
+c5 fc 11 85 a0 03 00 00
+c5 fc 10 85 40 07 00 00
+c5 fc 54 85 20 01 00 00
+c5 fc 59 85 80 00 00 00
+c5 fc 58 85 c0 03 00 00
+c5 fc 11 85 c0 03 00 00
+ff 14 25 b0 00 40 00       # rand
+c5 fc c2 bd c0 06 00 00 01 # ymm7 = r < spec
+ff 14 25 b0 00 40 00       # rand
+c4 e2 7d 18 53 88
+c5 fc 59 c2
+c4 e2 7d 18 5b 80
+c5 fc 5c f3                # ymm6 = z
+ff 14 25 b0 00 40 00       # rand
+c4 e2 7d 18 53 84
+c5 fc 5c e2                # ymm4 = x in [-.5,.5)
+c5 fc 28 c4
+ff 14 25 c0 00 40 00       # sin
+c5 fc 28 e8                # ymm5 = sin
+c4 e2 7d 18 43 c8          # .25
+c5 fc 58 c4
+ff 14 25 c0 00 40 00       # cos
+c5 cc 59 ce                # z*z
+c5 e4 5c c9
+c5 fc 51 c9                # r = sqrt(1-z^2)
+c5 fc 59 c1                # sx
+c5 d4 59 e9                # sy
+c5 fc 11 85 e0 04 00 00    # s43..45 = s
+c5 fc 11 ad 00 05 00 00
+c5 fc 11 b5 20 05 00 00
+c5 fc 10 85 e0 01 00 00    # n
+c5 fc 10 8d 00 02 00 00
+c5 fc 10 95 20 02 00 00
+c5 fc 59 5d e0             # dn = d.n
+c4 e2 75 b8 5d 00
+c4 e2 6d b8 5d 20
+c5 fc 11 9d 40 04 00 00    # s38 = dn
+c5 e4 58 db                # 2dn
+c5 fc 10 65 e0             # reflect x
+c4 e2 65 bc e0
+c5 fc 10 ad e0 06 00 00
+c4 e2 55 b8 a5 e0 04 00 00
+c5 fc 11 a5 60 04 00 00
+c5 fc 10 65 00             # y
+c4 e2 65 bc e1
+c5 fc 10 ad e0 06 00 00
+c4 e2 55 b8 a5 00 05 00 00
+c5 fc 11 a5 80 04 00 00
+c5 fc 10 65 20             # z
+c4 e2 65 bc e2
+c5 fc 10 ad e0 06 00 00
+c4 e2 55 b8 a5 20 05 00 00
+c5 fc 11 a5 a0 04 00 00
+c5 fc 58 a5 e0 04 00 00    # diffuse x = n+s
+c4 e3 5d 4a a5 60 04 00 00 70
+c5 fc 11 a5 80 07 00 00    # s64 = newdir
+c5 f4 58 a5 00 05 00 00
+c4 e3 5d 4a a5 80 04 00 00 70
+c5 fc 11 a5 a0 07 00 00
+c5 ec 58 a5 20 05 00 00
+c4 e3 5d 4a a5 a0 04 00 00 70
+c5 fc 11 a5 c0 07 00 00
+c4 e2 7d 18 73 8c          # eps
+c5 cc 59 e0                # ro = p + n*eps
+c5 dc 58 a5 80 01 00 00
+c5 fc 11 65 80
+c5 cc 59 e1
+c5 dc 58 a5 a0 01 00 00
+c5 fc 11 65 a0
+c5 cc 59 e2
+c5 dc 58 a5 c0 01 00 00
+c5 fc 11 65 c0
+c4 e2 7d 18 6b 88          # glass? extra==2
+c5 fc 10 b5 60 07 00 00
+c5 cc c2 f5 00
+c5 fc 50 c6
+85 c0
+0f 84 74 01 00 00          # jz noglass
+ff 14 25 b0 00 40 00       # rand (ymm0)
+c5 fc 10 9d 40 04 00 00    # dn
+c4 e2 7d 18 63 a8
+c5 e4 57 dc                # cosi
+c4 e2 7d 18 63 08          # 2/3
+c4 e2 7d 18 6b 04          # 1.5
+c5 fc 10 8d 00 03 00 00    # original dn
+c5 ec 57 d2
+c5 f4 c2 ca 0e             # inside
+c4 e3 5d 4a e5 10          # eta
+c4 e2 7d 18 6b 80
+c5 e4 59 cb
+c5 d4 5c c9
+c5 dc 59 d4
+c4 e2 75 bc ea             # k
+c4 e2 7d 18 4b 80
+c5 f4 5c cb
+c5 f4 59 d1
+c5 ec 59 d2
+c5 f4 59 ca                # (1-cos)^5
+c4 e2 7d 18 53 0c
+c5 f4 58 ca                # F
+c5 fc c2 c1 01             # r < F
+c5 ec 57 d2
+c5 d4 c2 ca 01             # k < 0
+c5 fc 56 c1                # reflect mask
+c5 d4 5f ea
+c5 fc 51 ed                # sqrt(k)
+c4 e2 5d ba eb             # eta*cos - sqrt(k)
+c5 fc 55 ce                # ymm1 = glass & refract
+c5 dc 59 55 e0             # x: refr = eta*d + c*n
+c4 e2 55 b8 95 e0 01 00 00
+c5 fc 10 9d 80 07 00 00
+c4 e3 65 4a da 10
+c5 fc 11 9d 80 07 00 00
+c5 dc 59 55 00
+c4 e2 55 b8 95 00 02 00 00
+c5 fc 10 9d a0 07 00 00
+c4 e3 65 4a da 10
+c5 fc 11 9d a0 07 00 00
+c5 dc 59 55 20
+c4 e2 55 b8 95 20 02 00 00
+c5 fc 10 9d c0 07 00 00
+c4 e3 65 4a da 10
+c5 fc 11 9d c0 07 00 00
+c4 e2 7d 18 5b 8c          # eps
+c5 e4 59 95 e0 01 00 00
+c5 fc 10 ad 80 01 00 00
+c5 d4 5c ea
+c5 fc 10 55 80
+c4 e3 6d 4a d5 10
+c5 fc 11 55 80
+c5 e4 59 95 00 02 00 00
+c5 fc 10 ad a0 01 00 00
+c5 d4 5c ea
+c5 fc 10 55 a0
+c4 e3 6d 4a d5 10
+c5 fc 11 55 a0
+c5 e4 59 95 20 02 00 00
+c5 fc 10 ad c0 01 00 00
+c5 d4 5c ea
+c5 fc 10 55 c0
+c4 e3 6d 4a d5 10
+c5 fc 11 55 c0
+c5 fc 10 8d c0 06 00 00    # noglass: coat = spec<.5
+c4 e2 7d 18 53 84
+c5 f4 c2 ca 01
+c5 f4 54 cf                # & chose spec
+c4 e2 7d 18 53 80          # white
+c5 fc 10 9d 60 06 00 00
+c4 e3 65 4a da 10
+c5 e4 59 5d 40
+c5 fc 11 5d 40
+c5 fc 10 9d 80 06 00 00
+c4 e3 65 4a da 10
+c5 e4 59 5d 60
+c5 fc 11 5d 60
+c5 fc 10 9d a0 06 00 00
+c4 e3 65 4a da 10
+c5 e4 59 9d 80 00 00 00
+c5 fc 11 9d 80 00 00 00
+c5 fc 11 bd 20 01 00 00    # spec flag
+8b 85 a8 20 00 00          # light = (sample+bounce)%n
+44 01 e0
+31 d2
+f7 b5 08 20 00 00
+c1 e2 06
+48 8d b4 15 00 38 00 00    # rsi = light
+c4 e2 7d 18 6e 0c          # ymm5 = w
+ff 14 25 b0 00 40 00       # q.x
+c5 fc 58 c0
+c4 e2 7d 18 4b 80
+c5 fc 5c c1
+c4 e2 7d 18 4e 10
+c5 fc 59 c1
+c4 e2 7d 18 0e
+c5 fc 58 c1
+c4 e2 55 bc 85 80 01 00 00
+c5 fc 11 85 40 04 00 00
+ff 14 25 b0 00 40 00       # q.y
+c5 fc 58 c0
+c4 e2 7d 18 4b 80
+c5 fc 5c c1
+c4 e2 7d 18 4e 14
+c5 fc 59 c1
+c4 e2 7d 18 4e 04
+c5 fc 58 c1
+c4 e2 55 bc 85 a0 01 00 00
+c5 fc 11 85 60 04 00 00
+ff 14 25 b0 00 40 00       # q.z
+c5 fc 58 c0
+c4 e2 7d 18 4b 80
+c5 fc 5c c1
+c4 e2 7d 18 4e 18
+c5 fc 59 c1
+c4 e2 7d 18 4e 08
+c5 fc 58 c1
+c4 e2 55 bc 85 c0 01 00 00
+c5 fc 11 85 80 04 00 00
+c5 fc 10 85 40 04 00 00    # L
+c5 fc 10 8d 60 04 00 00
+c5 fc 10 95 80 04 00 00
+c5 fc 59 d8
+c4 e2 75 b8 d9
+c4 e2 6d b8 da             # d2
+c5 fc 51 e3                # len
+c4 e2 7d 18 73 80
+c5 cc 5e f4
+c5 fc 59 c6
+c5 f4 59 ce
+c5 ec 59 d6
+c5 fc 11 45 e0             # rd = L
+c5 fc 11 4d 00
+c5 fc 11 55 20
+c4 e2 7d 18 76 30          # tmax
+c5 dc 59 e6
+c4 e2 7d 18 76 34
+c5 dc 58 e6
+c5 fc 11 a5 a0 04 00 00    # s41
+c4 e2 7d 18 76 1c          # cl
+c4 e2 7d 18 7b 80
+c5 c4 5c fe
+c4 e2 4d b8 f9
+c5 cc 57 f6
+c5 c4 5f fe
+c4 e2 7d 18 76 20          # k
+c5 c4 59 fe
+c4 e2 7d 18 73 80
+c5 cc 5c f5
+c4 e2 55 b8 f3
+c5 c4 5e fe                # G
+c5 fc 59 9d e0 01 00 00    # cos
+c4 e2 75 b8 9d 00 02 00 00
+c4 e2 6d b8 9d 20 02 00 00
+c5 cc 57 f6
+c5 e4 5f de
+c5 c4 59 fb
+c5 fc 10 b5 20 01 00 00
+c5 cc 55 ff                # diffuse lanes only
+c5 cc 57 f6
+c5 c4 c2 f6 0e
+c5 fc 50 c6
+85 c0
+0f 84 90 00 00 00          # jz ne_done
+c5 fc 11 bd c0 04 00 00    # s42 = G
+8b 95 04 20 00 00          # nocc
+c5 fc 10 b5 a0 04 00 00    # tmax
+56                         # push rsi
+ff 14 25 d8 00 40 00       # call intersect (shadow)
+5e                         # pop rsi
+c5 cc c2 85 a0 04 00 00 05 # visible = t >= tmax
+c5 fc 54 85 c0 04 00 00
+c4 e2 7d 18 4e 24
+c5 f4 59 c8
+c5 f4 59 4d 40
+c5 f4 58 8d 80 03 00 00
+c5 fc 11 8d 80 03 00 00
+c4 e2 7d 18 4e 28
+c5 f4 59 c8
+c5 f4 59 4d 60
+c5 f4 58 8d a0 03 00 00
+c5 fc 11 8d a0 03 00 00
+c4 e2 7d 18 4e 2c
+c5 f4 59 c8
+c5 f4 59 8d 80 00 00 00
+c5 f4 58 8d c0 03 00 00
+c5 fc 11 8d c0 03 00 00
+c5 fc 10 85 80 07 00 00    # ne_done: rd = newdir
+c5 fc 10 8d a0 07 00 00
+c5 fc 10 95 c0 07 00 00
+ff 14 25 b8 00 40 00       # normalize
+c5 fc 11 45 e0
+c5 fc 11 4d 00
+c5 fc 11 55 20
+c3
+
+# ==================== post: tonemap and store 8 pixels ====================
+c5 fa 2a 85 78 20 00 00    # POST spp
+c4 e2 7d 18 c0
+c4 e2 7d 18 4b 80
+c5 f4 5e c8
+c4 e2 7d 18 85 80 20 00 00 # exposure
+c5 f4 59 f8                # ymm7 = gain
+44 89 c8                   # x
+c1 e0 03
+c5 ea 2a d0
+c4 e2 7d 18 d2
+c5 ec 58 53 e0
+c4 e2 7d 18 5b 90
+c5 ec 5c d3
+c5 ec 59 d2
+44 89 c0                   # y
+83 e8 5a
+0f af c0
+c5 e2 2a d8
+c4 e2 7d 18 db
+c5 ec 58 d3
+c4 e2 7d 18 9d 8c 20 00 00 # vignette
+c5 ec 59 d3
+c4 e2 7d 18 5b 80
+c5 e4 5c d2
+c5 c4 59 fa
+48 8d b5 80 03 00 00       # rsi = col
+b9 03 00 00 00
+c5 c4 59 06                # pl: c
+c4 e2 7d 18 4b d0          # aces
+c4 e2 7d 18 53 d4
+c4 e2 7d a8 ca
+c5 f4 59 c8
+c4 e2 7d 18 53 d8
+c4 e2 7d 18 5b dc
+c4 e2 7d a8 d3
+c5 ec 59 d0
+c4 e2 7d 18 5b 00
+c5 ec 58 d3
+c5 f4 5e ca
+c5 f4 5c c8
+c4 e2 7d 18 95 88 20 00 00 # tm blend
+c4 e2 75 b8 c2
+c4 e2 7d 18 95 84 20 00 00 # flash
+c5 fc 58 c2
+c5 ec 57 d2
+c5 fc 5f c2
+c4 e2 7d 18 53 80
+c5 fc 5d c2
+c4 e2 7d 18 53 ac          # 4095
+c5 fc 59 c2
+c5 fd 5b c0
+c5 fc 11 86 c0 00 00 00    # idx at 0x440+
+83 c6 20
+ff c9
+0f 85 72 ff ff ff          # jnz pl
+44 89 c0
+6b c0 28
+44 01 c8
+6b c0 18
+48 8d bc 05 00 00 01 00    # rdi = pixel
+31 c9
+8b 84 8d 40 04 00 00       # lp: r
+8a 80 00 10 60 00
+88 07
+8b 84 8d 60 04 00 00       # g
+8a 80 00 10 60 00
+88 47 01
+8b 84 8d 80 04 00 00       # b
+8a 80 00 10 60 00
+88 47 02
+48 83 c7 03
+ff c1
+83 f9 08
+7c c6
+c3
+
+# ==================== audio helpers ====================
+89 44 24 f8                # ENV: max(0, 1 - eax/edx)
+db 44 24 f8
+89 54 24 f8
+da 74 24 f8
+d8 6b 80
+d9 c0
+d9 e1
+de c1
+d8 4b 84
+c3
+69 c0 65 89 07 6c          # NOISE: eax=seed -> [-1,1)
+89 c2
+c1 ea 0b
+31 d0
+69 c0 b1 79 37 9e
+89 44 24 f8
+db 44 24 f8
+c7 44 24 f8 00 00 00 30    # 2^-31
+d8 4c 24 f8
+c3
+0f b6 04 0e                # EMIT2: st0=R st1=L, gain=row[ecx]/256
+89 44 24 f8
+db 44 24 f8
+c7 44 24 f8 00 00 80 3b
+d8 4c 24 f8
+dc c9
+de ca
+d8 85 04 21 00 00
+d9 9d 04 21 00 00
+d8 85 00 21 00 00
+d9 9d 00 21 00 00
+c3
+85 c0                      # ARP(eax=16th index)
+0f 88 ba 00 00 00          # js done
+89 85 30 21 00 00
+89 c2
+c1 ea 04
+83 e2 03                   # chord
+0f b6 8a 04 02 40 00       # root
+0f b6 92 08 02 40 00       # third
+83 e0 07
+0f b6 80 0c 02 40 00       # pattern
+83 f8 01
+75 02
+01 d1
+83 f8 02
+75 03
+83 c1 07
+83 f8 03
+75 03
+83 c1 0c
+83 c1 24                   # +3 octaves
+d9 04 8d 00 20 60 00       # w
+da 8d 14 21 00 00          # p = w*m
+8b 85 14 21 00 00
+ba 70 17 00 00
+e8 21 ff ff ff             # ENV(m,6000)
+d9 c1                      # FM bell
+d8 4b 28
+d9 fe
+d8 c9
+d8 4b 04
+d8 c2
+d9 fe
+d8 c9
+d8 c9
+c7 44 24 f8 ec 51 38 3e    # .18
+d8 4c 24 f8
+d8 8d 38 21 00 00          # echo gain
+dd da
+dd d8
+f6 85 30 21 00 00 01       # alternate pan
+75 10
+d9 c0
+c7 44 24 f8 9a 99 99 3e
+d8 4c 24 f8
+eb 10
+d9 c0
+c7 44 24 f8 9a 99 99 3e
+d8 4c 24 f8
+d9 c9
+b9 02 00 00 00
+e8 09 ff ff ff             # EMIT2
+c3                         # done
+# ==================== audio: 2000 samples of frame r14d ====================
+41 69 c6 d0 07 00 00       # AUDIO n = f*2000
+41 89 c0
+44 8d 88 d0 07 00 00
+48 8d bd 00 a3 03 00
+31 c0                      # al: L=R=0
+89 85 00 21 00 00
+89 85 04 21 00 00
+44 89 c0                   # step = n/6000, m
+31 d2
+b9 70 17 00 00
+f7 f1
+89 85 10 21 00 00
+89 95 14 21 00 00
+44 89 c0                   # bar, barpos
+31 d2
+b9 00 77 01 00
+f7 f1
+89 85 18 21 00 00
+89 95 1c 21 00 00
+c1 e8 02                   # arrangement row
+83 e0 07
+48 8d 34 c5 70 03 40 00
+8b 85 18 21 00 00          # chord
+83 e0 03
+0f b6 88 04 02 40 00
+c6 85 28 21 00 00 00
+0f b6 80 08 02 40 00
+88 85 29 21 00 00
+c6 85 2a 21 00 00 07
+89 8d 2c 21 00 00          # root
+# -- pad --
+31 c0
+89 85 20 21 00 00
+89 85 24 21 00 00
+31 c9
+0f b6 84 0d 28 21 00 00    # pl: chord tone
+03 85 2c 21 00 00
+83 c0 18
+d9 04 85 00 20 60 00
+44 89 44 24 f8
+db 44 24 f8
+de c9                      # x = w n
+d9 c0                      # left
+d8 c0
+d9 fe
+d8 4b 38
+d8 c1
+d9 fe
+d8 85 20 21 00 00
+d9 9d 20 21 00 00
+c7 44 24 f8 4e 62 80 3f    # right detuned
+d8 4c 24 f8
+d9 c0
+d8 c0
+d9 fe
+d8 4b 38
+de c1
+d9 fe
+d8 85 24 21 00 00
+d9 9d 24 21 00 00
+ff c1
+83 f9 03
+7c 98                      # jl pl
+8b 85 1c 21 00 00          # fade at chord edges
+ba 00 77 01 00
+29 c2
+39 d0
+0f 4f c2
+3d 40 1f 00 00
+ba 40 1f 00 00
+0f 4f c2
+89 44 24 f8
+db 44 24 f8
+c7 44 24 f8 cd cc 12 37    # .07/8000
+d8 4c 24 f8
+80 7e 03 00                # pump with the kick
+74 29
+44 89 c0
+31 d2
+b9 c0 5d 00 00
+f7 f1
+89 d0
+ba e0 2e 00 00
+e8 65 fd ff ff             # ENV
+c7 44 24 f8 9a 99 19 3f    # .6
+d8 4c 24 f8
+d8 6b 80
+de c9
+d9 85 20 21 00 00
+d8 c9
+d9 85 24 21 00 00
+d8 ca
+31 c9
+e8 82 fd ff ff             # EMIT2 pad
+dd d8
+# -- bass --
+44 89 c0
+31 d2
+b9 e0 2e 00 00
+f7 f1
+89 95 34 21 00 00
+8b 85 2c 21 00 00
+83 c0 0c
+d9 04 85 00 20 60 00
+da 8d 34 21 00 00
+8b 85 34 21 00 00
+ba e0 2e 00 00
+e8 03 fd ff ff             # ENV
+d9 c1
+d9 fe
+d8 c9
+d8 c0
+d8 c2
+d9 fe
+d8 c9
+c7 44 24 f8 c3 f5 a8 3e    # .33
+d8 4c 24 f8
+dd da
+dd d8
+d9 c0
+b9 01 00 00 00
+e8 1e fd ff ff             # EMIT2 bass
+# -- arp + echo --
+c7 85 38 21 00 00 00 00 80 3f
+8b 85 10 21 00 00
+e8 3e fd ff ff             # ARP
+c7 85 38 21 00 00 cd cc cc 3e
+8b 85 10 21 00 00
+83 e8 03
+e8 26 fd ff ff             # ARP echo
+# -- lead --
+44 89 c0
+31 d2
+b9 c0 5d 00 00
+f7 f1
+89 95 34 21 00 00
+83 e0 0f
+0f b6 80 b0 03 40 00
+d9 04 85 00 20 60 00
+da 8d 34 21 00 00          # p
+db 85 34 21 00 00          # vibrato
+c7 44 24 f8 5e be 3c 3a
+d8 4c 24 f8
+d9 fe
+d8 4b c8
+de c1
+d9 c0                      # sin p + .3 sin 2p + .15 sin 3p
+d9 fe
+d9 c1
+d8 c0
+d9 fe
+d8 4b cc
+de c1
+d9 c1
+d8 4b 28
+d9 fe
+c7 44 24 f8 9a 99 19 3e
+d8 4c 24 f8
+de c1
+dd d9
+8b 85 34 21 00 00          # release
+ba c0 5d 00 00
+29 c2
+89 d0
+ba dc 05 00 00
+39 d0
+0f 4f c2
+89 44 24 f8
+db 44 24 f8
+de c9
+8b 85 34 21 00 00          # attack
+ba 58 02 00 00
+39 d0
+0f 4f c2
+89 44 24 f8
+da 4c 24 f8
+8b 85 34 21 00 00          # decay
+ba 30 75 00 00
+e8 f9 fb ff ff             # ENV
+de c9
+c7 44 24 f8 ca 17 1b 34
+d8 4c 24 f8
+d9 c0
+c7 44 24 f8 33 33 33 3f
+d8 4c 24 f8
+b9 06 00 00 00
+e8 18 fc ff ff             # EMIT2 lead
+# -- kick --
+44 89 c0
+31 d2
+b9 c0 5d 00 00
+f7 f1
+89 95 34 21 00 00
+db 85 34 21 00 00          # phase = 45Hz*a + sweep
+d9 c0
+c7 44 24 f8 00 80 bb 44
+d8 44 24 f8
+de f9
+c7 44 24 f8 9a 99 a5 41
+d8 4c 24 f8
+db 85 34 21 00 00
+c7 44 24 f8 32 05 c1 3b
+d8 4c 24 f8
+de c1
+d9 fe
+8b 85 34 21 00 00
+ba e0 2e 00 00
+e8 79 fb ff ff             # ENV
+d8 c8
+de c9
+c7 44 24 f8 66 66 26 3f
+d8 4c 24 f8
+d9 c0
+b9 03 00 00 00
+e8 a2 fb ff ff             # EMIT2 kick
+# -- clap on beats 2,4 --
+44 89 c0
+31 d2
+b9 c0 5d 00 00
+f7 f1
+a8 01
+0f 84 74 00 00 00          # jz noclap
+89 95 34 21 00 00
+44 89 c0
+e8 58 fb ff ff             # NOISE
+8b 85 34 21 00 00
+ba 58 1b 00 00
+e8 2b fb ff ff             # ENV
+d9 c0
+d8 c8
+de c9
+de c9
+c7 44 24 f8 0a d7 a3 3e
+d8 4c 24 f8
+db 85 34 21 00 00          # snare body
+c7 44 24 f8 a6 9b c4 3c
+d8 4c 24 f8
+d9 fe
+8b 85 34 21 00 00
+ba ac 0d 00 00
+e8 f3 fa ff ff             # ENV
+d8 c8
+de c9
+c7 44 24 f8 ae 47 61 3e
+d8 4c 24 f8
+de c1
+d9 c0
+b9 04 00 00 00
+e8 1a fb ff ff             # EMIT2 clap
+# -- hats --
+44 89 c0                   # noclap:
+31 d2
+b9 70 17 00 00
+f7 f1
+89 95 34 21 00 00
+83 e0 03
+83 f8 02
+c7 85 38 21 00 00 29 5c 8f 3d
+75 0a
+c7 85 38 21 00 00 ae 47 61 3e
+44 89 c0
+e8 bc fa ff ff             # NOISE
+44 89 c0
+ff c8
+e8 b2 fa ff ff             # NOISE
+de e9                      # high-passed
+8b 85 34 21 00 00
+ba c4 09 00 00
+e8 83 fa ff ff             # ENV
+d9 c0
+d8 c8
+de c9
+de c9
+d8 8d 38 21 00 00
+d9 c0
+c7 44 24 f8 9a 99 19 3f
+d8 4c 24 f8
+b9 05 00 00 00
+e8 a2 fa ff ff             # EMIT2 hat
+# -- crash on section starts --
+8b 8d 18 21 00 00
+b8 10 01 01 01
+0f a3 c8
+73 45
+44 89 c0
+05 34 12 00 00
+e8 5d fa ff ff             # NOISE
+44 89 c0
+e8 55 fa ff ff             # NOISE
+8b 85 1c 21 00 00
+ba 60 ea 00 00
+e8 28 fa ff ff             # ENV
+d9 c0
+d8 c8
+de c9
+c7 44 24 f8 cd cc 4c 3e
+d8 4c 24 f8
+dc c9
+de ca
+b9 07 00 00 00
+e8 4d fa ff ff             # EMIT2
+# -- riser before section changes --
+8b 8d 18 21 00 00
+b8 88 80 80 00
+0f a3 c8
+73 3a
+44 89 c0
+e8 0d fa ff ff             # NOISE
+db 85 1c 21 00 00
+c7 44 24 f8 41 c3 2e 37
+d8 4c 24 f8
+d9 c0
+d8 c8
+de c9
+de c9
+c7 44 24 f8 ae 47 61 3e
+d8 4c 24 f8
+d9 c0
+b9 07 00 00 00
+e8 03 fa ff ff             # EMIT2
+# -- master: fade, soft clip, store --
+b8 00 e0 2e 00
+44 29 c0
+3d 00 ee 02 00
+ba 00 ee 02 00
+0f 4f c2
+89 44 24 f8
+db 44 24 f8
+c7 44 24 f8 ab aa f4 36
+d8 4c 24 f8
+44 89 c0
+3d e0 2e 00 00
+ba e0 2e 00 00
+0f 4f c2
+89 44 24 f8
+da 4c 24 f8
+c7 44 24 f8 41 c3 ae 38
+d8 4c 24 f8
+d9 85 00 21 00 00          # L
+d8 c9
+d9 c0
+d8 c8
+d8 43 80
+d9 fa
+de f9
+c7 44 24 f8 00 30 f2 46
+d8 4c 24 f8
+df 1f
+d9 85 04 21 00 00          # R
+d8 c9
+d9 c0
+d8 c8
+d8 43 80
+d9 fa
+de f9
+c7 44 24 f8 00 30 f2 46
+d8 4c 24 f8
+df 5f 02
+dd d8
+48 83 c7 04
+41 ff c0
+45 39 c8
+0f 8c 71 fa ff ff          # jl al
+c3
+
+# ==================== overlay (stub) ====================
+c3                         # OVERLAY ret
+
+# ==================== setup helpers ====================
+# PAL: st0=hue (turns) -> rgb at [rsi], pops
+d9 c0                      # PAL fld st0
+d8 4b c4                   # *2pi
+d9 ff                      # fcos
+d8 4b 84                   # *.5
+d8 43 84                   # +.5
+d9 1e                      # r
+d9 c0
+c7 44 24 f8 ab aa aa 3e    # 1/3
+d8 44 24 f8
+d8 4b c4
+d9 ff
+d8 4b 84
+d8 43 84
+d9 5e 04                   # g
+d9 c0
+c7 44 24 f8 ab aa 2a 3f    # 2/3
+d8 44 24 f8
+d8 4b c4
+d9 ff
+d8 4b 84
+d8 43 84
+d9 5e 08                   # b
+dd d8
+c3
+# ROT: rotate record at rdi by (cos [20c8], sin [20cc])
+d9 07                      # ROT x
+d8 8d c8 20 00 00
+d9 47 08
+d8 8d cc 20 00 00
+de e9                      # x' = x c - z s
+d9 07
+d8 8d cc 20 00 00
+d9 47 08
+d8 8d c8 20 00 00
+de c1                      # z' = x s + z c
+d9 5f 08
+d9 1f
+c3
+# LIGHT: light record at rsi from emissive sphere at rdi
+8b 07                      # LIGHT
+89 06
+8b 47 04
+89 46 04
+8b 47 08
+89 46 08
+c7 46 0c 00 00 80 3f       # w=1
+d9 47 10                   # ext = r*.6
+c7 44 24 f8 9a 99 19 3f
+d8 4c 24 f8
+d9 56 10
+d9 56 14
+d9 5e 18
+d9 47 10                   # k = r*r
+d8 c8
+d9 5e 20
+8b 47 30                   # colour = emission
+89 46 24
+8b 47 34
+89 46 28
+8b 47 38
+89 46 2c
+c7 46 30 00 00 80 3f       # tmax scale
+c3
+# PATH: camera path point at time [20c0] -> [rdi]
+d9 85 c0 20 00 00          # PATH x = 2.8cos(.1+.33T)
+c7 44 24 f8 c3 f5 a8 3e    # .33
+d8 4c 24 f8
+c7 44 24 f8 cd cc cc 3d    # .1
+d8 44 24 f8
+d9 ff
+c7 44 24 f8 33 33 33 40    # 2.8
+d8 4c 24 f8
+d9 1f
+d9 85 c0 20 00 00          # y = .4+.3cos(.37T)
+c7 44 24 f8 71 3d bd 3e    # .37
+d8 4c 24 f8
+d9 ff
+d8 4b cc                   # *.3
+c7 44 24 f8 cd cc cc 3e    # .4
+d8 44 24 f8
+d9 5f 04
+d9 85 c0 20 00 00          # z = 2.8cos(.5+.35T)
+c7 44 24 f8 33 33 b3 3e    # .35
+d8 4c 24 f8
+d8 43 84                   # +.5
+d9 ff
+c7 44 24 f8 33 33 33 40
+d8 4c 24 f8
+d9 5f 08
+c3
+# DIST: focus = |Q-P|
+d9 85 90 20 00 00          # DIST
+d8 a5 10 20 00 00
+d8 c8
+d9 85 94 20 00 00
+d8 a5 14 20 00 00
+d8 c8
+de c1
+d9 85 98 20 00 00
+d8 a5 18 20 00 00
+d8 c8
+de c1
+d9 fa
+d9 9d 44 20 00 00
+c3
+
+# ==================== setup (r14d=frame) ====================
+48 8d bd 00 20 00 00       # SETUP clear 0x2000..0x6000
+31 c0
+b9 00 10 00 00
+f3 ab
+c7 85 78 20 00 00 18 00 00 00    # spp 24
+c7 85 7c 20 00 00 04 00 00 00    # bounces 4
+c7 85 80 20 00 00 00 00 80 3f    # exposure
+c7 85 08 20 00 00 01 00 00 00    # nlights
+c7 85 44 20 00 00 00 00 80 3f    # focus
+44 89 74 24 f8             # t = f/24
+db 44 24 f8
+d8 73 20
+d9 9d a0 20 00 00
+44 89 f0                   # pulse = ((12-f%12)/12)^2
+31 d2
+b9 0c 00 00 00
+f7 f1
+b8 0c 00 00 00
+29 d0
+89 44 24 f8
+db 44 24 f8
+d8 73 24
+d8 c8
+d9 9d a4 20 00 00
+44 89 f0                   # scene = f/384
+31 d2
+b9 80 01 00 00
+f7 f1
+83 f8 01
+0f 84 93 06 00 00          # je sceneB
+83 f8 02
+0f 84 8f 09 00 00          # je sceneC
+83 f8 03
+0f 84 e8 0b 00 00          # je sceneD
+# ---- scene A: the card box ----
+c7 85 00 20 00 00 08 00 00 00    # nprims
+c7 85 04 20 00 00 02 00 00 00    # nocc
+c7 85 08 20 00 00 01 00 00 00    # nlights
+c7 85 78 20 00 00 40 00 00 00    # spp 64
+c7 85 7c 20 00 00 08 00 00 00    # bounces 8
+c7 85 14 20 00 00 00 00 80 3f    # P.y=1
+c7 85 18 20 00 00 33 33 73 c0    # P.z=-3.8
+c7 85 94 20 00 00 00 00 80 3f    # Q.y=1
+be 30 02 40 00             # walls
+48 8d bd 80 30 00 00
+b9 50 00 00 00
+f3 a5
+8b 04 25 0c 00 60 00       # sphere A: cx
+89 85 00 30 00 00
+8b 04 25 14 00 60 00       # r
+89 85 04 30 00 00
+89 85 10 30 00 00
+8b 04 25 10 00 60 00       # cz
+89 85 08 30 00 00
+b8 00 00 40 3f
+89 85 1c 30 00 00
+89 85 20 30 00 00
+89 85 24 30 00 00
+8b 04 25 18 00 60 00       # sphere B
+89 85 40 30 00 00
+8b 04 25 20 00 60 00
+89 85 44 30 00 00
+89 85 50 30 00 00
+8b 04 25 1c 00 60 00
+89 85 48 30 00 00
+b8 00 00 40 3f
+89 85 5c 30 00 00
+89 85 60 30 00 00
+89 85 64 30 00 00
+8b 04 25 00 00 60 00       # light box
+89 85 c0 31 00 00
+c7 85 c4 31 00 00 3b df ff 3f
+8b 04 25 04 00 60 00
+89 85 c8 31 00 00
+c7 85 cc 31 00 00 00 00 80 bf
+8b 04 25 08 00 60 00
+89 85 d0 31 00 00
+89 85 d8 31 00 00
+c7 85 d4 31 00 00 6f 12 83 3a
+8b 04 25 24 00 60 00
+89 85 f0 31 00 00
+8b 04 25 28 00 60 00
+89 85 f4 31 00 00
+8b 04 25 2c 00 60 00
+89 85 f8 31 00 00
+8b 04 25 00 00 60 00       # light record
+89 85 00 38 00 00
+c7 85 04 38 00 00 00 00 00 40
+8b 04 25 04 00 60 00
+89 85 08 38 00 00
+c7 85 0c 38 00 00 00 00 80 3f
+8b 04 25 08 00 60 00
+89 85 10 38 00 00
+89 85 18 38 00 00
+c7 85 1c 38 00 00 00 00 80 3f
+d9 04 25 08 00 60 00       # k = 4h^2/pi
+d8 0c 25 08 00 60 00
+d8 4b 40
+d9 9d 20 38 00 00
+8b 04 25 24 00 60 00
+89 85 24 38 00 00
+8b 04 25 28 00 60 00
+89 85 28 38 00 00
+8b 04 25 2c 00 60 00
+89 85 2c 38 00 00
+c7 85 30 38 00 00 ee 7c 7f 3f
+41 83 fe 18                # card frames: done
+0f 8c 82 04 00 00          # jl end of scene A
+c7 85 78 20 00 00 12 00 00 00    # spp 18
+c7 85 7c 20 00 00 06 00 00 00    # bounces 6
+c5 fa 10 85 a0 20 00 00    # a = smooth(clamp((t-.5)/4))
+c5 fa 5c 43 84
+c5 fa 59 43 c8
+c5 f0 57 c9
+c5 fa 5f c1
+c5 fa 5d 43 80
+c5 fa 10 4b 28
+c5 f2 5c c8
+c5 f2 5c c8
+c5 f2 59 c8
+c5 f2 59 c0
+c5 fa 11 85 c4 20 00 00    # [20c4] = a
+d9 85 a0 20 00 00          # theta = a*(t-1)*.45
+d8 63 80
+d8 8d c4 20 00 00
+c7 44 24 f8 66 66 e6 3e
+d8 4c 24 f8
+d9 fb                      # fsincos
+d9 9d c8 20 00 00          # cos
+d9 9d cc 20 00 00          # sin
+48 8d bd 00 30 00 00       # rotate sphere A
+e8 b1 fb ff ff
+48 8d bd 40 30 00 00       # rotate sphere B
+e8 a5 fb ff ff
+d9 85 a0 20 00 00          # A.y = r + a*(.45+.2sin(pi t))
+c7 44 24 f8 db 0f 49 40
+d8 4c 24 f8
+d9 fe
+c7 44 24 f8 cd cc 4c 3e
+d8 4c 24 f8
+c7 44 24 f8 66 66 e6 3e
+d8 44 24 f8
+d8 8d c4 20 00 00
+d8 85 10 30 00 00
+d9 9d 04 30 00 00
+d9 85 a0 20 00 00          # B.y
+c7 44 24 f8 db 0f 49 40
+d8 4c 24 f8
+d8 43 88                   # phase 2
+d9 fe
+c7 44 24 f8 cd cc 4c 3e
+d8 4c 24 f8
+c7 44 24 f8 66 66 e6 3e
+d8 44 24 f8
+d8 8d c4 20 00 00
+d8 85 50 30 00 00
+d9 9d 44 30 00 00
+41 81 fe c0 00 00 00       # f>=192: A chrome, B glass
+7c 53
+c7 85 28 30 00 00 00 00 80 3f    # A spec 1
+c7 85 1c 30 00 00 66 66 66 3f    # A .9
+c7 85 20 30 00 00 66 66 66 3f
+c7 85 24 30 00 00 33 33 73 3f
+c7 85 7c 30 00 00 00 00 00 40    # B extra=2 glass
+c7 85 68 30 00 00 00 00 80 3f    # B spec 1
+b8 ec 51 78 3f             # .97
+89 85 5c 30 00 00
+89 85 60 30 00 00
+89 85 64 30 00 00
+48 8d b5 c0 31 00 00       # move light box 7 -> 13
+48 8d bd 40 33 00 00
+b9 10 00 00 00
+f3 a5
+45 31 c0                   # ring of 6 small spheres at 7..12
+48 8d bd c0 31 00 00
+44 89 44 24 f8             # ring: angle = i*pi/3 - 1.2t
+db 44 24 f8
+c7 44 24 f8 92 0a 86 3f
+d8 4c 24 f8
+d9 85 a0 20 00 00
+c7 44 24 f8 9a 99 99 3f
+d8 4c 24 f8
+de e9
+d9 fb
+c7 44 24 f8 c3 f5 28 3f    # .66
+d8 4c 24 f8
+d9 1f
+c7 44 24 f8 c3 f5 28 3f
+d8 4c 24 f8
+d9 5f 08
+d9 85 a0 20 00 00          # y = .95 + .4sin(2t+i)
+d8 c0
+44 89 44 24 f8
+da 44 24 f8
+d9 fe
+c7 44 24 f8 cd cc cc 3e    # .4
+d8 4c 24 f8
+c7 44 24 f8 33 33 73 3f    # .95
+d8 44 24 f8
+d9 5f 04
+d9 85 a4 20 00 00          # r = a*(.085+.045pulse)
+c7 44 24 f8 ec 51 38 3d
+d8 4c 24 f8
+c7 44 24 f8 7b 14 ae 3d
+d8 44 24 f8
+d8 8d c4 20 00 00
+d9 57 10
+d9 57 14
+d9 5f 18
+44 89 44 24 f8             # hue = i/6 + .05t
+db 44 24 f8
+c7 44 24 f8 ab aa 2a 3e
+d8 4c 24 f8
+d9 85 a0 20 00 00
+d8 4b 34
+de c1
+48 8d 77 1c
+e8 95 f9 ff ff             # call PAL
+c7 47 28 cd cc 4c 3e       # spec .2
+c7 47 2c cd cc 4c 3d       # rough .05
+48 83 c7 40
+41 ff c0
+41 83 f8 06
+0f 8c 15 ff ff ff          # jl ring
+c7 85 00 20 00 00 0e 00 00 00    # nprims 14
+c7 85 04 20 00 00 0d 00 00 00    # nocc 13
+d9 85 a0 20 00 00          # lamp x = lx + a*.35sin(.9t)
+c7 44 24 f8 66 66 66 3f
+d8 4c 24 f8
+d9 fe
+c7 44 24 f8 33 33 b3 3e
+d8 4c 24 f8
+d8 8d c4 20 00 00
+d8 04 25 00 00 60 00
+d9 95 40 33 00 00
+d9 9d 00 38 00 00
+d9 85 a0 20 00 00          # lamp z
+c7 44 24 f8 33 33 33 3f
+d8 4c 24 f8
+d9 ff
+c7 44 24 f8 33 33 b3 3e
+d8 4c 24 f8
+d8 8d c4 20 00 00
+d8 04 25 04 00 60 00
+d9 95 48 33 00 00
+d9 9d 08 38 00 00
+d9 85 a4 20 00 00          # m = 1 + .35 pulse a
+d8 8d c4 20 00 00
+c7 44 24 f8 33 33 b3 3e
+d8 4c 24 f8
+d8 43 80
+d9 9d d0 20 00 00
+d9 85 a0 20 00 00          # lamp hue
+c7 44 24 f8 8f c2 75 3d    # .06
+d8 4c 24 f8
+48 8d b5 d4 20 00 00
+e8 b1 f8 ff ff             # call PAL
+d9 85 d4 20 00 00          # r: (1 + a(1.4pal-1)) m Lr
+c7 44 24 f8 33 33 b3 3f
+d8 4c 24 f8
+d8 63 80
+d8 8d c4 20 00 00
+d8 43 80
+d8 8d d0 20 00 00
+d8 0c 25 24 00 60 00
+d9 95 70 33 00 00
+d9 9d 24 38 00 00
+d9 85 d8 20 00 00          # g
+c7 44 24 f8 33 33 b3 3f
+d8 4c 24 f8
+d8 63 80
+d8 8d c4 20 00 00
+d8 43 80
+d8 8d d0 20 00 00
+d8 0c 25 28 00 60 00
+d9 95 74 33 00 00
+d9 9d 28 38 00 00
+d9 85 dc 20 00 00          # b
+c7 44 24 f8 33 33 b3 3f
+d8 4c 24 f8
+d8 63 80
+d8 8d c4 20 00 00
+d8 43 80
+d8 8d d0 20 00 00
+d8 0c 25 2c 00 60 00
+d9 95 78 33 00 00
+d9 9d 2c 38 00 00
+d9 85 a0 20 00 00          # cam x = a*1.15sin(.45(t-1))
+d8 63 80
+c7 44 24 f8 66 66 e6 3e
+d8 4c 24 f8
+d9 fe
+c7 44 24 f8 33 33 93 3f
+d8 4c 24 f8
+d8 8d c4 20 00 00
+d9 9d 10 20 00 00
+d9 85 a0 20 00 00          # y = 1 + a*.3sin(.6t)
+c7 44 24 f8 9a 99 19 3f
+d8 4c 24 f8
+d9 fe
+d8 4b cc
+d8 8d c4 20 00 00
+d8 43 80
+d9 9d 14 20 00 00
+d9 85 a0 20 00 00          # z = -3.8 + a(1+.3sin(.4t))
+c7 44 24 f8 cd cc cc 3e
+d8 4c 24 f8
+d9 fe
+d8 4b cc
+d8 43 80
+d8 8d c4 20 00 00
+c7 44 24 f8 33 33 73 40
+d8 64 24 f8
+d9 9d 18 20 00 00
+d9 85 c4 20 00 00          # Q.y = 1 - .2a
+c7 44 24 f8 cd cc 4c 3e
+d8 4c 24 f8
+d8 6b 80
+d9 9d 94 20 00 00
+e9 9f 09 00 00             # jmp finish
+# ---- scene B: neon orbs ----
+c7 85 78 20 00 00 20 00 00 00    # spp 32
+c7 85 7c 20 00 00 03 00 00 00    # bounces 3
+c7 85 00 20 00 00 1c 00 00 00    # nprims 28
+c7 85 04 20 00 00 15 00 00 00    # nocc 21
+c7 85 08 20 00 00 06 00 00 00    # nlights 6
+c7 85 80 20 00 00 cd cc cc 3f    # exposure 1.6
+c7 85 88 20 00 00 00 00 80 3f    # tonemap
+c7 85 8c 20 00 00 7c 53 49 37    # vignette
+c7 85 48 20 00 00 8f c2 f5 3c    # sky
+c7 85 4c 20 00 00 cd cc cc 3c
+c7 85 50 20 00 00 29 5c 8f 3d
+45 31 c0
+44 89 44 24 f8             # orb: k = .3 sqrt(i+.5)
+db 44 24 f8
+d8 43 84
+d9 fa
+d8 4b cc
+d9 9d c4 20 00 00
+44 89 c0                   # slot index
+31 d2
+b9 05 00 00 00
+f7 f1
+85 d2
+75 05
+8d 48 16                   # emissive: 22 + i/5
+eb 07
+44 89 c1                   # else i - i/5 - 1
+29 c1
+ff c9
+c1 e1 06
+48 8d bc 0d 00 30 00 00
+44 89 44 24 f8             # theta = 2.4i + .35t
+db 44 24 f8
+c7 44 24 f8 ff 98 19 40
+d8 4c 24 f8
+d9 85 a0 20 00 00
+c7 44 24 f8 33 33 b3 3e
+d8 4c 24 f8
+de c1
+d9 fb
+d8 8d c4 20 00 00
+d9 1f
+d8 8d c4 20 00 00
+d9 5f 08
+44 89 44 24 f8             # r = .09 + .14|frac(.618i)|
+db 44 24 f8
+c7 44 24 f8 3f 35 1e 3f
+d8 4c 24 f8
+d9 c0
+d9 fc
+de e9
+d9 e1
+d8 4b 00
+c7 44 24 f8 ec 51 b8 3d
+d8 44 24 f8
+d9 57 10
+d9 85 a0 20 00 00          # y = r + .3|sin(pi(2t-k))|
+d8 c0
+d8 a5 c4 20 00 00
+d9 eb
+de c9
+d9 fe
+d9 e1
+d8 4b cc
+de c1
+d9 5f 04
+d9 85 c4 20 00 00          # hue = .25k + .04t
+d8 4b c8
+d9 85 a0 20 00 00
+d8 4b 0c
+de c1
+48 8d 77 1c
+e8 10 f6 ff ff             # call PAL
+85 d2
+0f 85 80 00 00 00          # jne mat_non
+50                         # emissive: beat%6
+44 89 f0
+31 d2
+b9 0c 00 00 00
+f7 f1
+31 d2
+b9 06 00 00 00
+f7 f1
+58
+39 c2
+c7 44 24 f8 00 00 60 40    # 3.5
+d9 44 24 f8
+75 14
+d9 85 a4 20 00 00          # playing: + 6 pulse
+c7 44 24 f8 00 00 20 41
+d8 4c 24 f8
+de c1
+d9 47 1c                   # emission = colour*s
+d8 c9
+d9 5f 30
+d9 47 20
+d8 c9
+d9 5f 34
+d9 47 24
+d8 c9
+d9 5f 38
+dd d8
+31 c0
+89 47 1c
+89 47 20
+89 47 24
+44 89 c0                   # light j = i/5
+31 d2
+b9 05 00 00 00
+f7 f1
+89 c1
+c1 e1 06
+48 8d b4 0d 00 38 00 00
+e8 00 f6 ff ff             # call LIGHT
+eb 2b
+41 f6 c0 01                # mat_non: odd -> glossy
+75 1e
+c7 47 28 00 00 80 3f       # chrome
+c7 47 1c 66 66 66 3f
+c7 47 20 66 66 66 3f
+c7 47 24 66 66 66 3f
+eb 07
+c7 47 28 0a d7 a3 3d       # coat .08
+41 ff c0
+41 83 f8 1b
+0f 8c 5c fe ff ff          # jl orb
+c7 85 44 35 00 00 00 00 80 bf    # floor cy
+c7 85 4c 35 00 00 00 00 80 bf    # box
+c7 85 50 35 00 00 00 00 a0 41    # sx 20
+c7 85 54 35 00 00 00 00 80 3f    # sy 1
+c7 85 58 35 00 00 00 00 a0 41    # sz 20
+c7 85 5c 35 00 00 00 00 00 3f    # alb .5
+c7 85 60 35 00 00 00 00 00 3f
+c7 85 64 35 00 00 00 00 00 3f
+c7 85 68 35 00 00 00 00 80 3e    # spec .25
+c7 85 6c 35 00 00 8f c2 f5 3c    # rough .03
+d9 85 a0 20 00 00          # R = 3.7 - .4sin(.3t)
+d8 4b cc
+d9 fe
+c7 44 24 f8 cd cc cc be
+d8 4c 24 f8
+c7 44 24 f8 cd cc 6c 40
+d8 44 24 f8
+d9 9d c4 20 00 00
+d9 85 a0 20 00 00          # phi = .22t
+c7 44 24 f8 ae 47 61 3e
+d8 4c 24 f8
+d9 fb
+d8 8d c4 20 00 00
+d9 e0
+d9 9d 18 20 00 00
+d8 8d c4 20 00 00
+d9 9d 10 20 00 00
+d9 85 a0 20 00 00          # y = 1.5+.5sin(.25t)
+d8 4b c8
+d9 fe
+d8 4b 84
+d8 43 04
+d9 9d 14 20 00 00
+c7 85 94 20 00 00 00 00 80 3e    # Q.y .25
+c7 85 40 20 00 00 29 5c 8f 3d    # aperture .07
+e8 a7 f5 ff ff             # call DIST
+e9 9a 06 00 00             # jmp finish
+# ---- scene C: fractal flight ----
+c7 85 78 20 00 00 04 00 00 00    # spp 4
+c7 85 7c 20 00 00 02 00 00 00    # bounces 2
+c7 85 00 20 00 00 02 00 00 00    # nprims 2 (lamps)
+c7 85 08 20 00 00 02 00 00 00    # nlights 2
+c7 85 0c 20 00 00 01 00 00 00    # sdf on
+c7 85 80 20 00 00 00 00 a0 3f    # exposure 1.25
+c7 85 88 20 00 00 00 00 80 3f    # tonemap
+c7 85 8c 20 00 00 7c 53 49 37    # vignette
+c7 85 48 20 00 00 00 00 80 3e    # sky
+c7 85 4c 20 00 00 33 33 b3 3e
+c7 85 50 20 00 00 9a 99 19 3f
+c7 85 54 20 00 00 00 00 80 3e
+c7 85 58 20 00 00 33 33 b3 3e
+c7 85 5c 20 00 00 9a 99 19 3f
+c7 85 b0 20 00 00 29 5c 8f 3d    # fog .07
+c7 85 b4 20 00 00 8f c2 f5 3c
+c7 85 b8 20 00 00 0a d7 23 3d
+c7 85 bc 20 00 00 ec 51 b8 3d
+d9 85 a0 20 00 00          # c = 1.18+.12sin(.3t)
+d8 4b cc
+d9 fe
+c7 44 24 f8 8f c2 f5 3d
+d8 4c 24 f8
+c7 44 24 f8 3d 0a 97 3f
+d8 44 24 f8
+d9 9d 9c 20 00 00
+c7 85 dc 37 00 00 9a 99 59 3f    # material 31 colour a
+c7 85 e0 37 00 00 9a 99 19 3f
+c7 85 e4 37 00 00 cd cc cc 3e
+c7 85 d0 37 00 00 00 00 80 3e    # colour b (sx..)
+c7 85 d4 37 00 00 66 66 e6 3e
+c7 85 d8 37 00 00 00 00 40 3f
+d9 85 a0 20 00 00          # T = 16 - .08t
+c7 44 24 f8 0a d7 a3 bd
+d8 4c 24 f8
+d8 43 b8
+d9 9d c0 20 00 00
+48 8d bd 10 20 00 00       # P = path(T)
+e8 e7 f3 ff ff
+d9 85 c0 20 00 00          # lamp 1 at T+.45
+c7 44 24 f8 66 66 e6 3e
+d8 44 24 f8
+d9 9d c0 20 00 00
+48 8d bd 00 30 00 00
+e8 c3 f3 ff ff
+d9 85 c0 20 00 00          # Q = path(T+.7)
+d8 43 c8
+d9 9d c0 20 00 00
+48 8d bd 90 20 00 00
+e8 a8 f3 ff ff
+d9 85 c0 20 00 00          # lamp 2 at T+1.3
+c7 44 24 f8 9a 99 19 3f
+d8 44 24 f8
+d9 9d c0 20 00 00
+48 8d bd 40 30 00 00
+e8 84 f3 ff ff
+d9 85 04 30 00 00          # lift lamps
+c7 44 24 f8 0a d7 a3 3d
+d8 44 24 f8
+d9 9d 04 30 00 00
+d9 85 44 30 00 00
+c7 44 24 f8 cd cc 4c 3e
+d8 44 24 f8
+d9 9d 44 30 00 00
+c7 85 10 30 00 00 58 39 b4 3c    # lamp 1 r
+c7 85 30 30 00 00 00 00 60 41    # 14 8 3
+c7 85 34 30 00 00 00 00 00 41
+c7 85 38 30 00 00 00 00 40 40
+c7 85 50 30 00 00 bc 74 93 3c    # lamp 2 r
+c7 85 70 30 00 00 00 00 40 40    # 3 7 14
+c7 85 74 30 00 00 00 00 e0 40
+c7 85 78 30 00 00 00 00 60 41
+48 8d bd 00 30 00 00
+48 8d b5 00 38 00 00
+e8 a0 f2 ff ff             # call LIGHT
+48 8d bd 40 30 00 00
+48 8d b5 40 38 00 00
+e8 8d f2 ff ff             # call LIGHT
+c7 85 20 38 00 00 8f c2 f5 3c    # k .03
+c7 85 60 38 00 00 8f c2 f5 3c
+e9 38 04 00 00             # jmp finish
+# ---- scene D: sunset glass ----
+c7 85 78 20 00 00 12 00 00 00    # spp 18
+c7 85 7c 20 00 00 05 00 00 00    # bounces 5
+c7 85 00 20 00 00 14 00 00 00    # nprims 20
+c7 85 04 20 00 00 13 00 00 00    # nocc 19
+c7 85 08 20 00 00 01 00 00 00    # nlights 1
+c7 85 88 20 00 00 00 00 80 3f    # tonemap
+c7 85 8c 20 00 00 7c 53 49 37    # vignette
+c7 85 48 20 00 00 00 00 80 3f    # horizon 1 .42 .16
+c7 85 4c 20 00 00 3d 0a d7 3e
+c7 85 50 20 00 00 0a d7 23 3e
+c7 85 54 20 00 00 8f c2 75 3d    # zenith
+c7 85 58 20 00 00 ec 51 b8 3d
+c7 85 5c 20 00 00 9a 99 99 3e
+c7 85 60 20 00 00 00 00 c0 40    # sun disc 6 3.5 1.6
+c7 85 64 20 00 00 00 00 60 40
+c7 85 68 20 00 00 cd cc cc 3f
+c7 85 6c 20 00 00 0e 2d b2 3e    # sun direction
+c7 85 70 20 00 00 17 d9 8e 3e
+c7 85 74 20 00 00 b8 1e 65 3f
+c7 85 00 38 00 00 0e 2d b2 3e    # sun light (directional)
+c7 85 04 38 00 00 17 d9 8e 3e
+c7 85 08 38 00 00 b8 1e 65 3f
+c7 85 10 38 00 00 8f c2 f5 3c    # soft edge
+c7 85 14 38 00 00 8f c2 f5 3c
+c7 85 18 38 00 00 8f c2 f5 3c
+c7 85 20 38 00 00 00 00 80 3f    # k
+c7 85 24 38 00 00 66 66 26 40
+c7 85 28 38 00 00 9a 99 d9 3f
+c7 85 2c 38 00 00 00 00 80 3f
+c7 85 34 38 00 00 00 00 c8 42    # tmax 100
+c7 85 c4 34 00 00 00 00 80 bf    # floor cy
+c7 85 cc 34 00 00 00 00 80 bf
+c7 85 d0 34 00 00 00 00 f0 41
+c7 85 d4 34 00 00 00 00 80 3f
+c7 85 d8 34 00 00 00 00 f0 41
+c7 85 dc 34 00 00 ec 51 38 3f
+c7 85 e0 34 00 00 c3 f5 28 3f
+c7 85 e4 34 00 00 9a 99 19 3f
+c7 85 e8 34 00 00 cd cc cc 3d    # spec .1
+c7 85 ec 34 00 00 0a d7 a3 3c
+c7 85 fc 34 00 00 00 00 80 3f    # checker
+d9 85 a0 20 00 00          # glass y = .85+.12sin(pi t)
+d9 eb
+de c9
+d9 fe
+c7 44 24 f8 8f c2 f5 3d
+d8 4c 24 f8
+c7 44 24 f8 9a 99 59 3f
+d8 44 24 f8
+d9 9d 04 30 00 00
+c7 85 10 30 00 00 cd cc 4c 3f    # r .8
+c7 85 28 30 00 00 00 00 80 3f
+c7 85 3c 30 00 00 00 00 00 40    # glass
+c7 85 1c 30 00 00 8f c2 75 3f
+c7 85 20 30 00 00 8f c2 75 3f
+c7 85 24 30 00 00 8f c2 75 3f
+45 31 c0
+48 8d bd 40 30 00 00
+44 89 44 24 f8             # ring: angle = i*pi/6+.35t
+db 44 24 f8
+c7 44 24 f8 92 0a 06 3f
+d8 4c 24 f8
+d9 85 a0 20 00 00
+c7 44 24 f8 33 33 b3 3e
+d8 4c 24 f8
+de c1
+d9 fb
+c7 44 24 f8 00 00 e0 3f
+d8 4c 24 f8
+d9 1f
+c7 44 24 f8 00 00 e0 3f
+d8 4c 24 f8
+d9 5f 08
+d9 85 a0 20 00 00          # y = .24+.45|sin(2pi t + i pi/6)|
+d8 c0
+d9 eb
+de c9
+44 89 44 24 f8
+db 44 24 f8
+c7 44 24 f8 92 0a 06 3f
+d8 4c 24 f8
+de c1
+d9 fe
+d9 e1
+c7 44 24 f8 66 66 e6 3e
+d8 4c 24 f8
+c7 44 24 f8 8f c2 75 3e
+d8 44 24 f8
+d9 5f 04
+c7 47 10 8f c2 75 3e       # r .24
+44 89 44 24 f8             # hue i/12
+db 44 24 f8
+c7 44 24 f8 ab aa aa 3d
+d8 4c 24 f8
+48 8d 77 1c
+e8 45 ef ff ff             # call PAL
+41 f6 c0 01
+75 1e
+c7 47 28 00 00 80 3f       # chrome
+c7 47 1c 1f 85 6b 3f
+c7 47 20 66 66 66 3f
+c7 47 24 f6 28 5c 3f
+eb 07
+c7 47 28 8f c2 75 3d
+48 83 c7 40
+41 ff c0
+41 83 f8 0c
+0f 8c 15 ff ff ff          # jl ring
+45 31 c0
+44 89 44 24 f8             # pillar: angle = j pi/3 + .35
+db 44 24 f8
+c7 44 24 f8 92 0a 86 3f
+d8 4c 24 f8
+c7 44 24 f8 33 33 b3 3e
+d8 44 24 f8
+d9 fb
+c7 44 24 f8 00 00 d0 40
+d8 4c 24 f8
+d9 1f
+c7 44 24 f8 00 00 d0 40
+d8 4c 24 f8
+d9 5f 08
+44 89 44 24 f8             # h = 1.2+.5|sin 1.7j|
+db 44 24 f8
+c7 44 24 f8 9a 99 d9 3f
+d8 4c 24 f8
+d9 fe
+d9 e1
+d8 4b 84
+c7 44 24 f8 9a 99 99 3f
+d8 44 24 f8
+d9 57 04
+d9 5f 14
+c7 47 10 cd cc 4c 3e       # sx
+c7 47 18 cd cc 4c 3e       # sz
+c7 47 0c 00 00 80 bf       # box
+c7 47 1c 00 00 40 3f
+c7 47 20 c3 f5 28 3f
+c7 47 24 29 5c 0f 3f
+48 83 c7 40
+41 ff c0
+41 83 f8 06
+0f 8c 57 ff ff ff          # jl pillar
+d9 85 a0 20 00 00          # R = 10.2 - .09t
+c7 44 24 f8 ec 51 b8 3d
+d8 4c 24 f8
+c7 44 24 f8 33 33 23 41
+d8 6c 24 f8
+d9 9d c4 20 00 00
+d9 85 a0 20 00 00          # phi = .12t - 6.46
+c7 44 24 f8 8f c2 f5 3d
+d8 4c 24 f8
+c7 44 24 f8 52 b8 ce 40
+d8 64 24 f8
+d9 fb
+d8 8d c4 20 00 00
+d9 e0
+d9 9d 18 20 00 00
+d8 8d c4 20 00 00
+d9 9d 10 20 00 00
+d9 85 a0 20 00 00          # h = .1t - 4.1
+d8 4b 30
+c7 44 24 f8 33 33 83 40
+d8 64 24 f8
+d9 9d 14 20 00 00
+c7 85 94 20 00 00 33 33 33 3f    # Q.y .7
+c7 85 40 20 00 00 cd cc 4c 3d    # aperture .05
+e8 0d ef ff ff             # call DIST
+e9 00 00 00 00             # jmp finish
+# ---- finish: flashes at cuts ----
+44 89 f0                   # 192
+2d c0 00 00 00
+99
+31 d0
+29 d0
+b9 0c 00 00 00
+29 c1
+7e 1f
+89 4c 24 f8
+db 44 24 f8
+d8 73 24
+d8 c8
+c7 44 24 f8 cd cc 4c 3f
+d8 4c 24 f8
+d9 9d 84 20 00 00
+44 89 f0                   # 384
+2d 80 01 00 00
+99
+31 d0
+29 d0
+b9 0c 00 00 00
+29 c1
+7e 1f
+89 4c 24 f8
+db 44 24 f8
+d8 73 24
+d8 c8
+c7 44 24 f8 cd cc 4c 3f
+d8 4c 24 f8
+d9 9d 84 20 00 00
+44 89 f0                   # 768
+2d 00 03 00 00
+99
+31 d0
+29 d0
+b9 0c 00 00 00
+29 c1
+7e 1f
+89 4c 24 f8
+db 44 24 f8
+d8 73 24
+d8 c8
+c7 44 24 f8 cd cc 4c 3f
+d8 4c 24 f8
+d9 9d 84 20 00 00
+44 89 f0                   # 1152
+2d 80 04 00 00
+99
+31 d0
+29 d0
+b9 0c 00 00 00
+29 c1
+7e 1f
+89 4c 24 f8
+db 44 24 f8
+d8 73 24
+d8 c8
+c7 44 24 f8 cd cc 4c 3f
+d8 4c 24 f8
+d9 9d 84 20 00 00
+41 81 fe e4 05 00 00       # fade out at the end
+7e 28
+b8 00 06 00 00
+44 29 f0
+89 44 24 f8
+db 44 24 f8
+c7 44 24 f8 25 49 12 3d    # 1/28
+d8 4c 24 f8
+d8 8d 80 20 00 00
+d9 9d 80 20 00 00
+# ---- camera basis from P (2010) and Q (2090) ----
+d9 85 90 20 00 00          # CAMERA f = Q-P
+d8 a5 10 20 00 00
+d9 9d 1c 20 00 00
+d9 85 94 20 00 00
+d8 a5 14 20 00 00
+d9 9d 20 20 00 00
+d9 85 98 20 00 00
+d8 a5 18 20 00 00
+d9 9d 24 20 00 00
+d9 85 1c 20 00 00
+d8 8d 1c 20 00 00
+d9 85 20 20 00 00
+d8 8d 20 20 00 00
+de c1
+d9 85 24 20 00 00
+d8 8d 24 20 00 00
+de c1
+d9 fa
+d9 e8
+de f1                      # 1/len
+d9 85 1c 20 00 00
+d8 c9
+d9 9d 1c 20 00 00
+d9 85 20 20 00 00
+d8 c9
+d9 9d 20 20 00 00
+d9 85 24 20 00 00
+d8 c9
+d9 9d 24 20 00 00
+dd d8
+d9 85 1c 20 00 00          # right = (fz,0,-fx)
+d8 8d 1c 20 00 00
+d9 85 24 20 00 00
+d8 8d 24 20 00 00
+de c1
+d9 fa
+d9 e8
+de f1
+d9 85 24 20 00 00
+d8 c9
+d9 9d 28 20 00 00
+d9 85 1c 20 00 00
+d8 c9
+d9 e0
+d9 9d 30 20 00 00
+dd d8
+d9 85 20 20 00 00          # up.x = fy*rz
+d8 8d 30 20 00 00
+d9 9d 34 20 00 00
+d9 85 24 20 00 00          # up.y = fz*rx - fx*rz
+d8 8d 28 20 00 00
+d9 85 1c 20 00 00
+d8 8d 30 20 00 00
+de e9
+d9 9d 38 20 00 00
+d9 85 20 20 00 00          # up.z = -fy*rx
+d8 8d 28 20 00 00
+d9 e0
+d9 9d 3c 20 00 00
+c3
+# ==================== title overlay at 0x4036c5 (r14d=frame) ====================
+44 89 f0                   # TITLE mov eax,r14d
+3d c8 00 00 00
+73 1e                      # jae late
+83 e8 1e                   # a = min((f-30)*11,(180-f)*11)
+6b c0 0b
+b9 b4 00 00 00
+44 29 f1
+6b c9 0b
+39 c1
+0f 4c c1
+41 b8 1c 33 02 00          # pixel (52,150)
+eb 0e
+2d 96 05 00 00             # late: (f-1430)*6
+6b c0 06
+41 b8 9c 2c 01 00          # pixel (52,80)
+85 c0                      # go
+0f 8e 06 01 00 00          # jle done
+b9 00 01 00 00
+39 c8
+0f 4f c1
+41 89 c1                   # alpha
+45 31 d2                   # pass 0 shadow, 1 text
+45 31 db                   # pass: py
+31 c9                      # ly: px
+89 c8                      # lx:
+31 d2
+be 12 00 00 00
+f7 f6
+0f b6 b0 0a 38 40 00       # char
+83 fe 04
+0f 84 ae 00 00 00          # space -> next
+89 d0
+31 d2
+bf 03 00 00 00
+f7 f7
+83 f8 05
+0f 83 9a 00 00 00
+89 c7                      # col
+44 89 d8
+69 c0 ab 00 00 00          # py/3
+c1 e8 09
+6b f6 07
+01 c6
+0f b6 b6 16 38 40 00       # glyph row
+b8 04 00 00 00
+29 f8
+0f a3 c6
+73 74                      # not lit -> next
+44 89 d8
+69 c0 c0 03 00 00
+8d 3c 49
+01 f8
+44 01 c0
+45 85 d2
+75 35                      # jnz white
+05 86 07 00 00             # shadow offset
+48 8d bc 05 00 00 01 00
+be 03 00 00 00
+0f b6 07                   # dk:
+43 8d 14 49
+c1 ea 02
+f7 da
+81 c2 00 01 00 00
+0f af c2
+c1 e8 08
+88 07
+48 ff c7
+ff ce
+75 df
+eb 29
+48 8d bc 05 00 00 01 00    # white:
+be 03 00 00 00
+0f b6 07                   # wl:
+ba ff 00 00 00
+29 c2
+41 0f af d1
+c1 ea 08
+01 d0
+88 07
+48 ff c7
+ff ce
+75 e4
+ff c1                      # next
+81 f9 d8 00 00 00
+0f 8c 29 ff ff ff          # jl lx
+41 ff c3
+41 83 fb 15
+0f 8c 1a ff ff ff          # jl ly
+41 ff c2
+41 83 fa 02
+0f 8c 0a ff ff ff          # jl pass
+c3                         # done
+00 01 02 03 04 00 01 04 00 01 02 03    # "BYTE BY BYTE"
+1e 11 11 1e 11 11 1e       # B
+11 11 0a 04 04 04 04       # Y
+1f 04 04 04 04 04 04       # T
+1f 10 10 1e 10 10 1f       # E
+# ==================== denoise at 0x403832 (frames >= 24), then title ====================
+41 83 fe 18                # DENOISE card frames stay exact
+0f 8c 89 fe ff ff          # jl title
+b8 1c 1c 1c 1c             # threshold 28
+c5 f9 6e c0
+c4 e2 7d 58 c0
+48 8d b5 c0 03 01 00       # src row 1
+48 8d bd c0 03 05 00       # dst row 1
+b9 dc 14 00 00             # 5340 blocks of 32 bytes
+c5 fe 6f 0e                # dl: p
+c5 fe 6f 56 fd             # left
+c5 fe 6f 5e 03             # right
+c5 fe 6f a6 40 fc ff ff    # up
+c5 fe 6f ae c0 03 00 00    # down
+c5 ed de f3                # max of 4
+c5 dd de fd
+c5 cd de f7
+c5 ed da fb                # min of 4
+c5 5d da c5
+c5 bd da ff
+c5 f5 de cf                # clamp p (despeckle)
+c5 f5 da ce
+c5 f5 d8 f2                # n2: keep if |p-n| <= T else p
+c5 ed d8 f9
+c5 cd eb f7
+c5 cd d8 f0
+c5 c5 ef ff
+c5 cd 74 f7
+c4 e3 75 4c d2 60
+c5 f5 d8 f3                # n3
+c5 e5 d8 f9
+c5 cd eb f7
+c5 cd d8 f0
+c5 c5 ef ff
+c5 cd 74 f7
+c4 e3 75 4c db 60
+c5 f5 d8 f4                # n4
+c5 dd d8 f9
+c5 cd eb f7
+c5 cd d8 f0
+c5 c5 ef ff
+c5 cd 74 f7
+c4 e3 75 4c e4 60
+c5 f5 d8 f5                # n5
+c5 d5 d8 f9
+c5 cd eb f7
+c5 cd d8 f0
+c5 c5 ef ff
+c5 cd 74 f7
+c4 e3 75 4c ed 60
+c5 ed e0 d3                # average
+c5 dd e0 e5
+c5 ed e0 d4
+c5 f5 e0 ca
+c5 fe 7f 0f
+48 83 c6 20
+48 83 c7 20
+ff c9
+0f 85 26 ff ff ff          # jnz dl
+48 8d b5 c0 03 05 00       # copy back
+48 8d bd c0 03 01 00
+b9 80 9b 02 00
+f3 a4
+e9 74 fd ff ff             # jmp title

@@ -6,12 +6,14 @@
     python3 -m bytebench run    prog.hex --stdin tests/ --task lisp   run every input, check answers
     python3 -m bytebench score  prog.hex --task cube [--out DIR]
     python3 -m bytebench score  prog.hex --task calc   (stdin task: public test lines)
+    python3 -m bytebench film   prog.hex --out DIR     (the film task: frames, sound, card check)
     python3 -m bytebench build  prog.hex -o prog    write the raw executable
 """
 
 import argparse
 import json
 import os
+import struct
 import sys
 
 from . import disasm, elfcheck, hexfile, lint, runner, score as scoring, speed
@@ -59,6 +61,24 @@ def cmd_lint(args):
     result = lint.lint(elf, sources)
     print(result.text())
     return 1 if any(f[0] == "error" for f in result.findings.values()) else 0
+
+
+def cmd_film(args):
+    from . import film
+    data, _ = _load(args.program)
+    elf = elfcheck.Elf(data)
+    if not elf.ok:
+        print(elf.report())
+        print("(running anyway)")
+    if args.card in film.CARDS:
+        card = args.card
+    else:
+        with open(args.card, "rb") as handle:
+            card = struct.unpack("<12f", handle.read(48))
+    report = film.film(data, args.out, card=card, start=args.start, step=max(1, args.step),
+                       frames=args.frames, timeout=args.timeout, raw_path=args.raw)
+    print(film.describe(report))
+    return 0 if report["passed"] else 1
 
 
 def describe_run(result, elf, sources, stdout_hint=True):
@@ -491,6 +511,16 @@ def main(argv=None):
     p.add_argument("program")
     p.add_argument("--no-listing", action="store_true")
     p.set_defaults(func=cmd_check)
+    p = sub.add_parser("film", help="run a film program: check it, draw frames and sound")
+    p.add_argument("program")
+    p.add_argument("--out", default="out", help="folder for the pictures and sound")
+    p.add_argument("--start", type=int, default=0, help="first frame to ask for")
+    p.add_argument("--step", type=int, default=1, help="ask for every STEP-th frame")
+    p.add_argument("--frames", type=int, help="stop after this many frames")
+    p.add_argument("--card", default="public", help="public, or a file of 12 float32")
+    p.add_argument("--timeout", type=float, default=600.0)
+    p.add_argument("--raw", help="also write the raw RGB video here")
+    p.set_defaults(func=cmd_film)
     p = sub.add_parser("lint", help="static checks: stack, syscalls, alignment, memory")
     p.add_argument("program")
     p.set_defaults(func=cmd_lint)

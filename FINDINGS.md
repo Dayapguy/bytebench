@@ -97,6 +97,23 @@ file and never runs it. Opus 5.6 passed all three (2,075 to 2,215 bytes). Sonnet
 5.6 passed two (2,696 and 3,245 bytes); its third ran but got 86% of the hidden
 output lines right.
 
+## The showpiece: a film
+
+`film` asks for a 30 to 90 second demo with global illumination and music, in at
+most 65,536 bytes. One run each at high effort, with tools. Both made a 64-second
+film that passes, and both files are under 16 KiB.
+
+| | Opus 5.6 | Sonnet 5.6 |
+|---|---|---|
+| Size | 16,145 bytes | 14,673 bytes |
+| Full render, 8 cores (limit 600 s) | 220 s | 374 s |
+| Lighting card, public and hidden | 98.8% and 99.0% | 100% and 100% |
+
+Opus typed a small translator by hand and wrote most of its renderer and music in
+its own compact code, which the translator turns into x86 when the program
+starts. Sonnet wrote AVX2 directly. How the films look and sound is for a person
+to judge; neither agent could hear its own music.
+
 ## How far to trust this
 
 - Most comparisons have 3 to 10 runs a side; `churn` with tools has one.
