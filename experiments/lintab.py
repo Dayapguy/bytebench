@@ -12,7 +12,7 @@ writing without running: blind has no tools at all, static has only `check`
 and `lint`, which never run the program. Every tool call is appended to
 calls.jsonl by the tool itself, so the numbers below come from the log, not
 from what the agent reports. The plus arm is the lint arm with every later
-tool (labels, batch run); its prompt adds planning advice.
+tool (batch run); its prompt adds planning advice.
 """
 
 import json
@@ -117,18 +117,7 @@ def prepare(root, arm, model, n):
             "                                                               # jumps into the middle of "
             "an instruction, alignment, bad memory\n"
             "    python3 -m bytebench run ", 1)
-    if arm == "plus":
-        task = task.replace(
-            "    python3 -m bytebench run ",
-            f"    python3 -m bytebench labels {TASK}.hex [--table]             # every jump, call or address "
-            "whose comment names a label\n"
-            "                                                               # (# @name: defines, @name refers) "
-            "but which lands elsewhere\n"
-            "    python3 -m bytebench run ", 1)
-    else:   # the tools the first runs had: no labels, no batch run
-        os.remove(os.path.join(work, "bytebench", "labels.py"))
-        source = re.sub(r'    p = sub.add_parser\("labels".*?set_defaults\(func=cmd_labels\)\n', "",
-                        source, flags=re.S)
+    if arm != "plus":   # the tools the first runs had: no batch run
         task = re.sub(r"    python3 -m bytebench run .*--stdin tests/.*\n.*\n", "", task)
         source = re.sub(r"    python3 -m bytebench run .*--stdin tests/.*\n", "", source)
     if arm not in ("lint", "plus"):

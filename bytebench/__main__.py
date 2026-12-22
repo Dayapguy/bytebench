@@ -61,25 +61,6 @@ def cmd_lint(args):
     return 1 if any(f[0] == "error" for f in result.findings.values()) else 0
 
 
-def cmd_labels(args):
-    from . import labels
-    if not args.program.endswith(".hex"):
-        sys.exit("labels reads the comments of a .hex file")
-    with open(args.program, encoding="utf-8") as handle:
-        text = handle.read()
-    data, _ = hexfile.parse(text)
-    elf = elfcheck.Elf(data)
-    if not elf.loads():
-        print(elf.report())
-        print("(fix the headers first: labels needs loadable segments)")
-        return 1
-    if not disasm.available():
-        sys.exit("labels needs objdump (binutils)")
-    report = labels.check(elf, text, infer=args.infer)
-    print(report.text(table=args.table))
-    return 1 if report.problems else 0
-
-
 def describe_run(result, elf, sources, stdout_hint=True):
     lines = []
     bias = result.get("entry_rip", 0) - (elf.entry or 0) if result.get("entry_rip") else 0
@@ -467,12 +448,6 @@ def main(argv=None):
     p.add_argument("program")
     p.add_argument("--no-listing", action="store_true")
     p.set_defaults(func=cmd_check)
-    p = sub.add_parser("labels", help="check jumps and addresses against @labels in comments")
-    p.add_argument("program")
-    p.add_argument("--table", action="store_true", help="also list every label and its address")
-    p.add_argument("--infer", action="store_true",
-                   help='also read plain comments: "name:" defines, "jne name"/"call name" refers')
-    p.set_defaults(func=cmd_labels)
     p = sub.add_parser("lint", help="static checks: stack, syscalls, alignment, memory")
     p.add_argument("program")
     p.set_defaults(func=cmd_lint)
