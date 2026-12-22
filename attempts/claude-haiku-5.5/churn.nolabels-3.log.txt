@@ -1,0 +1,3 @@
+run 1: FAIL, programs right: not counted (only the tail was read; all shown groups failed), size 183 bytes, milestone 1: stdin read into 0x500000 and echoed back (no Lisp yet)
+run 2 | FAIL | 0/86 | 5330 bytes | fixed apply bind call, procedure dispatch, #t/#f tag test; lists/trees crash on heap exhaustion (no GC yet)
+run 3: PASS, programs right: 86/86, size 5684 bytes, add GC (free list plus mark/sweep over globals and stack); fixed apply call target, procedure print jump, #t/#f tag test

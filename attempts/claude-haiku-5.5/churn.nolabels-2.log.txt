@@ -1,0 +1,2 @@
+run 1 | FAIL | 82/86 lines right (survivors 0/4, exit 3) | size 4769 | first full build: evaluator, special forms, application, builtins, init_builtins
+run 2 | PASS | 86/86 lines right (all groups) | size 4769 | heap raised from 10000 to 80000 cells (survivors ran out of memory)

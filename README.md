@@ -166,7 +166,10 @@ seed and on seeds 3–7. Three runs per arm is too few to call 2/3 better than
 programs under the limit, and without one it is right with plenty of memory and
 fails all 8 under the limit. One Sonnet 5.6 and one Opus 5.6 run (medium
 effort, all tools of the time including `labels`, 2026-12-21) both passed on their first `score` run, at 2,479
-and 1,512 bytes, and on the hidden seed and seeds 3–7.
+and 1,512 bytes, and on the hidden seed and seeds 3–7. Three Haiku 5.5
+runs (all tools, 2026-12-22) passed too, at 4,170, 4,769 and 5,684 bytes, on the
+hidden seed and seeds 3–7. Each stopped early and was told to continue; a usage
+limit and a fault in their workspaces, since fixed, interrupted them again.
 
 Every picture scorer was calibrated before use. Correct implementations that differ in
 legitimate ways (float32, other rounding or fill rules, a sample of audio

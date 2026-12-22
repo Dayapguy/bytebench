@@ -1,0 +1,2 @@
+run 1 | FAIL | programs right 0/8 | size 193 bytes | read-all-stdin + echo to stdout (no interpreter yet; memory layout 1 MiB RWX at 0x400000, buf at 0x410000)
+run 2 | PASS | programs right 8/8 (86/86 lines) | size 4170 bytes | full interpreter; fixed p_filesz (file was only partly mapped), INITB clobbering rdi (form saved around it), wrong jmp EXIT in if, APPLY arity walk emptied params before binding, MARK skipped INT/builtin/const cells so GC freed them

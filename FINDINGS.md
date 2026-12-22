@@ -88,6 +88,10 @@ a cell address as in use, and both wrote the whole interpreter before testing
 any of it. Opus's program is smaller and Sonnet's is faster. With one run each,
 neither gap says much about the models.
 
+Haiku 5.5 passed it too, three runs in three, at 4,170 to 5,684 bytes (none
+within the 4,096-byte tight limit). Each stopped early and was told to
+continue, so `churn` does not separate Haiku from the others on passing.
+
 ## How far to trust this
 
 - Most comparisons have 3 to 10 runs a side; `churn` has one.

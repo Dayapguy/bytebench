@@ -1,0 +1,1159 @@
+# churn.hex: Lisp interpreter, built in pieces (see notes at the end of each piece).
+# Memory map: image 0x400000..0x780000 (RWX). rbp = globals 0x4f0000.
+#   input buf 0x410000 (len [rbp+0], pos [rbp+8]); output buf 0x500000 (pos [rbp+80]).
+#   heap cells 0x520000..0x780000, 32 bytes each: [hdr][a][b][c].
+#   hdr low byte = type (0 free, 1 int, 2 pair, 3 sym, 4 proc, 5 builtin, 6 const),
+#   bit 8 = mark, bits 16.. = name length (sym).
+#   globals: [rbp+16] symtab, [rbp+24] free list, [rbp+32] bump, [rbp+40] NIL,
+#            [rbp+48] TRUE, [rbp+56] FALSE, [rbp+64] stack base.
+#   specials: [rbp+0x100 + 8*i], i = quote,if,lambda,let,begin,and,or,set!,define.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags RWX
+00 00 00 00 00 00 00 00    # p_offset
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+4a 10 00 00 00 00 00 00    # p_filesz = 0x104a (4170 bytes, whole file)
+00 00 38 00 00 00 00 00    # p_memsz 0x380000
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- _start (code offset 0) ----
+48 c7 c5 00 00 4f 00       # mov rbp, 0x4f0000
+48 89 65 40                # mov [rbp+64], rsp      ; stack base for GC scan
+45 31 e4                   # xor r12d, r12d         ; bytes read
+4c 89 e6                   # RD: mov rsi, r12
+48 81 c6 00 00 41 00       # add rsi, 0x410000
+48 c7 c2 00 00 01 00       # mov rdx, 0x10000
+4c 29 e2                   # sub rdx, r12
+31 ff                      # xor edi, edi
+31 c0                      # xor eax, eax           ; SYS_read
+0f 05                      # syscall
+48 85 c0                   # test rax, rax
+7e 05                      # jle +5 (to store)
+49 01 c4                   # add r12, rax
+eb dc                      # jmp RD
+4c 89 65 00                # mov [rbp+0], r12       ; input length
+48 c7 c0 00 00 52 00       # mov rax, 0x520000
+48 89 45 20                # mov [rbp+32], rax      ; bump pointer
+bf 06 00 00 00             # mov edi, 6             ; NIL
+e8 a1 00 00 00             # call alloc
+48 c7 40 08 00 00 00 00    # mov qword [rax+8], 0
+48 89 45 28                # mov [rbp+40], rax
+bf 06 00 00 00             # mov edi, 6             ; TRUE
+e8 8b 00 00 00             # call alloc
+48 c7 40 08 01 00 00 00    # mov qword [rax+8], 1
+48 89 45 30                # mov [rbp+48], rax
+bf 06 00 00 00             # mov edi, 6             ; FALSE
+e8 75 00 00 00             # call alloc
+48 c7 40 08 02 00 00 00    # mov qword [rax+8], 2
+48 89 45 38                # mov [rbp+56], rax
+48 8d 1d ef 05 00 00       # lea rbx, [rip+SPEC]    ; table of special names
+41 bd 09 00 00 00          # mov r13d, 9
+4c 8d b5 00 01 00 00       # lea r14, [rbp+0x100]
+44 0f b6 3b               # SL: movzx r15d, byte [rbx]
+48 8d 7b 01                # lea rdi, [rbx+1]
+4c 89 fe                   # mov rsi, r15
+e8 da 01 00 00             # call intern
+49 89 06                   # mov [r14], rax
+49 83 c6 08                # add r14, 8
+4a 8d 5c 3b 01             # lea rbx, [rbx+r15+1]
+49 ff cd                   # dec r13
+0f 85 db ff ff ff          # jnz SL
+e8 7f 02 00 00             # MAIN: call read_form
+48 85 c0                   # test rax, rax          ; 0 = end of input
+0f 84 14 00 00 00          # jz END
+48 89 c7                   # mov rdi, rax
+e8 d4 05 00 00             # call TL
+90 90 90 90 90 90 90       # (nop: TL already printed the newline)
+e9 de ff ff ff             # jmp MAIN
+e8 ed 03 00 00             # END: call flush
+31 ff                      # xor edi, edi
+b8 3c 00 00 00             # mov eax, 60
+0f 05                      # syscall
+
+# ---- alloc(rdi = type) -> rax, header set to type; fields left to caller ----
+48 8b 45 18                # ALLOC: mov rax, [rbp+24]   ; free list head
+48 85 c0                   # test rax, rax
+0f 84 0d 00 00 00          # jz BUMP
+48 8b 48 08                # mov rcx, [rax+8]           ; next free
+48 89 4d 18                # mov [rbp+24], rcx
+e9 26 00 00 00             # jmp SET
+48 8b 45 20                # BUMP: mov rax, [rbp+32]
+48 c7 c1 00 00 78 00       # mov rcx, 0x780000
+48 39 c8                   # cmp rax, rcx
+0f 82 0a 00 00 00          # jb OK
+e8 28 00 00 00             # call gc
+e9 c8 ff ff ff             # jmp ALLOC
+48 8d 48 20                # OK: lea rcx, [rax+32]
+48 89 4d 20                # mov [rbp+32], rcx
+48 89 38                   # SET: mov [rax], rdi
+c3                         # ret
+
+# ---- cons(rdi = a, rsi = b) -> rax pair ----
+57                         # CONS: push rdi
+56                         # push rsi
+bf 02 00 00 00             # mov edi, 2
+e8 b0 ff ff ff             # call alloc
+5e                         # pop rsi
+5f                         # pop rdi
+48 89 78 08                # mov [rax+8], rdi
+48 89 70 10                # mov [rax+16], rsi
+c3                         # ret
+
+# ---- gc: conservative stack scan + roots, mark, then sweep onto the free list ----
+50 51 52 53 56 57          # GC: push rax rcx rdx rbx rsi rdi
+41 50 41 51 41 52 41 53    # push r8 r9 r10 r11
+41 54 41 55 41 56 41 57    # push r12 r13 r14 r15 (saves all registers as roots)
+48 8b 7d 10                # mov rdi, [rbp+16]      ; symtab root
+e8 aa 00 00 00             # call mark
+48 8b 7d 28                # mov rdi, [rbp+40]      ; NIL
+e8 a1 00 00 00             # call mark
+48 8b 7d 30                # mov rdi, [rbp+48]      ; TRUE
+e8 98 00 00 00             # call mark
+48 8b 7d 38                # mov rdi, [rbp+56]      ; FALSE
+e8 8f 00 00 00             # call mark
+48 89 e6                   # mov rsi, rsp           ; scan machine stack words
+48 8b 4d 40                # mov rcx, [rbp+64]      ; stack base
+48 39 ce                   # SL2: cmp rsi, rcx
+0f 83 15 00 00 00          # jae SDONE
+48 8b 3e                   # mov rdi, [rsi]
+56                         # push rsi
+51                         # push rcx
+e8 75 00 00 00             # call mark
+59                         # pop rcx
+5e                         # pop rsi
+48 83 c6 08                # add rsi, 8
+e9 e2 ff ff ff             # jmp SL2
+48 c7 c6 00 00 52 00       # SDONE: mov rsi, 0x520000   ; sweep heap
+48 3b 75 20                # WL: cmp rsi, [rbp+32]
+0f 83 42 00 00 00          # jae WDONE
+0f b6 06                   # movzx eax, byte [rsi]
+85 c0                      # test eax, eax           ; free cell: skip
+0f 84 2e 00 00 00          # jz NEXT
+48 8b 06                   # mov rax, [rsi]
+48 a9 00 01 00 00          # test rax, 0x100
+0f 84 0c 00 00 00          # jz FREE
+48 81 26 ff fe ff ff       # and qword [rsi], ~0x100  ; clear mark, keep cell
+e9 13 00 00 00             # jmp NEXT
+48 c7 06 00 00 00 00       # FREE: mov qword [rsi], 0
+48 8b 45 18                # mov rax, [rbp+24]
+48 89 46 08                # mov [rsi+8], rax        ; push onto free list
+48 89 75 18                # mov [rbp+24], rsi
+48 83 c6 20                # NEXT: add rsi, 32
+e9 b4 ff ff ff             # jmp WL
+41 5f 41 5e 41 5d 41 5c    # WDONE: pop r15 r14 r13 r12
+41 5b 41 5a 41 59 41 58    # pop r11 r10 r9 r8
+5f 5e 5b 5a 59 58          # pop rdi rsi rbx rdx rcx rax
+c3                         # ret
+
+# ---- mark(rdi = value): set mark bit on heap cell, recurse on car and proc/sym fields ----
+48 85 ff                   # MARK: test rdi, rdi
+74 6b                      # jz RET
+48 81 ff 00 00 52 00       # cmp rdi, 0x520000
+72 62                      # jb RET
+48 3b 7d 20                # cmp rdi, [rbp+32]
+73 5c                      # jae RET
+48 89 f8                   # mov rax, rdi
+83 e0 1f                   # and eax, 31           ; cell aligned?
+75 54                      # jnz RET
+f7 07 00 01 00 00          # test dword [rdi], 0x100 ; already marked?
+75 4c                      # jnz RET
+0f b6 07                   # movzx eax, byte [rdi]  ; type
+85 c0                      # test eax, eax         ; free
+74 45                      # jz RET
+81 0f 00 01 00 00          # or dword [rdi], 0x100 ; set mark (before the type split, so INT/builtin/const cells are marked too)
+83 f8 01                   # cmp eax, 1 (int)
+74 3a                      # je RET
+83 f8 05                   # cmp eax, 5 (builtin)
+74 35                      # je RET
+83 f8 06                   # cmp eax, 6 (const)
+74 30                      # je RET
+57                         # push rdi
+48 8b 7f 08                # mov rdi, [rdi+8]      ; car / a field
+e8 b6 ff ff ff             # call mark
+5f                         # pop rdi
+0f b6 07                   # movzx eax, byte [rdi]
+83 f8 02                   # cmp eax, 2 (pair)
+75 09                      # jne NOTPAIR
+48 8b 7f 10                # mov rdi, [rdi+16]     ; cdr: iterate
+e9 a4 ff ff ff             # jmp MARK
+57                         # NOTPAIR: push rdi
+48 8b 7f 10                # mov rdi, [rdi+16]     ; b field
+e8 9a ff ff ff             # call mark
+5f                         # pop rdi
+48 8b 7f 18                # mov rdi, [rdi+24]     ; c field: iterate
+e9 90 ff ff ff             # jmp MARK
+c3                         # RET
+
+# ---- intern(rdi = name ptr, rsi = len) -> rax symbol (symbols compare by pointer) ----
+48 8b 45 10                # INTERN: mov rax, [rbp+16]       ; symtab
+48 85 c0                   # FL: test rax, rax
+0f 84 32 00 00 00          # jz CREATE
+48 8b 08                   # mov rcx, [rax]                  ; header
+48 c1 e9 10                # shr rcx, 16                     ; name length
+48 39 f1                   # cmp rcx, rsi
+75 20                      # jne NX
+4c 8b 40 08                # mov r8, [rax+8]                 ; stored name ptr
+45 31 c9                   # xor r9d, r9d
+49 39 f1                   # CMP: cmp r9, rsi
+73 13                      # jae FOUND
+43 0f b6 0c 08             # movzx ecx, byte [r8+r9]
+42 0f b6 14 0f             # movzx edx, byte [rdi+r9]
+39 d1                      # cmp ecx, edx
+75 06                      # jne NX
+49 ff c1                   # inc r9
+eb e8                      # jmp CMP
+c3                         # FOUND: ret (rax = symbol)
+48 8b 40 18                # NX: mov rax, [rax+24]         ; next symbol
+eb c5                      # jmp FL
+57                         # CREATE: push rdi
+56                         # push rsi
+bf 03 00 00 00             # mov edi, 3
+e8 20 fe ff ff             # call alloc
+5e                         # pop rsi
+5f                         # pop rdi
+48 89 f1                   # mov rcx, rsi
+48 c1 e1 10                # shl rcx, 16
+48 83 c9 03                # or rcx, 3                       ; header = len<<16 | SYM
+48 89 08                   # mov [rax], rcx
+48 89 78 08                # mov [rax+8], rdi                ; name ptr
+48 c7 40 10 00 00 00 00    # mov qword [rax+16], 0           ; unbound
+48 8b 4d 10                # mov rcx, [rbp+16]
+48 89 48 18                # mov [rax+24], rcx              ; link to old head
+48 89 45 10                # mov [rbp+16], rax
+c3                         # ret
+
+# ---- skip whitespace and ';' comments; updates pos ----
+48 8b 4d 08                # SKIP: mov rcx, [rbp+8]
+48 3b 4d 00                # TOPS: cmp rcx, [rbp+0]
+73 40                      # jae RET
+0f b6 81 00 00 41 00       # movzx eax, byte [rcx+0x410000]
+3c 20                      # cmp al, 32
+74 2c                      # je ADV
+3c 0a                      # cmp al, 10
+74 28                      # je ADV
+3c 09                      # cmp al, 9
+74 24                      # je ADV
+3c 0d                      # cmp al, 13
+74 20                      # je ADV
+3c 3b                      # cmp al, ';'
+75 25                      # jne RET
+48 3b 4d 00                # CL: cmp rcx, [rbp+0]
+73 10                      # jae CDONE
+0f b6 81 00 00 41 00       # movzx eax, byte [rcx+0x410000]
+3c 0a                      # cmp al, 10
+74 05                      # je CDONE
+48 ff c1                   # inc rcx
+eb ea                      # jmp CL
+48 89 4d 08                # CDONE: mov [rbp+8], rcx
+eb bf                      # jmp TOPS
+48 ff c1                   # ADV: inc rcx
+48 89 4d 08                # mov [rbp+8], rcx
+eb b6                      # jmp TOPS
+c3                         # RET
+
+# ---- read_form -> rax (0 at end of input) ----
+e8 b0 ff ff ff             # READ_FORM: call SKIP
+48 8b 4d 08                # mov rcx, [rbp+8]
+48 3b 4d 00                # cmp rcx, [rbp+0]
+73 40                      # jae EOF
+0f b6 81 00 00 41 00       # movzx eax, byte [rcx+0x410000]
+3c 28                      # cmp al, '('
+74 06                      # je LIST
+3c 27                      # cmp al, '\''
+74 0c                      # je QUOTE
+eb 32                      # jmp ATOM
+48 ff 45 08                # LIST: inc qword [rbp+8]        ; consume '('
+e8 2e 00 00 00             # call read_tail
+c3                         # ret
+48 ff 45 08                # QUOTE: inc qword [rbp+8]
+e8 cd ff ff ff             # call read_form
+48 89 c7                   # mov rdi, rax
+48 8b 75 28                # mov rsi, [rbp+40]            ; NIL
+e8 b1 fd ff ff             # call cons                    ; (x)
+48 89 c6                   # mov rsi, rax
+48 8b bd 00 01 00 00       # mov rdi, [rbp+0x100]         ; quote symbol
+e8 a2 fd ff ff             # call cons                    ; (quote x)
+c3                         # ret
+31 c0                      # EOF: xor eax, eax
+c3                         # ret
+e9 56 00 00 00             # ATOM: jmp read_atom
+
+# ---- read_tail: items of a list up to ')', with '.' for the dotted tail -> rax ----
+e8 59 ff ff ff             # READ_TAIL: call SKIP
+48 8b 4d 08                # mov rcx, [rbp+8]
+48 3b 4d 00                # cmp rcx, [rbp+0]
+73 24                      # jae RT_NIL
+0f b6 81 00 00 41 00       # movzx eax, byte [rcx+0x410000]
+3c 29                      # cmp al, ')'
+74 1e                      # je RT_CLOSE
+3c 2e                      # cmp al, '.'
+74 23                      # je RT_DOT
+e8 86 ff ff ff             # call read_form
+50                         # push rax                     ; element
+e8 d7 ff ff ff             # call read_tail               ; rest
+5f                         # pop rdi
+48 89 c6                   # mov rsi, rax
+e8 67 fd ff ff             # call cons
+c3                         # ret
+48 8b 45 28                # RT_NIL: mov rax, [rbp+40]
+c3                         # ret
+48 ff 45 08                # RT_CLOSE: inc qword [rbp+8]
+48 8b 45 28                # mov rax, [rbp+40]
+c3                         # ret
+48 ff 45 08                # RT_DOT: inc qword [rbp+8]
+e8 5f ff ff ff             # call read_form               ; cdr
+50                         # push rax
+e8 0e ff ff ff             # call SKIP
+48 ff 45 08                # inc qword [rbp+8]           ; consume ')'
+58                         # pop rax
+c3                         # ret
+
+# ---- read_atom: integer, #t, #f, or interned symbol ----
+48 8b 4d 08                # READ_ATOM: mov rcx, [rbp+8]
+48 89 ca                   # mov rdx, rcx                 ; token start
+48 3b 4d 00                # TK: cmp rcx, [rbp+0]
+73 2c                      # jae TEND
+0f b6 81 00 00 41 00       # movzx eax, byte [rcx+0x410000]
+3c 20 74 21                # delimiter: space
+3c 0a 74 1d                # newline
+3c 09 74 19                # tab
+3c 0d 74 15                # CR
+3c 28 74 11                # '('
+3c 29 74 0d                # ')'
+3c 27 74 09                # '\''
+3c 3b 74 05                # ';'
+48 ff c1                   # inc rcx
+eb ce                      # jmp TK
+48 89 4d 08                # TEND: mov [rbp+8], rcx
+48 89 ce                   # mov rsi, rcx
+48 29 d6                   # sub rsi, rdx                 ; length
+48 8d ba 00 00 41 00       # lea rdi, [rdx+0x410000]      ; pointer
+0f b6 07                   # movzx eax, byte [rdi]
+83 f8 23                   # cmp eax, '#'
+75 20                      # jne NOTBOOL
+48 83 fe 02                # cmp rsi, 2
+75 1a                      # jne NOTBOOL
+0f b6 47 01                # movzx eax, byte [rdi+1]
+83 f8 74                   # cmp eax, 't'
+74 07                      # je TRUE
+83 f8 66                   # cmp eax, 'f'
+74 07                      # je FALSE
+eb 0a                      # jmp NOTBOOL
+48 8b 45 30                # TRUE: mov rax, [rbp+48]
+c3                         # ret
+48 8b 45 38                # FALSE: mov rax, [rbp+56]
+c3                         # ret
+45 31 c9                   # NOTBOOL: xor r9d, r9d         ; sign flag (also start index)
+45 31 c0                   # xor r8d, r8d                 ; index
+0f b6 07                   # movzx eax, byte [rdi]
+83 f8 2d                   # cmp eax, '-'
+75 0c                      # jne SCAN
+41 b9 01 00 00 00          # mov r9d, 1
+41 b8 01 00 00 00          # mov r8d, 1
+49 39 f0                   # SCAN: cmp r8, rsi
+73 12                      # jae SCANDONE
+42 0f b6 04 07             # movzx eax, byte [rdi+r8]
+3c 30                      # cmp al, '0'
+72 43                      # jb NOTINT
+3c 39                      # cmp al, '9'
+77 3f                      # ja NOTINT
+49 ff c0                   # inc r8
+eb e9                      # jmp SCAN
+4d 39 c8                   # SCANDONE: cmp r8, r9          ; no digits after sign?
+74 35                      # je NOTINT
+4d 89 c8                   # mov r8, r9
+31 c0                      # xor eax, eax
+48 6b c0 0a                # PL: imul rax, rax, 10
+42 0f b6 0c 07             # movzx ecx, byte [rdi+r8]
+83 e9 30                   # sub ecx, '0'
+48 01 c8                   # add rax, rcx
+49 ff c0                   # inc r8
+49 39 f0                   # cmp r8, rsi
+72 e9                      # jb PL
+4d 85 c9                   # test r9, r9
+74 03                      # jz SKIPNEG
+48 f7 d8                   # neg rax
+50                         # SKIPNEG: push rax
+bf 01 00 00 00             # mov edi, 1
+e8 28 fc ff ff             # call alloc
+59                         # pop rcx
+48 89 48 08                # mov [rax+8], rcx             ; INT cell
+c3                         # ret
+e8 b2 fd ff ff             # NOTINT: call intern         ; rdi/rsi still name ptr and len
+c3                         # ret
+
+# ---- flush: write(1, outbuf, pos); pos = 0 ----
+bf 01 00 00 00             # FLUSH: mov edi, 1
+be 00 00 50 00             # mov esi, 0x500000
+48 8b 55 50                # mov rdx, [rbp+80]
+b8 01 00 00 00             # mov eax, 1               ; SYS_write
+0f 05                      # syscall
+48 c7 45 50 00 00 00 00    # mov qword [rbp+80], 0
+c3                         # ret
+
+# ---- putc(al): append byte to output buffer, flushing when full (keeps rdi/rsi/rdx) ----
+48 8b 4d 50                # PUTC: mov rcx, [rbp+80]
+48 81 f9 00 80 00 00       # cmp rcx, 0x8000
+72 0f                      # jb OK
+50 51 52 56 57             # push rax rcx rdx rsi rdi
+e8 cb ff ff ff             # call flush
+5f 5e 5a 59 58             # pop rdi rsi rdx rcx rax
+48 8b 4d 50                # OK: mov rcx, [rbp+80]
+88 81 00 00 50 00          # mov [rcx+0x500000], al
+48 ff c1                   # inc rcx
+48 89 4d 50                # mov [rbp+80], rcx
+c3                         # ret
+
+# ---- print_int(rdi): signed decimal ----
+48 85 ff                   # PI: test rdi, rdi
+79 0c                      # jns P1
+57                         # push rdi
+b0 2d                      # mov al, '-'
+e8 c5 ff ff ff             # call putc
+5f                         # pop rdi
+48 f7 df                   # neg rdi
+48 89 f8                   # P1: mov rax, rdi
+48 99                      # cqo
+48 c7 c1 0a 00 00 00       # mov rcx, 10
+48 f7 f9                   # idiv rcx                 ; rax = quotient, rdx = remainder
+52                         # push rdx
+48 85 c0                   # test rax, rax
+74 08                      # jz P2
+48 89 c7                   # mov rdi, rax
+e8 d2 ff ff ff             # call PI
+5a                         # P2: pop rdx
+88 d0                      # mov al, dl
+04 30                      # add al, '0'
+e8 9a ff ff ff             # call putc
+c3                         # ret
+
+# ---- print_value(rdi) ----
+0f b6 07                   # PV: movzx eax, byte [rdi]
+83 f8 01                   # cmp eax, 1
+0f 84 47 00 00 00          # je INT
+83 f8 02                   # cmp eax, 2
+0f 84 ab 00 00 00          # je PAIR
+83 f8 03                   # cmp eax, 3
+0f 84 7d 00 00 00          # je SYM
+83 f8 04                   # cmp eax, 4
+0f 84 53 00 00 00          # je PROC
+83 f8 05                   # cmp eax, 5
+0f 84 4a 00 00 00          # je PROC
+48 3b 7d 30                # cmp rdi, [rbp+48]           ; TRUE
+0f 84 22 00 00 00          # je PTRUE
+48 3b 7d 38                # cmp rdi, [rbp+56]           ; FALSE
+0f 84 27 00 00 00          # je PFALSE
+b0 28                      # NIL: mov al, '('
+e8 4e ff ff ff             # call putc
+b0 29                      # mov al, ')'
+e8 47 ff ff ff             # call putc
+c3                         # ret
+48 8b 7f 08                # INT: mov rdi, [rdi+8]
+e9 6b ff ff ff             # jmp PI
+b0 23                      # PTRUE: mov al, '#'
+e8 36 ff ff ff             # call putc
+b0 74                      # mov al, 't'
+e8 2f ff ff ff             # call putc
+c3                         # ret
+b0 23                      # PFALSE: mov al, '#'
+e8 27 ff ff ff             # call putc
+b0 66                      # mov al, 'f'
+e8 20 ff ff ff             # call putc
+c3                         # ret
+53                         # PROC: push rbx
+48 8d 1d 96 00 00 00       # lea rbx, [rip+PSTR]         ; "#<procedure>"
+b9 0c 00 00 00             # mov ecx, 12
+51                         # PP: push rcx
+0f b6 03                   # movzx eax, byte [rbx]
+e8 09 ff ff ff             # call putc
+59                         # pop rcx
+48 ff c3                   # inc rbx
+48 ff c9                   # dec rcx
+75 ee                      # jnz PP
+5b                         # pop rbx
+c3                         # ret
+53                         # SYM: push rbx
+48 8b 5f 08                # mov rbx, [rdi+8]            ; name ptr
+48 8b 0f                   # mov rcx, [rdi]
+48 c1 e9 10                # shr rcx, 16                 ; name length
+48 85 c9                   # SL3: test rcx, rcx
+74 12                      # jz SEND
+51                         # push rcx
+0f b6 03                   # movzx eax, byte [rbx]
+e8 e4 fe ff ff             # call putc
+59                         # pop rcx
+48 ff c3                   # inc rbx
+48 ff c9                   # dec rcx
+eb e9                      # jmp SL3
+5b                         # SEND: pop rbx
+c3                         # ret
+53                         # PAIR: push rbx
+48 89 fb                   # mov rbx, rdi
+b0 28                      # mov al, '('
+e8 ce fe ff ff             # call putc
+48 8b 7b 08                # PL2: mov rdi, [rbx+8]      ; car
+e8 2c ff ff ff             # call pv
+48 8b 7b 10                # mov rdi, [rbx+16]          ; cdr
+48 3b 7d 28                # cmp rdi, [rbp+40]           ; NIL?
+74 31                      # je PEND
+0f b6 07                   # movzx eax, byte [rdi]
+83 f8 02                   # cmp eax, 2
+75 0f                      # jne PDOT                    ; improper tail
+48 89 fb                   # mov rbx, rdi
+b0 20                      # mov al, ' '
+e8 a9 fe ff ff             # call putc
+e9 d6 ff ff ff             # jmp PL2
+b0 20                      # PDOT: mov al, ' '
+e8 9d fe ff ff             # call putc
+b0 2e                      # mov al, '.'
+e8 96 fe ff ff             # call putc
+b0 20                      # mov al, ' '
+e8 8f fe ff ff             # call putc
+e8 f1 fe ff ff             # call pv                     ; rdi = improper tail
+b0 29                      # PEND: mov al, ')'
+e8 83 fe ff ff             # call putc
+5b                         # pop rbx
+c3                         # ret
+
+# ---- data: PSTR (print name of procedures) and SPEC (special form names) ----
+23 3c 70 72 6f 63 65 64 75 72 65 3e   # PSTR "#<procedure>"
+05 71 75 6f 74 65                     # SPEC: quote
+02 69 66                              # if
+06 6c 61 6d 62 64 61                  # lambda
+03 6c 65 74                           # let
+05 62 65 67 69 6e                     # begin
+03 61 6e 64                           # and
+02 6f 72                              # or
+04 73 65 74 21                        # set!
+06 64 65 66 69 6e 65                  # define
+
+# ---- TL (toplevel): eval form in rdi, print value (not for define), error -> "error" ----
+48 89 65 48                # TL: mov [rbp+72], rsp        ; error recovery point
+57                         # push rdi                    ; save the form (INITB clobbers rdi)
+80 7d 58 00                # cmp byte [rbp+88], 0         ; builtins created yet?
+75 09                      # jne SKIPI
+e8 fc 05 00 00             # call INITB
+c6 45 58 01                # mov byte [rbp+88], 1
+5f                         # SKIPI: pop rdi              ; the form
+57                         # push rdi                     ; keep it for the EVAL call
+90 90 90                   # (pad to the same size)
+48 8b 75 28                # mov rsi, [rbp+40]            ; NIL env
+e8 51 00 00 00             # call EVAL
+5f                         # pop rdi
+0f b6 0f                   # movzx ecx, byte [rdi]
+83 f9 02                   # cmp ecx, 2
+75 10                      # jne PRINT
+48 8b 4f 08                # mov rcx, [rdi+8]             ; car of form
+48 8b 95 40 01 00 00       # mov rdx, [rbp+0x140]         ; 'define' special
+48 39 d1                   # cmp rcx, rdx
+74 0f                      # je RET                       ; define prints nothing
+48 89 c7                   # PRINT: mov rdi, rax
+e8 6c fe ff ff             # call pv
+b0 0a                      # mov al, 10
+e8 fe fd ff ff             # call putc
+c3                         # RET
+48 8d 1d 59 08 00 00       # TL_ERR: lea rbx, [rip+ERRSTR]
+b9 06 00 00 00             # mov ecx, 6
+51                         # TE_L: push rcx
+0f b6 03                   # movzx eax, byte [rbx]
+e8 e8 fd ff ff             # call putc
+59                         # pop rcx
+48 ff c3                   # inc rbx
+48 ff c9                   # dec rcx
+75 ee                      # jnz TE_L
+c3                         # ret
+48 8b 65 48                # ERRSTUB: mov rsp, [rbp+72]   ; unwind to the toplevel
+e9 d8 ff ff ff             # jmp TL_ERR
+
+# ---- eval(rdi = expr, rsi = env) -> rax ----
+53                         # EVAL: push rbx
+41 54                      # push r12
+41 55                      # push r13
+48 89 fb                   # mov rbx, rdi                  ; x
+49 89 f4                   # mov r12, rsi                  ; env
+0f b6 03                   # movzx eax, byte [rbx]
+83 f8 03                   # cmp eax, 3 (symbol)
+74 0e                      # je ESYM
+83 f8 02                   # cmp eax, 2 (pair)
+74 41                      # je EPAIR
+48 89 d8                   # mov rax, rbx                 ; self-evaluating
+41 5d                      # pop r13
+41 5c                      # pop r12
+5b                         # pop rbx
+c3                         # ret
+4c 89 e1                   # ESYM: mov rcx, r12           ; search local env
+48 3b 4d 28                # LK: cmp rcx, [rbp+40]
+74 1c                      # je GLOB
+48 8b 51 08                # mov rdx, [rcx+8]            ; binding (sym . val)
+48 8b 42 08                # mov rax, [rdx+8]
+48 39 d8                   # cmp rax, rbx
+74 06                      # je FOUND
+48 8b 49 10                # mov rcx, [rcx+16]
+eb e7                      # jmp LK
+48 8b 42 10                # FOUND: mov rax, [rdx+16]
+e9 0d 00 00 00             # jmp EXIT
+48 8b 43 10                # GLOB: mov rax, [rbx+16]     ; global value
+48 85 c0                   # test rax, rax
+0f 84 a4 ff ff ff          # jz ERRSTUB                  ; unbound
+41 5d                      # EXIT: pop r13
+41 5c                      # pop r12
+5b                         # pop rbx
+c3                         # ret
+4c 8b 43 08                # EPAIR: mov r8, [rbx+8]       ; head
+31 c9                      # xor ecx, ecx
+48 83 f9 09                # SPL: cmp rcx, 9
+73 12                      # jae NOSPEC
+48 8b 94 cd 00 01 00 00    # mov rdx, [rbp+rcx*8+0x100]   ; special i
+4c 39 c2                   # cmp rdx, r8
+74 30                      # je DISP
+48 ff c1                   # inc rcx
+eb e8                      # jmp SPL
+48 8b 7b 08                # NOSPEC: mov rdi, [rbx+8]    ; general call: f = eval(head)
+4c 89 e6                   # mov rsi, r12
+e8 7d ff ff ff             # call EVAL
+49 89 c5                   # mov r13, rax
+48 8b 7b 10                # mov rdi, [rbx+16]           ; argument expressions
+4c 89 e6                   # mov rsi, r12
+e8 6a 00 00 00             # call EA                     ; values as a list
+48 89 c6                   # mov rsi, rax
+4c 89 ef                   # mov rdi, r13
+e8 9a 00 00 00             # call APPLY
+e9 b1 ff ff ff             # jmp EXIT
+# DISP: special form index in rcx -> handler (placeholders, fixed later)
+48 83 f9 00 0f 84 3a 05 00 00   # je S_quote
+48 83 f9 01 0f 84 3d 05 00 00   # je S_if
+48 83 f9 02 0f 84 7f 05 00 00   # je S_lambda
+48 83 f9 03 0f 84 9c 05 00 00   # je S_let
+48 83 f9 04 0f 84 10 06 00 00   # je S_begin
+48 83 f9 05 0f 84 2d 06 00 00   # je S_and
+48 83 f9 06 0f 84 52 06 00 00   # je S_or
+48 83 f9 07 0f 84 77 06 00 00   # je S_set
+48 83 f9 08 0f 84 d4 06 00 00   # je S_define
+
+# ---- eval_args(rdi = expr list, rsi = env) -> rax = list of values, left to right ----
+53                         # EA: push rbx
+41 54                      # push r12
+48 89 fb                   # mov rbx, rdi
+49 89 f4                   # mov r12, rsi
+48 3b 5d 28                # cmp rbx, [rbp+40]
+74 24                      # je EA_NIL
+48 8b 7b 08                # mov rdi, [rbx+8]
+4c 89 e6                   # mov rsi, r12
+e8 e9 fe ff ff             # call EVAL
+50                         # push rax                     ; value so far
+48 8b 7b 10                # mov rdi, [rbx+16]
+4c 89 e6                   # mov rsi, r12
+e8 d8 ff ff ff             # call EA                      ; rest
+48 89 c6                   # mov rsi, rax
+5f                         # pop rdi
+e8 ea f8 ff ff             # call CONS
+eb 04                      # jmp EA_RET
+48 8b 45 28                # EA_NIL: mov rax, [rbp+40]
+41 5c                      # EA_RET: pop r12
+5b                         # pop rbx
+c3                         # ret
+
+# ---- apply(rdi = function, rsi = argument list) -> rax ----
+0f b6 07                   # APPLY: movzx eax, byte [rdi]
+83 f8 04                   # cmp eax, 4 (proc)
+0f 84 0e 00 00 00          # je AP_PROC
+83 f8 05                   # cmp eax, 5 (builtin)
+0f 84 a1 00 00 00          # je AP_BI
+e9 a6 fe ff ff            # jmp ERRSTUB                  ; not a procedure
+53                         # AP_PROC: push rbx
+41 54                      # push r12
+41 55                      # push r13
+41 56                      # push r14
+41 57                      # push r15
+48 89 fb                   # mov rbx, rdi                 ; proc: (params body env)
+49 89 f4                   # mov r12, rsi                 ; args
+4c 8b 73 08                # mov r14, [rbx+8]             ; params cursor
+4d 89 e7                   # mov r15, r12                 ; args cursor
+4c 8b 6b 18                # mov r13, [rbx+24]            ; closure env
+4c 3b 75 28                # AP_BIND: cmp r14, [rbp+40]   ; params left?
+0f 84 32 00 00 00          # je AP_END
+4c 3b 7d 28                # cmp r15, [rbp+40]
+0f 84 78 fe ff ff          # je ERRSTUB                   ; too few args
+49 8b 7e 08                # mov rdi, [r14+8]             ; param symbol
+49 8b 77 08                # mov rsi, [r15+8]             ; argument value
+e8 8b f8 ff ff             # call CONS                    ; (sym . val)
+48 89 c7                   # mov rdi, rax
+4c 89 ee                   # mov rsi, r13
+e8 80 f8 ff ff             # call CONS                    ; prepend to env
+49 89 c5                   # mov r13, rax
+4d 8b 76 10                # mov r14, [r14+16]
+4d 8b 7f 10                # mov r15, [r15+16]
+e9 c4 ff ff ff             # jmp AP_BIND
+4c 3b 7d 28                # AP_END: cmp r15, [rbp+40]    ; no args left over?
+0f 85 46 fe ff ff          # jne ERRSTUB                  ; too many args
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90   # (pad to keep AP_BODY in place)
+4c 8b 73 10                # AP_BODY: mov r14, [rbx+16]    ; body forms
+49 8b 7e 08                # AP_BL: mov rdi, [r14+8]
+4c 89 ee                   # mov rsi, r13
+e8 2b fe ff ff             # call EVAL
+4d 8b 76 10                # mov r14, [r14+16]
+4c 3b 75 28                # cmp r14, [rbp+40]
+0f 85 e6 ff ff ff          # jne AP_BL                    ; rax = last value
+41 5f                      # pop r15
+41 5e                      # pop r14
+41 5d                      # pop r13
+41 5c                      # pop r12
+5b                         # pop rbx
+c3                         # ret
+
+# ---- AP_BI: builtin call. rdi = builtin cell (a = id), rsi = argument list ----
+53                         # AP_BI: push rbx
+41 54                      # push r12
+41 55                      # push r13
+41 56                      # push r14
+48 89 fb                   # mov rbx, rdi
+49 89 f4                   # mov r12, rsi
+31 c9                      # xor ecx, ecx                 ; count arguments
+4c 89 e2                   # mov rdx, r12
+48 3b 55 28                # ACNT: cmp rdx, [rbp+40]
+74 09                      # je ACDONE
+48 8b 52 10                # mov rdx, [rdx+16]
+48 ff c1                   # inc rcx
+eb f1                      # jmp ACNT
+48 8b 43 08                # ACDONE: mov rax, [rbx+8]     ; builtin id
+48 8d 15 8b 06 00 00       # lea rdx, [rip+ARITY]
+4c 0f be 04 02             # movsx r8, byte [rdx+rax]     ; arity, -1 = any
+49 83 f8 ff               # cmp r8, -1
+74 09                      # je ARITY_OK
+4c 39 c1                   # cmp rcx, r8
+0f 85 ca fd ff ff          # jne ERRSTUB
+4c 89 e7                   # ARITY_OK: mov rdi, r12       ; handlers take args in rdi
+48 83 f8 00 0f 84 c8 00 00 00   # dispatch on id
+48 83 f8 01 0f 84 e9 00 00 00
+48 83 f8 02 0f 84 0e 01 00 00
+48 83 f8 03 0f 84 51 01 00 00
+48 83 f8 04 0f 84 64 01 00 00
+48 83 f8 05 0f 84 7a 01 00 00
+48 83 f8 06 0f 84 83 01 00 00
+48 83 f8 07 0f 84 8c 01 00 00
+48 83 f8 08 0f 84 95 01 00 00
+48 83 f8 09 0f 84 9e 01 00 00
+48 83 f8 0a 0f 84 a7 01 00 00
+48 83 f8 0b 0f 84 b3 01 00 00
+48 83 f8 0c 0f 84 bf 01 00 00
+48 83 f8 0d 0f 84 cb 01 00 00
+48 83 f8 0e 0f 84 c9 01 00 00
+48 83 f8 0f 0f 84 f6 01 00 00
+48 83 f8 10 0f 84 ff 01 00 00
+48 83 f8 11 0f 84 07 02 00 00
+48 83 f8 12 0f 84 0f 02 00 00
+48 83 f8 13 0f 84 17 02 00 00
+48 83 f8 14 0f 84 25 02 00 00
+
+# H0 (+): sum of integers
+45 31 ed                   # xor r13d, r13d              ; acc
+4d 89 e6                   # mov r14, r12                ; cursor
+4c 3b 75 28                # H0L: cmp r14, [rbp+40]
+74 12                      # je H0D
+49 8b 7e 08                # mov rdi, [r14+8]
+e8 3d 02 00 00             # call GI
+49 01 c5                   # add r13, rax
+4d 8b 76 10                # mov r14, [r14+16]
+eb e8                      # jmp H0L
+4c 89 e8                   # H0D: mov rax, r13
+e8 3a 02 00 00             # call MKI
+e9 1f 02 00 00             # jmp AP_BI_EXIT
+# H1 (*): product
+41 bd 01 00 00 00          # mov r13d, 1
+4d 89 e6                   # mov r14, r12
+4c 3b 75 28                # H1L: cmp r14, [rbp+40]
+74 13                      # je H1D
+49 8b 7e 08                # mov rdi, [r14+8]
+e8 0f 02 00 00             # call GI
+4c 0f af e8                # imul r13, rax
+4d 8b 76 10                # mov r14, [r14+16]
+eb e7                      # jmp H1L
+4c 89 e8                   # H1D: mov rax, r13
+e8 0b 02 00 00             # call MKI
+e9 f0 01 00 00             # jmp AP_BI_EXIT
+# H2 (-): negation or subtraction
+4d 89 e6                   # mov r14, r12
+4c 3b 75 28                # cmp r14, [rbp+40]
+0f 84 8e fc ff ff          # je ERRSTUB                  ; (-) with no args
+49 8b 7e 08                # mov rdi, [r14+8]
+e8 e2 01 00 00             # call GI
+49 89 c5                   # mov r13, rax
+4d 8b 76 10                # mov r14, [r14+16]
+4c 3b 75 28                # cmp r14, [rbp+40]
+75 05                      # jne H2L
+49 f7 dd                   # neg r13                     ; single argument
+eb 18                      # jmp H2D
+4c 3b 75 28                # H2L: cmp r14, [rbp+40]
+74 12                      # je H2D
+49 8b 7e 08                # mov rdi, [r14+8]
+e8 c1 01 00 00             # call GI
+49 29 c5                   # sub r13, rax
+4d 8b 76 10                # mov r14, [r14+16]
+eb e8                      # jmp H2L
+4c 89 e8                   # H2D: mov rax, r13
+e8 be 01 00 00             # call MKI
+e9 a3 01 00 00             # jmp AP_BI_EXIT
+# H3 (quotient), H4 (remainder)
+e8 c5 01 00 00             # call PI2                    ; rax = a, rcx = b
+48 85 c9                   # test rcx, rcx
+0f 84 40 fc ff ff          # je ERRSTUB                  ; division by zero
+48 99                      # cqo
+48 f7 f9                   # idiv rcx
+e8 a1 01 00 00             # call MKI                    ; quotient in rax
+e9 86 01 00 00             # jmp AP_BI_EXIT
+e8 a8 01 00 00             # H4: call PI2
+48 85 c9                   # test rcx, rcx
+0f 84 23 fc ff ff          # je ERRSTUB
+48 99                      # cqo
+48 f7 f9                   # idiv rcx
+48 89 d0                   # mov rax, rdx                ; remainder
+e8 81 01 00 00             # call MKI
+e9 66 01 00 00             # jmp AP_BI_EXIT
+# H5 (<), H6 (>), H7 (=), H8 (<=), H9 (>=)
+e8 88 01 00 00             # H5: call PI2
+48 39 c8                   # cmp rax, rcx
+0f 8c 46 01 00 00          # jl RET_T
+e9 4a 01 00 00             # jmp RET_F
+e8 75 01 00 00             # H6: call PI2
+48 39 c8                   # cmp rax, rcx
+0f 8f 33 01 00 00          # jg RET_T
+e9 37 01 00 00             # jmp RET_F
+e8 62 01 00 00             # H7: call PI2
+48 39 c8                   # cmp rax, rcx
+0f 84 20 01 00 00          # je RET_T
+e9 24 01 00 00             # jmp RET_F
+e8 4f 01 00 00             # H8: call PI2
+48 39 c8                   # cmp rax, rcx
+0f 8e 0d 01 00 00          # jle RET_T
+e9 11 01 00 00             # jmp RET_F
+e8 3c 01 00 00             # H9: call PI2
+48 39 c8                   # cmp rax, rcx
+0f 8d fa 00 00 00          # jge RET_T
+e9 fe 00 00 00             # jmp RET_F
+# H10 (cons)
+48 8b 77 10                # H10: mov rsi, [rdi+16]
+48 8b 76 08                # mov rsi, [rsi+8]           ; second argument
+48 8b 7f 08                # mov rdi, [rdi+8]           ; first argument
+e8 c1 f5 ff ff             # call CONS
+e9 f1 00 00 00             # jmp AP_BI_EXIT
+# H11 (car), H12 (cdr)
+48 8b 47 08                # H11: mov rax, [rdi+8]
+80 38 02                   # cmp byte [rax], 2
+0f 85 8f fb ff ff          # jne ERRSTUB
+48 8b 40 08                # mov rax, [rax+8]
+e9 db 00 00 00             # jmp AP_BI_EXIT
+48 8b 47 08                # H12: mov rax, [rdi+8]
+80 38 02                   # cmp byte [rax], 2
+0f 85 79 fb ff ff          # jne ERRSTUB
+48 8b 40 10                # mov rax, [rax+16]
+e9 c5 00 00 00             # jmp AP_BI_EXIT
+# H13 (list): the argument list itself is fresh
+48 89 f8                   # H13: mov rax, rdi
+e9 bd 00 00 00             # jmp AP_BI_EXIT
+# H14 (eq?): same int value, or same pointer
+48 8b 47 08                # H14: mov rax, [rdi+8]
+48 8b 4f 10                # mov rcx, [rdi+16]
+48 8b 49 08                # mov rcx, [rcx+8]
+80 38 01                   # cmp byte [rax], 1
+75 18                      # jne EQP
+80 39 01                   # cmp byte [rcx], 1
+75 13                      # jne EQP
+48 8b 50 08                # mov rdx, [rax+8]
+48 3b 51 08                # cmp rdx, [rcx+8]
+0f 84 87 00 00 00          # je RET_T
+e9 8b 00 00 00             # jmp RET_F
+48 39 c8                   # EQP: cmp rax, rcx
+0f 84 79 00 00 00          # je RET_T
+e9 7d 00 00 00             # jmp RET_F
+# H15 (null?)
+48 8b 47 08                # H15: mov rax, [rdi+8]
+48 3b 45 28                # cmp rax, [rbp+40]
+0f 84 66 00 00 00          # je RET_T
+e9 6a 00 00 00             # jmp RET_F
+# H16 (pair?), H17 (number?), H18 (symbol?)
+48 8b 47 08                # H16: mov rax, [rdi+8]
+80 38 02                   # cmp byte [rax], 2
+0f 84 54 00 00 00          # je RET_T
+e9 58 00 00 00             # jmp RET_F
+48 8b 47 08                # H17: mov rax, [rdi+8]
+80 38 01                   # cmp byte [rax], 1
+0f 84 42 00 00 00          # je RET_T
+e9 46 00 00 00             # jmp RET_F
+48 8b 47 08                # H18: mov rax, [rdi+8]
+80 38 03                   # cmp byte [rax], 3
+0f 84 30 00 00 00          # je RET_T
+e9 34 00 00 00             # jmp RET_F
+# H19 (procedure?): type 4 or 5
+48 8b 47 08                # H19: mov rax, [rdi+8]
+0f b6 08                   # movzx ecx, byte [rax]
+83 e9 04                   # sub ecx, 4
+83 f9 01                   # cmp ecx, 1
+0f 86 18 00 00 00          # jbe RET_T
+e9 1c 00 00 00             # jmp RET_F
+# H20 (not)
+48 8b 47 08                # H20: mov rax, [rdi+8]
+48 3b 45 38                # cmp rax, [rbp+56]
+0f 84 05 00 00 00          # je RET_T
+e9 09 00 00 00             # jmp RET_F
+48 8b 45 30                # RET_T: mov rax, [rbp+48]
+e9 09 00 00 00             # jmp AP_BI_EXIT
+48 8b 45 38                # RET_F: mov rax, [rbp+56]
+e9 00 00 00 00             # jmp AP_BI_EXIT (next)
+41 5e                      # AP_BI_EXIT: pop r14
+41 5d                      # pop r13
+41 5c                      # pop r12
+5b                         # pop rbx
+c3                         # ret
+
+# ---- helpers ----
+80 3f 01                   # GI: cmp byte [rdi], 1       ; integer argument -> rax
+0f 85 9a fa ff ff          # jne ERRSTUB
+48 8b 47 08                # mov rax, [rdi+8]
+c3                         # ret
+50                         # MKI: push rax               ; new integer cell with value rax
+bf 01 00 00 00             # mov edi, 1
+e8 66 f4 ff ff             # call alloc
+59                         # pop rcx
+48 89 48 08                # mov [rax+8], rcx
+c3                         # ret
+57                         # PI2: push rdi               ; args -> rax = first, rcx = second integer
+48 8b 7f 08                # mov rdi, [rdi+8]
+e8 d7 ff ff ff             # call GI
+50                         # push rax
+48 8b 7c 24 08             # mov rdi, [rsp+8]           ; args
+48 8b 7f 10                # mov rdi, [rdi+16]
+48 8b 7f 08                # mov rdi, [rdi+8]
+e8 c4 ff ff ff             # call GI
+48 89 c1                   # mov rcx, rax
+58                         # pop rax
+48 83 c4 08                # add rsp, 8                  ; drop args
+c3                         # ret
+
+# ---- initb: create the builtin symbols; each global value is a BUILTIN cell (a = id) ----
+53                         # INITB: push rbx
+41 54                      # push r12
+41 55                      # push r13
+48 8d 1d 99 02 00 00       # lea rbx, [rip+BN]           ; names table
+45 31 e4                   # xor r12d, r12d             ; id
+49 83 fc 15               # IBL: cmp r12, 21
+0f 83 2e 00 00 00          # jae IBE
+44 0f b6 2b               # movzx r13d, byte [rbx]     ; name length
+48 8d 7b 01                # lea rdi, [rbx+1]
+4c 89 ee                   # mov rsi, r13
+e8 a6 f5 ff ff             # call intern
+50                         # push rax                    ; symbol
+bf 05 00 00 00             # mov edi, 5
+e8 06 f4 ff ff             # call alloc                  ; BUILTIN cell
+4c 89 60 08                # mov [rax+8], r12            ; id
+59                         # pop rcx                     ; symbol
+48 89 41 10                # mov [rcx+16], rax           ; its global value
+4a 8d 5c 2b 01             # lea rbx, [rbx+r13+1]
+49 ff c4                   # inc r12
+eb c8                      # jmp IBL
+41 5d                      # IBE: pop r13
+41 5c                      # pop r12
+5b                         # pop rbx
+c3                         # ret
+
+# ---- special forms: rbx = expr x, r12 = env; result in rax, then jmp EXIT ----
+48 8b 43 10                # S_quote: mov rax, [rbx+16]
+48 8b 40 08                # mov rax, [rax+8]
+e9 60 fa ff ff             # jmp EXIT
+48 8b 7b 10                # S_if: mov rdi, [rbx+16]
+48 8b 7f 08                # mov rdi, [rdi+8]           ; test
+4c 89 e6                   # mov rsi, r12
+e8 fd f9 ff ff             # call EVAL
+48 3b 45 38                # cmp rax, [rbp+56]
+74 19                      # je IFE
+48 8b 7b 10                # mov rdi, [rbx+16]
+48 8b 7f 10                # mov rdi, [rdi+16]
+48 8b 7f 08                # mov rdi, [rdi+8]           ; consequent
+4c 89 e6                   # mov rsi, r12
+e8 e3 f9 ff ff             # call EVAL
+e9 31 fa ff ff             # jmp EXIT
+48 8b 7b 10                # IFE: mov rdi, [rbx+16]
+48 8b 7f 10                # mov rdi, [rdi+16]
+48 8b 7f 10                # mov rdi, [rdi+16]
+48 8b 7f 08                # mov rdi, [rdi+8]           ; alternative
+4c 89 e6                   # mov rsi, r12
+e8 c6 f9 ff ff             # call EVAL
+e9 14 fa ff ff             # jmp EXIT
+bf 04 00 00 00             # S_lambda: mov edi, 4
+e8 8a f3 ff ff             # call alloc
+48 8b 4b 10                # mov rcx, [rbx+16]          ; (params body ...)
+48 8b 51 08                # mov rdx, [rcx+8]           ; params
+48 89 50 08                # mov [rax+8], rdx
+48 8b 51 10                # mov rdx, [rcx+16]          ; body
+48 89 50 10                # mov [rax+16], rdx
+4c 89 60 18                # mov [rax+24], r12          ; captured env
+e9 ed f9 ff ff             # jmp EXIT
+41 55                      # S_let: push r13
+41 56                      # push r14
+4d 89 e5                   # mov r13, r12               ; new env, starts as old env
+4c 8b 73 10                # mov r14, [rbx+16]
+4d 8b 76 08                # mov r14, [r14+8]           ; bindings
+4c 3b 75 28                # LLL: cmp r14, [rbp+40]
+0f 84 3a 00 00 00          # je SLB
+49 8b 4e 08                # mov rcx, [r14+8]           ; (name init)
+48 8b 51 10                # mov rdx, [rcx+16]          ; (init)
+48 8b 7a 08                # mov rdi, [rdx+8]           ; init expression
+4c 89 e6                   # mov rsi, r12
+e8 6d f9 ff ff             # call EVAL
+50                         # push rax                   ; value
+49 8b 4e 08                # mov rcx, [r14+8]
+48 8b 79 08                # mov rdi, [rcx+8]           ; name
+5e                         # pop rsi
+e8 75 f3 ff ff             # call CONS                  ; (name . value)
+48 89 c7                   # mov rdi, rax
+4c 89 ee                   # mov rsi, r13
+e8 6a f3 ff ff             # call CONS                  ; prepend
+49 89 c5                   # mov r13, rax
+4d 8b 76 10                # mov r14, [r14+16]
+e9 bc ff ff ff             # jmp LLL
+4c 8b 73 10                # SLB: mov r14, [rbx+16]
+4d 8b 76 10                # mov r14, [r14+16]          ; body
+49 8b 7e 08                # SLBL: mov rdi, [r14+8]
+4c 89 ee                   # mov rsi, r13
+e8 33 f9 ff ff             # call EVAL
+4d 8b 76 10                # mov r14, [r14+16]
+4c 3b 75 28                # cmp r14, [rbp+40]
+0f 85 e6 ff ff ff          # jne SLBL
+41 5e                      # pop r14
+41 5d                      # pop r13
+e9 6f f9 ff ff             # jmp EXIT
+41 56                      # S_begin: push r14
+4c 8b 73 10                # mov r14, [rbx+16]
+49 8b 7e 08                # BGL: mov rdi, [r14+8]
+4c 89 e6                   # mov rsi, r12
+e8 0a f9 ff ff             # call EVAL
+4d 8b 76 10                # mov r14, [r14+16]
+4c 3b 75 28                # cmp r14, [rbp+40]
+0f 85 e6 ff ff ff          # jne BGL
+41 5e                      # pop r14
+e9 48 f9 ff ff             # jmp EXIT
+41 56                      # S_and: push r14
+4c 8b 73 10                # mov r14, [rbx+16]
+48 8b 45 30                # mov rax, [rbp+48]          ; #t for no arguments
+4c 3b 75 28                # ANDL: cmp r14, [rbp+40]
+74 18                      # je ANDX
+49 8b 7e 08                # mov rdi, [r14+8]
+4c 89 e6                   # mov rsi, r12
+e8 d9 f8 ff ff             # call EVAL
+48 3b 45 38                # cmp rax, [rbp+56]
+74 06                      # je ANDX
+4d 8b 76 10                # mov r14, [r14+16]
+eb e2                      # jmp ANDL
+41 5e                      # ANDX: pop r14
+e9 19 f9 ff ff             # jmp EXIT
+41 56                      # S_or: push r14
+4c 8b 73 10                # mov r14, [rbx+16]
+48 8b 45 38                # mov rax, [rbp+56]          ; #f for no arguments
+4c 3b 75 28                # ORL: cmp r14, [rbp+40]
+74 18                      # je ORX
+49 8b 7e 08                # mov rdi, [r14+8]
+4c 89 e6                   # mov rsi, r12
+e8 aa f8 ff ff             # call EVAL
+48 3b 45 38                # cmp rax, [rbp+56]
+75 06                      # jne ORX
+4d 8b 76 10                # mov r14, [r14+16]
+eb e2                      # jmp ORL
+41 5e                      # ORX: pop r14
+e9 ea f8 ff ff             # jmp EXIT
+41 55                      # S_set: push r13
+41 56                      # push r14
+4c 8b 6b 10                # mov r13, [rbx+16]
+4d 8b 6d 08                # mov r13, [r13+8]           ; name
+48 8b 7b 10                # mov rdi, [rbx+16]
+48 8b 7f 10                # mov rdi, [rdi+16]
+48 8b 7f 08                # mov rdi, [rdi+8]           ; value expression
+4c 89 e6                   # mov rsi, r12
+e8 77 f8 ff ff             # call EVAL
+49 89 c6                   # mov r14, rax
+4c 89 e1                   # mov rcx, r12               ; search the local env
+48 3b 4d 28                # SSL: cmp rcx, [rbp+40]
+0f 84 1c 00 00 00          # je SSG
+48 8b 51 08                # mov rdx, [rcx+8]           ; binding
+48 8b 72 08                # mov rsi, [rdx+8]
+4c 39 ee                   # cmp rsi, r13
+74 06                      # je SSF
+48 8b 49 10                # mov rcx, [rcx+16]
+eb e3                      # jmp SSL
+4c 89 72 10                # SSF: mov [rdx+16], r14
+4c 89 f0                   # mov rax, r14
+eb 12                      # jmp SSX
+49 83 7d 10 00             # SSG: cmp qword [r13+16], 0  ; global must be bound
+0f 84 37 f8 ff ff          # je ERRSTUB
+4d 89 75 10                # mov [r13+16], r14
+4c 89 f0                   # mov rax, r14
+41 5e                      # SSX: pop r14
+41 5d                      # pop r13
+e9 83 f8 ff ff             # jmp EXIT
+41 55                      # S_define: push r13
+48 8b 43 10                # mov rax, [rbx+16]
+48 8b 40 08                # mov rax, [rax+8]           ; cadr
+0f b6 08                   # movzx ecx, byte [rax]
+83 f9 02                   # cmp ecx, 2                 ; (define (f params) body) ?
+75 34                      # jne SDV
+bf 04 00 00 00             # mov edi, 4
+e8 e7 f1 ff ff             # call alloc
+48 8b 4b 10                # mov rcx, [rbx+16]
+48 8b 49 08                # mov rcx, [rcx+8]           ; (f params ...)
+48 8b 51 10                # mov rdx, [rcx+16]          ; params
+48 89 50 08                # mov [rax+8], rdx
+48 8b 53 10                # mov rdx, [rbx+16]
+48 8b 52 10                # mov rdx, [rdx+16]          ; body
+48 89 50 10                # mov [rax+16], rdx
+4c 89 60 18                # mov [rax+24], r12          ; env
+4c 8b 69 08                # mov r13, [rcx+8]           ; name
+49 89 45 10                # mov [r13+16], rax
+eb 1b                      # jmp SDX
+49 89 c5                   # SDV: mov r13, rax          ; (define name expr)
+48 8b 7b 10                # mov rdi, [rbx+16]
+48 8b 7f 10                # mov rdi, [rdi+16]
+48 8b 7f 08                # mov rdi, [rdi+8]           ; value expression
+4c 89 e6                   # mov rsi, r12
+e8 d3 f7 ff ff             # call EVAL
+49 89 45 10                # mov [r13+16], rax
+41 5d                      # SDX: pop r13
+e9 1b f8 ff ff             # jmp EXIT
+
+# ---- data: error text, builtin names (length-prefixed), arity table ----
+65 72 72 6f 72 0a          # ERRSTR "error\n"
+01 2b                      # BN: +
+01 2a                      # *
+01 2d                      # -
+08 71 75 6f 74 69 65 6e 74 # quotient
+09 72 65 6d 61 69 6e 64 65 72   # remainder
+01 3c                      # <
+01 3e                      # >
+01 3d                      # =
+02 3c 3d                   # <=
+02 3e 3d                   # >=
+04 63 6f 6e 73             # cons
+03 63 61 72                # car
+03 63 64 72                # cdr
+04 6c 69 73 74             # list
+03 65 71 3f                # eq?
+05 6e 75 6c 6c 3f          # null?
+05 70 61 69 72 3f          # pair?
+07 6e 75 6d 62 65 72 3f    # number?
+07 73 79 6d 62 6f 6c 3f    # symbol?
+0a 70 72 6f 63 65 64 75 72 65 3f   # procedure?
+03 6e 6f 74                # not
+ff ff ff 02 02 02 02 02 02 02 02 01 01 ff 02 01 01 01 01 01 01   # ARITY (-1 = any)
+
+# @@END

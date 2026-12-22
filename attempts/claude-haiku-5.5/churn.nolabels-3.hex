@@ -1,0 +1,1354 @@
+# churn.hex stage A: start-up, stdin read, reader. Code offsets from 0x400078:
+# start 000, skipws 100, readform 160, quote 1c0, readlist 220, readatom 2c0, intern 3c0,
+# alloc 4c0, reverse 4f0, print 540, emit 640, flush 6c0.
+# Globals at 0x4F0000: BUMP 00, INPOS 08, INEND 10, OUTPOS 18, NAMEPOS 20, ERRRSP 28,
+#   SYMLIST 30, STACKTOP 38; specials quote 100, if 108, lambda 110, let 118, begin 120,
+#   and 128, or 130, set 138, define 140.
+# Values: fixnum (n<<1)|1; pair = cell (tag 0); symbol = cell|2; closure = cell|4;
+#   nil 06, #t 16, #f 26, unbound 36; builtin (idx<<4)|0A.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00
+3e 00
+01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+
+# ---- program header (56 bytes) ----
+01 00 00 00
+07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+34 16 00 00 00 00 00 00
+00 00 38 00 00 00 00 00
+00 10 00 00 00 00 00 00
+
+# ---- start (0x000) ----
+48 89 24 25 38 00 4f 00
+48 c7 04 25 00 00 4f 00 00 00 5c 00
+48 c7 04 25 20 00 4f 00 00 00 51 00
+48 c7 04 25 18 00 4f 00 00 00 52 00
+48 c7 04 25 30 00 4f 00 06 00 00 00
+41 bd 00 00 50 00
+44 89 ee
+ba 00 00 51 00
+44 29 ea
+31 ff
+31 c0
+0f 05
+85 c0
+7e 05
+41 01 c5
+eb e6
+# readdone: jump to initblk (sets INPOS, runs initsyms, returns to 0x64)
+e9 e3 08 00 00
+90 90 90 90 90 90 90
+4c 89 2c 25 10 00 4f 00
+e8 8f 00 00 00
+48 8b 04 25 08 00 4f 00
+48 3b 04 25 10 00 4f 00
+0f 83 1f 00 00 00
+e8 d4 00 00 00
+48 89 c7
+e8 6c 07 00 00
+90 90 90 90 90 90 90 90 90 90 90 90 90
+e9 c6 ff ff ff
+31 ff
+b8 3c 00 00 00
+0f 05
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90
+
+# ---- skipws (0x100): skip spaces/newlines and ';' comments ----
+48 8b 04 25 08 00 4f 00
+48 3b 04 25 10 00 4f 00
+0f 83 38 00 00 00
+0f b6 08
+83 f9 20
+77 0a
+48 ff 04 25 08 00 4f 00
+eb d8
+83 f9 3b
+75 21
+48 ff 04 25 08 00 4f 00
+48 8b 04 25 08 00 4f 00
+48 3b 04 25 10 00 4f 00
+73 07
+80 38 0a
+75 e1
+eb b2
+c3
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90
+
+# ---- readform (0x160): dispatch on the first byte of the next form ----
+e8 9b ff ff ff
+48 8b 04 25 08 00 4f 00
+0f b6 08
+83 f9 28
+0f 84 a7 00 00 00
+83 f9 27
+0f 84 3e 00 00 00
+e9 39 01 00 00
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90
+
+# ---- quote (0x1c0): reads one form x and builds (quote x) ----
+48 ff 04 25 08 00 4f 00
+41 54
+41 55
+e8 8f ff ff ff
+49 89 c4
+e8 e7 02 00 00
+4c 89 60 08
+48 c7 40 10 06 00 00 00
+49 89 c5
+e8 d3 02 00 00
+48 8b 0c 25 00 01 4f 00
+48 89 48 08
+4c 89 68 10
+41 5d
+41 5c
+c3
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90
+
+# ---- readlist (0x220): reads elements until ')' and handles a dotted tail ----
+53
+41 54
+48 c7 c3 06 00 00 00
+48 ff 04 25 08 00 4f 00
+e8 c9 fe ff ff
+48 8b 04 25 08 00 4f 00
+0f b6 08
+83 f9 29
+0f 84 3b 00 00 00
+83 f9 2e
+75 4f
+0f b6 50 01
+83 fa 20
+77 46
+48 ff 04 25 08 00 4f 00
+e8 fa fe ff ff
+49 89 c4
+e8 92 fe ff ff
+48 ff 04 25 08 00 4f 00
+48 89 df
+4c 89 e6
+e8 6f 02 00 00
+e9 15 00 00 00
+48 ff 04 25 08 00 4f 00
+48 89 df
+be 06 00 00 00
+e8 55 02 00 00
+41 5c
+5b
+c3
+e8 bc fe ff ff
+49 89 c4
+e8 14 02 00 00
+4c 89 60 08
+48 89 58 10
+48 89 c3
+e9 76 ff ff ff
+90 90 90 90
+
+# ---- readatom (0x2c0): token = number, #t/#f, or symbol ----
+4c 8b 04 25 08 00 4f 00
+4c 89 c1
+48 3b 0c 25 10 00 4f 00
+0f 83 21 00 00 00
+0f b6 01
+83 f8 20
+76 19
+83 f8 28
+74 14
+83 f8 29
+74 0f
+83 f8 27
+74 0a
+83 f8 3b
+74 05
+48 ff c1
+eb d1
+48 89 0c 25 08 00 4f 00
+48 89 ca
+4c 29 c2
+41 0f b6 00
+83 f8 23
+75 26
+48 83 fa 02
+75 6f
+41 0f b6 40 01
+83 f8 74
+74 0a
+83 f8 66
+74 0b
+e9 5b 00 00 00
+b8 16 00 00 00
+c3
+b8 26 00 00 00
+c3
+4d 89 c1
+45 31 d2
+83 f8 2d
+75 0f
+41 ba 01 00 00 00
+49 ff c1
+48 83 fa 01
+76 35
+45 31 db
+4c 89 ce
+48 39 ce
+73 17
+0f b6 06
+83 e8 30
+83 f8 09
+77 1f
+4d 6b db 0a
+49 01 c3
+48 ff c6
+eb e4
+4d 85 d2
+74 03
+49 f7 db
+49 d1 e3
+49 83 cb 01
+4c 89 d8
+c3
+4c 89 c7
+48 89 d6
+e9 2f 00 00 00
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+# ---- intern (0x3c0): intern(rdi=name ptr, rsi=len) -> symbol word, searches SYMLIST ----
+53
+41 54
+41 55
+41 56
+41 57
+49 89 fc
+49 89 f5
+48 8b 1c 25 30 00 4f 00
+48 83 fb 06
+0f 84 4e 00 00 00
+48 8b 43 08
+48 83 e8 02
+4c 8b 70 08
+41 0f b6 06
+4c 39 e8
+0f 85 2c 00 00 00
+31 c9
+4c 39 e9
+0f 83 18 00 00 00
+41 0f b6 44 0e 01
+41 3a 04 0c
+0f 85 11 00 00 00
+48 ff c1
+e9 df ff ff ff
+48 8b 43 08
+e9 7e 00 00 00
+48 8b 5b 10
+e9 a8 ff ff ff
+4c 8b 3c 25 20 00 4f 00
+4d 89 fe
+45 88 2e
+31 c9
+4c 39 e9
+0f 83 12 00 00 00
+41 0f b6 04 0c
+41 88 44 0e 01
+48 ff c1
+e9 e5 ff ff ff
+4c 89 f2
+4c 01 ea
+48 83 c2 01
+48 89 14 25 20 00 4f 00
+e8 4f 00 00 00
+4c 89 78 08
+48 c7 40 10 36 00 00 00
+48 83 c8 02
+49 89 c6
+e8 37 00 00 00
+4c 89 70 08
+48 8b 0c 25 30 00 4f 00
+48 89 48 10
+48 89 04 25 30 00 4f 00
+4c 89 f0
+41 5f
+41 5e
+41 5d
+41 5c
+5b
+c3
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90
+
+# ---- alloc (0x4c0): jump to the real allocator at the end of the file (0x4014d2) ----
+e9 95 0f 00 00
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90
+
+# ---- reverse (0x4f0): reverse(rdi=list, rsi=tail) in place -> rax ----
+48 83 ff 06
+74 10
+48 8b 4f 10
+48 89 77 10
+48 89 fe
+48 89 cf
+eb ea
+48 89 f0
+c3
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90
+
+# ---- print (0x540): print(rdi=value) writes its external form to the output buffer ----
+53
+41 54
+41 55
+48 89 fb
+f6 c3 01
+74 10
+48 89 df
+48 d1 ff
+e8 7c 01 00 00
+e9 b8 00 00 00
+# tagchk: small immediates and pointers
+48 89 d8
+48 83 e0 0f
+48 83 fb 06
+75 15
+40 b7 28
+e8 4e 01 00 00
+40 b7 29
+e8 46 01 00 00
+e9 96 00 00 00
+48 83 fb 16
+75 15
+40 b7 23
+e8 33 01 00 00
+40 b7 74
+e8 2b 01 00 00
+e9 7b 00 00 00
+48 83 fb 26
+75 15
+40 b7 23
+e8 18 01 00 00
+40 b7 66
+e8 10 01 00 00
+e9 60 00 00 00
+48 85 c0
+75 61
+# pair block: "(" car, then cdr loop
+49 89 dd
+40 b7 28
+e8 fb 00 00 00
+49 8b 7d 08
+e8 72 ff ff ff
+4d 8b 65 10
+49 83 fc 06
+74 35
+4c 89 e1
+83 e1 0f
+75 0d
+40 b7 20
+e8 d8 00 00 00
+4d 89 e5
+eb d8
+# pdot: " . " then the final cdr
+40 b7 20
+e8 cb 00 00 00
+40 b7 2e
+e8 c3 00 00 00
+40 b7 20
+e8 bb 00 00 00
+4c 89 e7
+e8 33 ff ff ff
+# pend: ")"
+40 b7 29
+e8 ab 00 00 00
+# pdone: epilogue
+41 5d
+41 5c
+5b
+c3
+# L4: symbol or procedure
+48 83 f8 02
+75 29
+48 89 d8
+48 83 e8 02
+48 8b 48 08
+0f b6 11
+4c 8d 61 01
+48 85 d2
+74 dd
+41 0f b6 3c 24
+e8 7e 00 00 00
+49 ff c4
+48 ff ca
+eb e9
+# pproc: "#<procedure>"
+40 b7 23
+e8 6e 00 00 00
+40 b7 3c
+e8 66 00 00 00
+40 b7 70
+e8 5e 00 00 00
+40 b7 72
+e8 56 00 00 00
+40 b7 6f
+e8 4e 00 00 00
+40 b7 63
+e8 46 00 00 00
+40 b7 65
+e8 3e 00 00 00
+40 b7 64
+e8 36 00 00 00
+40 b7 75
+e8 2e 00 00 00
+40 b7 72
+e8 26 00 00 00
+40 b7 65
+e8 1e 00 00 00
+40 b7 3e
+e8 16 00 00 00
+e9 66 ff ff ff
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90
+
+# ---- emit (0x6c0): emit(dil=byte) appends one byte to the output buffer ----
+48 8b 04 25 18 00 4f 00
+40 88 38
+48 ff 04 25 18 00 4f 00
+c3
+
+# ---- emitnum (0x6d4): emitnum(rdi=signed integer) in decimal ----
+48 85 ff
+79 0d
+57
+40 b7 2d
+e8 de ff ff ff
+5f
+48 f7 df
+48 89 f8
+45 31 c0
+b9 0a 00 00 00
+31 d2
+48 f7 f1
+80 c2 30
+52
+49 ff c0
+48 85 c0
+75 ef
+5f
+e8 b8 ff ff ff
+49 ff c8
+75 f5
+c3
+
+# ---- flush (0x70c): write the output buffer to stdout and reset it ----
+48 8b 14 25 18 00 4f 00
+be 00 00 52 00
+48 29 f2
+bf 01 00 00 00
+b8 01 00 00 00
+0f 05
+48 89 34 25 18 00 4f 00
+c3
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90
+
+# ---- runform (0x800): evaluate one top-level form, print its value unless it is a define ----
+48 89 24 25 28 00 4f 00
+53
+48 89 fb
+48 89 df
+be 06 00 00 00
+e8 67 02 00 00
+48 89 da
+83 e2 0f
+75 0e
+48 8b 4b 08
+48 3b 0c 25 40 01 4f 00
+74 15
+48 89 c7
+e8 09 fd ff ff
+40 b7 0a
+e8 81 fe ff ff
+e8 ca fe ff ff
+5b
+c3
+
+# ---- err (0x846): restore the stack to runform's entry, print "error", flush, return ----
+48 8b 24 25 28 00 4f 00
+40 b7 65
+e8 6a fe ff ff
+40 b7 72
+e8 62 fe ff ff
+40 b7 72
+e8 5a fe ff ff
+40 b7 6f
+e8 52 fe ff ff
+40 b7 72
+e8 4a fe ff ff
+40 b7 0a
+e8 42 fe ff ff
+e8 8b fe ff ff
+c3
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90
+
+# ---- initblk (0x940): reached from the reader start: set INPOS, intern all names, return to 0x64 ----
+48 c7 04 25 08 00 4f 00 00 00 50 00
+e8 0f 00 00 00
+e9 0e f7 ff ff
+90 90 90 90 90 90 90 90 90 90
+
+# ---- initsyms (0x960): intern the 9 special words then the 21 builtins, bind builtin values ----
+53
+41 54
+41 55
+4c 8d 25 64 00 00 00
+31 db
+41 80 3c 24 00
+74 4b
+31 f6
+41 80 3c 34 00
+74 05
+48 ff c6
+eb f4
+49 89 f5
+4c 89 e7
+e8 32 fa ff ff
+48 83 fb 09
+73 0a
+48 89 04 dd 00 01 4f 00
+eb 13
+48 89 d9
+48 83 e9 09
+48 c1 e1 04
+48 83 c9 0a
+48 89 48 0e
+4d 01 ec
+49 83 c4 01
+48 ff c3
+e9 ae ff ff ff
+41 5d
+41 5c
+5b
+c3
+90 90 90 90 90 90 90 90 90 90
+
+# ---- name table (0x9d0): NUL-terminated names, specials first (9), then builtins (21), then an empty name ----
+71 75 6f 74 65 00
+69 66 00
+6c 61 6d 62 64 61 00
+6c 65 74 00
+62 65 67 69 6e 00
+61 6e 64 00
+6f 72 00
+73 65 74 21 00
+64 65 66 69 6e 65 00
+2b 00
+2a 00
+2d 00
+71 75 6f 74 69 65 6e 74 00
+72 65 6d 61 69 6e 64 65 72 00
+3c 00
+3e 00
+3d 00
+3c 3d 00
+3e 3d 00
+63 6f 6e 73 00
+63 61 72 00
+63 64 72 00
+6c 69 73 74 00
+65 71 3f 00
+6e 75 6c 6c 3f 00
+70 61 69 72 3f 00
+6e 75 6d 62 65 72 3f 00
+73 79 6d 62 6f 6c 3f 00
+70 72 6f 63 65 64 75 72 65 3f 00
+6e 6f 74 00
+00
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90
+
+# ---- eval (0xa80): eval(rdi=expr, rsi=env) -> rax; specials dispatched on the car symbol ----
+53 55 41 54 41 55 41 56 41 57
+48 89 fb
+49 89 f4
+f6 c3 01
+75 12
+48 89 d8
+48 83 e0 0f
+48 83 f8 02
+74 0d
+48 85 c0
+74 15
+48 89 d8
+e9 2c 03 00 00
+e8 4c 03 00 00
+e9 22 03 00 00
+90 90 90
+4c 8b 6b 08
+4c 3b 2c 25 00 01 4f 00
+0f 84 d8 00 00 00
+4c 3b 2c 25 08 01 4f 00
+0f 84 d7 00 00 00
+4c 3b 2c 25 10 01 4f 00
+0f 84 63 01 00 00
+4c 3b 2c 25 18 01 4f 00
+0f 84 7f 01 00 00
+4c 3b 2c 25 20 01 4f 00
+0f 84 60 01 00 00
+4c 3b 2c 25 28 01 4f 00
+0f 84 e9 01 00 00
+4c 3b 2c 25 30 01 4f 00
+0f 84 14 02 00 00
+4c 3b 2c 25 38 01 4f 00
+0f 84 3a 02 00 00
+4c 3b 2c 25 40 01 4f 00
+0f 84 c5 00 00 00
+# default call: f = eval(car); args = eval each in order; apply(f, args)
+4c 89 ef
+4c 89 e6
+e8 37 ff ff ff
+49 89 c6
+4c 8b 7b 10
+49 c7 c5 06 00 00 00
+49 83 ff 06
+0f 84 28 00 00 00
+49 8b 7f 08
+4c 89 e6
+e8 13 ff ff ff
+48 89 c5
+e8 4b f9 ff ff
+48 89 68 08
+4c 89 68 10
+49 89 c5
+4d 8b 7f 10
+e9 ce ff ff ff
+4c 89 ef
+be 06 00 00 00
+e8 5a f9 ff ff
+48 89 c6
+4c 89 f7
+e8 2f 03 00 00
+e9 35 02 00 00
+# do_quote (0x9e6 rel): (quote x) -> x
+48 8b 43 10
+48 8b 40 08
+e9 28 02 00 00
+# do_if
+48 8b 43 10
+48 8b 78 08
+4c 89 e6
+e8 bd fe ff ff
+48 83 f8 26
+0f 84 19 00 00 00
+48 8b 43 10
+48 8b 40 10
+48 8b 78 08
+4c 89 e6
+e8 9f fe ff ff
+e9 f5 01 00 00
+48 8b 43 10
+48 8b 40 10
+48 8b 40 10
+48 8b 78 08
+4c 89 e6
+e8 82 fe ff ff
+e9 d8 01 00 00
+# do_define: (define (f . params) body...) or (define name expr)
+48 8b 43 10
+48 8b 48 08
+48 89 ca
+83 e2 0f
+75 1d
+4c 8b 69 08
+48 8b 79 10
+48 8b 70 10
+4c 89 e2
+e8 69 02 00 00
+49 89 45 0e
+e9 ab 01 00 00
+4c 8b 68 08
+48 8b 48 10
+48 8b 79 08
+4c 89 e6
+e8 3c fe ff ff
+49 89 45 0e
+e9 8e 01 00 00
+# do_lambda
+48 8b 43 10
+48 8b 78 08
+48 8b 70 10
+4c 89 e2
+e8 2f 02 00 00
+e9 75 01 00 00
+# do_begin
+48 8b 7b 10
+4c 89 e6
+e8 de 01 00 00
+e9 64 01 00 00
+# do_let: evaluate each init in env, then bind all in one new frame
+48 8b 43 10
+4c 8b 68 08
+49 c7 c6 06 00 00 00
+49 83 fd 06
+0f 84 48 00 00 00
+49 8b 45 08
+48 8b 48 10
+48 8b 79 08
+4c 89 e6
+e8 dc fd ff ff
+49 89 c7
+e8 14 f8 ff ff
+49 8b 55 08
+48 8b 52 08
+48 89 50 08
+4c 89 78 10
+48 89 c5
+e8 fc f7 ff ff
+48 89 68 08
+4c 89 70 10
+49 89 c6
+4d 8b 6d 10
+e9 ae ff ff ff
+e8 df f7 ff ff
+4c 89 70 08
+4c 89 60 10
+49 89 c4
+48 8b 43 10
+48 8b 78 10
+4c 89 e6
+e8 58 01 00 00
+e9 de 00 00 00
+# do_and
+4c 8b 6b 10
+49 83 fd 06
+74 25
+49 8b 7d 08
+4c 89 e6
+e8 6d fd ff ff
+48 83 f8 26
+0f 84 be 00 00 00
+4d 8b 6d 10
+49 83 fd 06
+75 e0
+e9 af 00 00 00
+b8 16 00 00 00
+e9 a5 00 00 00
+# do_or
+4c 8b 6b 10
+49 83 fd 06
+74 20
+49 8b 7d 08
+4c 89 e6
+e8 34 fd ff ff
+48 83 f8 26
+0f 85 85 00 00 00
+4d 8b 6d 10
+49 83 fd 06
+75 e0
+b8 26 00 00 00
+e9 71 00 00 00
+# do_set: (set! name expr): store in innermost binding, else the global symbol value
+48 8b 43 10
+4c 8b 68 08
+48 8b 48 10
+48 8b 79 08
+4c 89 e6
+e8 fe fc ff ff
+49 89 c7
+4c 89 e2
+48 83 fa 06
+0f 84 2f 00 00 00
+48 8b 4a 08
+48 83 f9 06
+74 1f
+48 8b 41 08
+48 8b 70 08
+4c 39 ee
+75 0c
+4c 89 78 10
+4c 89 f8
+e9 26 00 00 00
+48 8b 49 10
+eb db
+48 8b 52 10
+eb c7
+49 8b 45 0e
+48 83 f8 36
+0f 84 77 fa ff ff
+4d 89 7d 0e
+4c 89 f8
+e9 00 00 00 00
+# epi (0xdd0 rel 0x547): restore and return
+41 5f
+41 5e
+41 5d
+41 5c
+5d
+5b
+c3
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90
+
+# ---- lookup (0xe00): lookup(rbx=symbol word, r12=env) -> value; errors if unbound ----
+4c 89 e2
+48 83 fa 06
+0f 84 28 00 00 00
+48 8b 4a 08
+48 83 f9 06
+74 13
+48 8b 41 08
+4c 8b 40 08
+49 39 d8
+74 0c
+48 8b 49 10
+eb e7
+48 8b 52 10
+eb d3
+48 8b 40 10
+c3
+48 8b 43 0e
+48 83 f8 36
+0f 84 03 fa ff ff
+c3
+90 90 90 90 90 90 90 90 90 90 90 90
+
+# ---- evalseq (0xe50): evaluate a body list, return the last value ----
+53
+41 54
+48 89 fb
+49 89 f4
+48 8b 4b 10
+48 83 f9 06
+74 12
+48 8b 7b 08
+4c 89 e6
+e8 11 fc ff ff
+48 8b 5b 10
+eb e4
+48 8b 7b 08
+4c 89 e6
+e8 ff fb ff ff
+41 5c
+5b
+c3
+90 90 90 90 90 90 90 90 90 90 90
+
+# ---- mkclos (0xe90): mkclos(rdi=params, rsi=body, rdx=env) -> closure word (cell|4) ----
+53
+41 54
+41 55
+48 89 fb
+49 89 f4
+49 89 d5
+e8 1d f6 ff ff
+48 89 58 08
+4c 89 60 10
+48 89 c3
+e8 0d f6 ff ff
+48 89 58 08
+4c 89 68 10
+48 83 c8 04
+41 5d
+41 5c
+5b
+c3
+90 90 90 90 90 90 90 90 90 90 90
+
+# ---- apply (0xed0): apply(rdi=f, rsi=args): closure (cell|4) or builtin (idx<<4|0A) ----
+53 55 41 54 41 55 41 56 41 57
+48 89 fb
+49 89 f4
+48 89 d8
+48 83 e0 0f
+48 83 f8 04
+0f 85 90 00 00 00
+48 89 d9
+48 83 e9 04
+4c 8b 69 08
+4c 8b 71 10
+49 c7 c7 06 00 00 00
+49 8b 6d 08
+48 83 fd 06
+0f 84 41 00 00 00
+49 83 fc 06
+0f 84 27 f9 ff ff
+e8 9c f5 ff ff
+48 8b 4d 08
+48 89 48 08
+49 8b 4c 24 08
+48 89 48 10
+48 89 c3
+e8 83 f5 ff ff
+48 89 58 08
+4c 89 78 10
+49 89 c7
+48 8b 6d 10
+4d 8b 64 24 10
+e9 b5 ff ff ff
+49 83 fc 06
+0f 85 e6 f8 ff ff
+e8 5b f5 ff ff
+4c 89 78 08
+4c 89 70 10
+49 89 c6
+49 8b 7d 10
+4c 89 f6
+e8 d4 fe ff ff
+e9 1e 00 00 00
+48 83 f8 0a
+0f 85 bb f8 ff ff
+48 89 df
+48 c1 ef 04
+4c 89 e6
+e8 e9 03 00 00
+e9 00 00 00 00
+41 5f
+41 5e
+41 5d
+41 5c
+5d
+5b
+c3
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+90 90 90 90 90 90
+
+# ---- builtins (0x1000): args list in rsi, result in rax; B0..B20 in index order ----
+# B0 +: sum of fixnums
+31 c0
+48 89 f2
+48 83 fa 06
+0f 84 1c 00 00 00
+48 8b 4a 08
+f6 c1 01
+0f 84 2a f8 ff ff
+48 d1 f9
+48 01 c8
+48 8b 52 10
+e9 da ff ff ff
+48 d1 e0
+48 83 c8 01
+c3
+# B1 *: product of fixnums
+b8 01 00 00 00
+48 89 f2
+48 83 fa 06
+0f 84 1d 00 00 00
+48 8b 4a 08
+f6 c1 01
+0f 84 f4 f7 ff ff
+48 d1 f9
+48 0f af c1
+48 8b 52 10
+e9 d9 ff ff ff
+48 d1 e0
+48 83 c8 01
+c3
+# B2 -: negation or first minus the rest
+48 83 fe 06
+0f 84 d2 f7 ff ff
+48 8b 4e 08
+f6 c1 01
+0f 84 c5 f7 ff ff
+48 d1 f9
+48 89 c8
+48 8b 56 10
+48 83 fa 06
+0f 84 1f 00 00 00
+48 8b 4a 08
+f6 c1 01
+0f 84 a4 f7 ff ff
+48 d1 f9
+48 29 c8
+48 8b 52 10
+48 83 fa 06
+75 e3
+eb 03
+48 f7 d8
+48 d1 e0
+48 83 c8 01
+c3
+# B3 quotient: truncating division, error on zero divisor
+48 8b 46 08
+a8 01
+0f 84 7b f7 ff ff
+48 d1 f8
+48 8b 4e 10
+48 8b 49 08
+f6 c1 01
+0f 84 67 f7 ff ff
+48 d1 f9
+48 85 c9
+0f 84 5b f7 ff ff
+48 99
+48 f7 f9
+48 d1 e0
+48 83 c8 01
+c3
+# B4 remainder: sign of the dividend
+48 8b 46 08
+a8 01
+0f 84 42 f7 ff ff
+48 d1 f8
+48 8b 4e 10
+48 8b 49 08
+f6 c1 01
+0f 84 2e f7 ff ff
+48 d1 f9
+48 85 c9
+0f 84 22 f7 ff ff
+48 99
+48 f7 f9
+48 89 d0
+48 d1 e0
+48 83 c8 01
+c3
+# B5 <
+48 8b 46 08
+a8 01
+0f 84 06 f7 ff ff
+48 d1 f8
+48 8b 4e 10
+48 8b 49 08
+f6 c1 01
+0f 84 f2 f6 ff ff
+48 d1 f9
+48 39 c8
+0f 8c 06 00 00 00
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B6 >
+48 8b 46 08
+a8 01
+0f 84 ce f6 ff ff
+48 d1 f8
+48 8b 4e 10
+48 8b 49 08
+f6 c1 01
+0f 84 ba f6 ff ff
+48 d1 f9
+48 39 c8
+0f 8f 06 00 00 00
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B7 =
+48 8b 46 08
+a8 01
+0f 84 96 f6 ff ff
+48 d1 f8
+48 8b 4e 10
+48 8b 49 08
+f6 c1 01
+0f 84 82 f6 ff ff
+48 d1 f9
+48 39 c8
+0f 84 06 00 00 00
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B8 <=
+48 8b 46 08
+a8 01
+0f 84 5e f6 ff ff
+48 d1 f8
+48 8b 4e 10
+48 8b 49 08
+f6 c1 01
+0f 84 4a f6 ff ff
+48 d1 f9
+48 39 c8
+0f 8e 06 00 00 00
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B9 >=
+48 8b 46 08
+a8 01
+0f 84 26 f6 ff ff
+48 d1 f8
+48 8b 4e 10
+48 8b 49 08
+f6 c1 01
+0f 84 12 f6 ff ff
+48 d1 f9
+48 39 c8
+0f 8d 06 00 00 00
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B10 cons
+4c 8b 6e 08
+4c 8b 76 10
+4d 8b 76 08
+e8 63 f2 ff ff
+4c 89 68 08
+4c 89 70 10
+c3
+# B11 car
+48 8b 46 08
+48 89 c1
+83 e1 0f
+0f 85 d0 f5 ff ff
+48 8b 40 08
+c3
+# B12 cdr
+48 8b 46 08
+48 89 c1
+83 e1 0f
+0f 85 bb f5 ff ff
+48 8b 40 10
+c3
+# B13 list: build reversed, then reverse
+49 c7 c5 06 00 00 00
+49 89 f6
+49 83 fe 06
+0f 84 1d 00 00 00
+49 8b 6e 08
+e8 13 f2 ff ff
+48 89 68 08
+4c 89 68 10
+49 89 c5
+4d 8b 76 10
+e9 d9 ff ff ff
+4c 89 ef
+be 06 00 00 00
+e8 22 f2 ff ff
+c3
+# B14 eq?
+48 8b 46 08
+48 8b 4e 10
+48 8b 49 08
+48 39 c8
+0f 84 06 00 00 00
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B15 null?
+48 8b 46 08
+48 83 f8 06
+74 06
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B16 pair?
+48 8b 46 08
+48 89 c1
+83 e1 0f
+74 06
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B17 number?
+48 8b 46 08
+a8 01
+75 06
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B18 symbol?
+48 8b 46 08
+48 89 c1
+83 e1 0f
+83 f9 02
+74 06
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B19 procedure?
+48 8b 46 08
+48 89 c1
+83 e1 0f
+83 f9 04
+74 0b
+83 f9 0a
+74 06
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+# B20 not
+48 8b 46 08
+48 83 f8 26
+74 06
+b8 26 00 00 00
+c3
+b8 16 00 00 00
+c3
+
+# ---- dispatcher (0x1383): cmp rdi,k / je Bk for each builtin index; unknown index -> err ----
+48 83 ff 00
+0f 84 73 fc ff ff
+48 83 ff 01
+0f 84 9c fc ff ff
+48 83 ff 02
+0f 84 c9 fc ff ff
+48 83 ff 03
+0f 84 14 fd ff ff
+48 83 ff 04
+0f 84 43 fd ff ff
+48 83 ff 05
+0f 84 75 fd ff ff
+48 83 ff 06
+0f 84 a3 fd ff ff
+48 83 ff 07
+0f 84 d1 fd ff ff
+48 83 ff 08
+0f 84 ff fd ff ff
+48 83 ff 09
+0f 84 2d fe ff ff
+48 83 ff 0a
+0f 84 5b fe ff ff
+48 83 ff 0b
+0f 84 6b fe ff ff
+48 83 ff 0c
+0f 84 76 fe ff ff
+48 83 ff 0d
+0f 84 81 fe ff ff
+48 83 ff 0e
+0f 84 b6 fe ff ff
+48 83 ff 0f
+0f 84 cd fe ff ff
+48 83 ff 10
+0f 84 d9 fe ff ff
+48 83 ff 11
+0f 84 e7 fe ff ff
+48 83 ff 12
+0f 84 f1 fe ff ff
+48 83 ff 13
+0f 84 02 ff ff ff
+48 83 ff 14
+0f 84 18 ff ff ff
+e9 ec f3 ff ff
+# ---- new alloc (0x4014d2): pop the free list, else bump, else run the GC and retry ----
+48 8b 04 25 40 00 4f 00
+48 85 c0
+74 14
+48 8b 48 10
+48 89 0c 25 40 00 4f 00
+48 c7 00 00 00 00 00
+c3
+48 8b 04 25 00 00 4f 00
+48 8d 48 20
+48 81 f9 00 00 77 00
+0f 87 09 00 00 00
+48 89 0c 25 00 00 4f 00
+c3
+e8 05 00 00 00
+e9 b3 ff ff ff
+# ---- gc (0x40151f): save registers, mark from the globals block and the machine stack ----
+50 53 51 52 56 57 55
+41 50 41 51 41 52 41 53 41 54 41 55 41 56 41 57
+48 c7 c3 00 00 4f 00
+48 81 fb 00 02 4f 00
+0f 83 11 00 00 00
+48 8b 3b
+e8 9a 00 00 00
+48 83 c3 08
+e9 e2 ff ff ff
+48 89 e3
+48 3b 1c 25 38 00 4f 00
+0f 83 11 00 00 00
+48 8b 3b
+e8 78 00 00 00
+48 83 c3 08
+e9 e1 ff ff ff
+# ---- gc sweep: header 1 = marked (keep, clear), otherwise free it and push on FREE (header 2) ----
+48 c7 04 25 40 00 4f 00 00 00 00 00
+48 c7 c3 00 00 5c 00
+48 8b 0c 25 00 00 4f 00
+48 39 cb
+0f 83 33 00 00 00
+48 83 3b 01
+75 09
+48 c7 03 00 00 00 00
+eb 1b
+48 c7 03 02 00 00 00
+48 8b 04 25 40 00 4f 00
+48 89 43 10
+48 89 1c 25 40 00 4f 00
+48 83 c3 20
+e9 bc ff ff ff
+# ---- gc epilogue: restore the registers saved at the gc entry ----
+41 5f 41 5e 41 5d 41 5c 41 5b 41 5a 41 59 41 58 5d 5f 5e 5a 59 5b 58
+c3
+# ---- mark(rdi=value): mark the cell a heap pointer refers to, then its car and cdr ----
+40 f6 c7 01
+75 41
+48 89 f8
+48 83 e0 f8
+48 3d 00 00 5c 00
+72 32
+48 8b 0c 25 00 00 4f 00
+48 39 c8
+73 25
+48 83 38 00
+75 1f
+48 c7 00 01 00 00 00
+50
+48 8b 78 08
+e8 c7 ff ff ff
+48 8b 04 24
+48 8b 78 10
+e8 ba ff ff ff
+58
+c3
+# @@END4@@
