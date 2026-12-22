@@ -165,6 +165,11 @@ TASKS = {
         "pass_score": 1.0,
         "metric": "share of output lines right (pass needs all of them)",
     },
+    "churn": {
+        "kind": "io", "module": "churntask", "size_limit": 16384, "tight_limit": 4096,
+        "pass_score": 1.0, "timeout": 10.0, "memory": 4 << 20,
+        "metric": "share of output lines right (pass needs all of them)",
+    },
     "json": {
         "kind": "io", "module": "jsontask", "size_limit": 8192, "tight_limit": 2048,
         "pass_score": 1.0,

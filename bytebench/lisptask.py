@@ -571,8 +571,14 @@ def answers(program):
 
 # ---------------------------------------------------------------- scoring
 
-def run_cases(data, seed=PUBLIC_SEED, timeout=5.0, show=6, outdir=None):
-    """Run the program once per group; compare output lines with the reference."""
+def run_cases(data, seed=PUBLIC_SEED, timeout=5.0, show=6, outdir=None, cases=None,
+              answers=None, memory=2 << 30):
+    """Run the program once per group; compare output lines with the reference.
+
+    cases, answers and the memory limit default to this task's; churn passes its own.
+    """
+    cases = cases or globals()["cases"]
+    answers = answers or globals()["answers"]
     import os
     from . import runner
     if outdir:
@@ -581,7 +587,8 @@ def run_cases(data, seed=PUBLIC_SEED, timeout=5.0, show=6, outdir=None):
     groups, failures, bad_run, all_clean = [], [], None, True
     for name, (program,) in cases(seed):
         want = answers(program)
-        result = runner.run(data, timeout=timeout, stdin=program.encode(), stdout_cap=1 << 20)
+        result = runner.run(data, timeout=timeout, stdin=program.encode(), stdout_cap=1 << 20,
+                            memory=memory)
         clean = result["exit_code"] == 0 and not result["signal"] and not result["timed_out"]
         if not clean:
             all_clean = False

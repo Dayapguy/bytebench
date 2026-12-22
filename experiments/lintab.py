@@ -4,6 +4,8 @@
     python3 experiments/lintab.py collect ROOT [--copy]       # table; --copy saves into attempts/
 
 The task is json unless BYTEBENCH_TASK names another stdin task (e.g. lisp).
+collect --copy files the runs under claude-MODEL-5.5; BYTEBENCH_MODEL_VERSION
+names another version.
 
 Each run gets its own workspace ROOT/<arm>-<model>-<n>/ with the tools, the task
 text and examples/exit0.hex, and nothing else (no other solutions). In the
@@ -214,7 +216,8 @@ def collect(root, copy=False):
             "public_score": public_score, "hidden_pass": hidden, "hidden_score": hidden_score,
             "lint_errors_final": lint_final, "minutes": minutes})
         if copy and os.path.exists(hexfile):
-            dest = os.path.join(ROOT, "attempts", f"claude-{model}-5.5")
+            version = os.environ.get("BYTEBENCH_MODEL_VERSION", "5.5")
+            dest = os.path.join(ROOT, "attempts", f"claude-{model}-{version}")
             variant = f"{ {'lint': 'lint', 'nolint': 'agent'}.get(arm, arm)}-{n}"
             os.makedirs(dest, exist_ok=True)
             shutil.copy(hexfile, os.path.join(dest, f"{TASK}.{variant}.hex"))

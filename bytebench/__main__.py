@@ -14,7 +14,7 @@ import json
 import os
 import sys
 
-from . import disasm, elfcheck, hexfile, lint, runner, score as scoring
+from . import disasm, elfcheck, hexfile, lint, runner, score as scoring, speed
 from .tasks import TASKS
 
 
@@ -124,7 +124,8 @@ def cmd_run(args):
     if inputs:
         with open(inputs[0], "rb") as handle:
             stdin = handle.read()
-    result = runner.run(data, timeout=args.timeout, trace_syscalls=args.trace, stdin=stdin)
+    result = runner.run(data, timeout=args.timeout, trace_syscalls=args.trace, stdin=stdin,
+                        memory=_memory(args.task))
     print(describe_run(result, elf, sources))
     out = result["stdout"]
     if out and result["stdout_total"] <= 4096 and all(b in b"\n\t\r" or 32 <= b < 127 for b in out):
@@ -153,6 +154,11 @@ def _inputs(paths):
         else:
             found.append(path)
     return found
+
+
+def _memory(task_name):
+    """The address-space limit a task runs its programs with."""
+    return TASKS.get(task_name, {}).get("memory", 2 << 30)
 
 
 def expected_lines(task_name, text):
@@ -194,7 +200,7 @@ def _run_many(data, inputs, args):
     for path in inputs:
         with open(path, "rb") as handle:
             stdin = handle.read()
-        result = runner.run(data, timeout=args.timeout, stdin=stdin)
+        result = runner.run(data, timeout=args.timeout, stdin=stdin, memory=_memory(args.task))
         if result["timed_out"]:
             status = f"timed out after {args.timeout:g} s"
         elif result["signal"]:
@@ -337,18 +343,18 @@ def cmd_score(args):
     return 0 if passed else 1
 
 
-def cmd_rank(args):
-    """Score every attempts/<agent>/<task>[.variant].hex and rank passing programs by size."""
+def collect_rows(folder_of_attempts):
+    """Score every <agent>/<task>[.variant].hex (cached in results.json). task -> entries."""
     import hashlib
-    cache_path = os.path.join(args.dir, "results.json")
+    cache_path = os.path.join(folder_of_attempts, "results.json")
     try:
         with open(cache_path) as handle:
             cache = json.load(handle)
     except (OSError, ValueError):
         cache = {}
     rows = {name: [] for name in TASKS}
-    for agent in sorted(os.listdir(args.dir)):
-        folder = os.path.join(args.dir, agent)
+    for agent in sorted(os.listdir(folder_of_attempts)):
+        folder = os.path.join(folder_of_attempts, agent)
         if not os.path.isdir(folder):
             continue
         for name in sorted(os.listdir(folder)):
@@ -373,10 +379,16 @@ def cmd_rank(args):
                 cache[key] = {k: report[k] for k in ("passed", "size", "tight", "mean_score")}
             entry = cache[key]
             rows[task_name].append({"agent": agent, "variant": variant, "passed": entry["passed"],
-                                    "tight": entry["tight"], "size": entry["size"],
+                                    "path": path, "tight": entry["tight"], "size": entry["size"],
                                     "score": entry["mean_score"], "note": ""})
     with open(cache_path, "w") as handle:
         json.dump(cache, handle, indent=1)
+    return rows
+
+
+def cmd_rank(args):
+    """Score every attempts/<agent>/<task>[.variant].hex and rank passing programs by size."""
+    rows = collect_rows(args.dir)
     lines = ["# Leaderboard", "",
              "Passing programs ranked by size (smaller is better); failing ones listed after.",
              "Tight = passes within the tight size limit.", ""]
@@ -431,6 +443,37 @@ def pass_rates(rows):
     return lines + [""]
 
 
+def cmd_speed(args):
+    """Time every passing program under attempts/ and rank them by speed, per task."""
+    rows = collect_rows(args.dir)
+    lines = ["# Speed", "",
+             f"CPU time on the hidden inputs, best of {args.runs} runs of each, passing programs "
+             "only (`python3 -m bytebench speed`). Times depend on the machine; compare within one "
+             "run of this command. Below about 1 ms it is mostly process start-up.", ""]
+    for task_name, entries in rows.items():
+        passing = [e for e in entries if e["passed"]]
+        if not passing or args.task not in (None, task_name):
+            continue
+        task = TASKS[task_name]
+        module = io_module(task_name) if task.get("kind") == "io" else None
+        stdins = speed.inputs(task, module)
+        for e in passing:
+            data, _ = hexfile.load(e["path"])
+            e["seconds"] = speed.measure(data, stdins, args.runs,
+                                         memory=task.get("memory", 2 << 30))
+        passing.sort(key=lambda e: (e["seconds"] is None, e["seconds"] or 0))
+        lines += [f"## {task_name} ({len(stdins)} input{'s' * (len(stdins) > 1)})", "",
+                  "| Rank | Agent | Variant | Time | Size |", "|---|---|---|---|---|"]
+        lines += [f"| {rank} | {e['agent']} | {e['variant'] or 'main'} | {speed.show(e['seconds'])} "
+                  f"| {e['size']} |" for rank, e in enumerate(passing, 1)]
+        lines.append("")
+        print("\n".join(lines[-len(passing) - 4:]), flush=True)
+    if args.write:
+        with open(args.write, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines))
+    return 0
+
+
 def cmd_build(args):
     data, _ = _load(args.program)
     with open(args.output, "wb") as handle:
@@ -472,6 +515,12 @@ def main(argv=None):
             p.add_argument("--json", action="store_true")
             p.add_argument("--seed", type=int, help="test-line seed for stdin tasks (default: "
                            "the public seed; rank uses a hidden one)")
+    p = sub.add_parser("speed", help="time the passing programs and rank them by speed")
+    p.add_argument("--dir", default="attempts")
+    p.add_argument("--task", choices=sorted(TASKS))
+    p.add_argument("--runs", type=int, default=5)
+    p.add_argument("--write", help="also write the table to this markdown file")
+    p.set_defaults(func=cmd_speed)
     p = sub.add_parser("rank", help="score all attempts and rank passing programs by size")
     p.add_argument("--dir", default="attempts")
     p.add_argument("--write", help="also write the leaderboard to this markdown file")

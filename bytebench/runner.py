@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 
+SMALL_MEMORY = 1 << 30      # below this, the memory limit is set after execve
 PTRACE_TRACEME, PTRACE_CONT, PTRACE_GETREGS = 0, 7, 12
 PTRACE_SYSCALL, PTRACE_SETOPTIONS, PTRACE_GETSIGINFO = 24, 0x4200, 0x4202
 PTRACE_O_TRACESYSGOOD, PTRACE_O_EXITKILL = 1, 0x100000
@@ -92,6 +93,15 @@ def _maps(pid):
         return []
 
 
+def _mapped(pid):
+    """Bytes of address space the process has now."""
+    with open(f"/proc/{pid}/status") as handle:
+        for line in handle:
+            if line.startswith("VmSize:"):
+                return int(line.split()[1]) * 1024
+    return 0
+
+
 def _reader(fd, cap, sink):
     chunks, total = [], 0
     while True:
@@ -108,11 +118,12 @@ def _reader(fd, cap, sink):
     sink["data"], sink["total"] = b"".join(chunks), total
 
 
-def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged=60, stdin=None):
+def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged=60, stdin=None,
+        memory=2 << 30):
     """Execute bytes as a program. Returns a dict describing the outcome.
 
     stdin: bytes to give the program on file descriptor 0 (a regular file), or
-    None for /dev/null.
+    None for /dev/null. memory: the program's address-space limit in bytes.
     """
     workdir = tempfile.mkdtemp(prefix="bytebench-")
     path = os.path.join(workdir, "prog")
@@ -139,7 +150,8 @@ def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged
             os.chdir(workdir)
             cpu = int(timeout) + 2
             resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
-            resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))
+            if memory >= SMALL_MEMORY:
+                resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
             resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
             _ptrace(PTRACE_TRACEME, 0)
@@ -168,6 +180,16 @@ def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged
     else:
         entry_regs = _regs(pid)
         result["entry_rip"] = entry_regs["rip"]
+        too_big = False
+        if memory < SMALL_MEMORY:
+            # set now that the program is loaded: this Python process is already
+            # bigger than the limit, so it cannot set it on itself before execve
+            resource.prlimit(pid, resource.RLIMIT_AS, (memory, memory))
+            too_big = _mapped(pid) > memory
+            if too_big:                     # killed below without running
+                result["exec"] = "refused"
+                result["refused_note"] = ("bytebench: the program's image (file plus memsz) is "
+                                          f"larger than the {memory >> 20} MiB memory limit\n")
         _ptrace(PTRACE_SETOPTIONS, pid, None, PTRACE_O_EXITKILL | PTRACE_O_TRACESYSGOOD)
         resume = PTRACE_SYSCALL if trace_syscalls else PTRACE_CONT
         state = {"timed_out": False}
@@ -182,9 +204,10 @@ def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged
         timer = threading.Timer(timeout, expire)
         timer.start()
         in_syscall, pending = False, None
-        _ptrace(resume, pid, None, None)
+        if not too_big:
+            _ptrace(resume, pid, None, None)
         try:
-            while True:
+            while not too_big:
                 _, status = os.waitpid(pid, 0)
                 if os.WIFEXITED(status):
                     result["exit_code"] = os.WEXITSTATUS(status)
@@ -239,7 +262,7 @@ def run(data, timeout=10.0, stdout_cap=8 << 20, trace_syscalls=False, max_logged
     result["wall_time"] = round(time.monotonic() - started, 3)
     result["stdout"] = out.get("data", b"")
     result["stdout_total"] = out.get("total", 0)
-    result["stderr"] = err.get("data", b"").decode("utf-8", "replace")
+    result["stderr"] = err.get("data", b"").decode("utf-8", "replace") + result.pop("refused_note", "")
     try:
         os.unlink(path)
         if stdin is not None:
