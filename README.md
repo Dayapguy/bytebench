@@ -6,6 +6,8 @@ GPT-6.3 Astra wrote a 16 KiB demo this way.
 
 > Vibe-coded: built quickly with Claude, tested but not reviewed carefully.
 
+**What we found, on one page:** [FINDINGS.md](FINDINGS.md).
+
 An agent writing raw bytes fails in two ways: a byte encodes a different
 instruction than it meant, or the program runs and quietly does the wrong
 thing. bytebench gives a precise signal for both, without writing any code for
@@ -18,6 +20,7 @@ the agent.
 | `run prog.hex [--trace] [--stdin FILE]` | Exit status, or for a crash: the signal and what it usually means, the faulting instruction, its hex line, the fault address, the registers and the memory map. A timeout shows where the loop was stuck. `--trace` logs system calls; short text output is printed. With several files or a folder after `--stdin` it runs once per input, and `--task lisp` (or `calc`, `json`) shows the first lines that differ from the reference |
 | `score prog.hex --task cube` | PASS/FAIL (and TIGHT when within the task's tight size limit), per-frame scores against a reference renderer, and `frames.png` (the agent's frames, the reference and a coloured overlay). For `calc` and `json`: lines right per group, the first wrong lines with the expected answers, and each group's input and output files. For `render`: scenes right, and per scene the input, both pictures and a comparison PNG |
 | `rank` | Scores every `attempts/<agent>/<task>[.variant].hex`, ranks passing programs by size and adds a pass-rate table for repeated runs; `--write LEADERBOARD.md` saves it |
+| `speed` | Times every passing program on the hidden inputs (CPU time, best of 5) and ranks them; `--task` picks one task, `--write SPEED.md` saves it |
 
 Programs are `.hex` files: hex bytes, whitespace and `#`/`;` comments, nothing
 else. The format has no labels, mnemonics or expressions, so it can't act as an
@@ -64,6 +67,7 @@ run the ones that crash, to confirm the real run agrees.
 | **demo** ([TASK.md](tasks/demo/TASK.md)) | 12 s, three scenes (plasma, shaded cube, 16,384-particle torus) plus lead, bass and noise drums | 16,384 | 2,048 |
 | **calc** ([TASK.md](tasks/calc/TASK.md)) | reads expressions from stdin (`+ - *`, brackets, unary minus, numbers up to 50 digits) and prints exact results up to 300 digits | 4,096 | 1,024 |
 | **lisp** ([TASK.md](tasks/lisp/TASK.md)) | an interpreter for a tiny Lisp read from stdin: integers, symbols, pairs, closures, `let`, `set!`, 19 built-ins, `error` and carry on | 16,384 | 4,096 |
+| **churn** ([TASK.md](tasks/churn/TASK.md)) | the same interpreter, with 4 MiB of address space in total and test programs that build far more data than fits, so it has to reclaim memory | 16,384 | 4,096 |
 | **json** ([TASK.md](tasks/json/TASK.md)) | reads one JSON document per line and prints its canonical form (strings re-escaped, `\u` hex lowercase) or `error N` at the exact first bad byte | 8,192 | 2,048 |
 | **render** ([TASK.md](tasks/render/TASK.md)) | reads a 3D scene from stdin (camera, lights, fog, up to 8,192 flat or smooth triangles) and writes a greyscale PGM: perspective, near-plane clipping, depth buffer, smooth normals, diffuse and specular light, two-sided faces | 16,384 | 4,096 |
 
@@ -155,6 +159,14 @@ Two Sonnet runs with the earlier tools both passed, at 2,222 and 2,605 bytes
 (both tight), in under 15 minutes each. All four passes score 1.0 on the hidden
 seed and on seeds 3–7. Three runs per arm is too few to call 2/3 better than
 1/3, and three things changed at once, so this does not say which one helped.
+
+**churn** was calibrated with a Lisp written in Rust
+([tests/churn_standin.rs](tests/churn_standin.rs), run by
+`experiments/churn_calibrate.py`): with a garbage collector it passes all 8
+programs under the limit, and without one it is right with plenty of memory and
+fails all 8 under the limit. One Sonnet 5.6 and one Opus 5.6 run (medium
+effort, all tools of the time including `labels`, 2026-12-21) both passed on their first `score` run, at 2,479
+and 1,512 bytes, and on the hidden seed and seeds 3–7.
 
 Every picture scorer was calibrated before use. Correct implementations that differ in
 legitimate ways (float32, other rounding or fill rules, a sample of audio

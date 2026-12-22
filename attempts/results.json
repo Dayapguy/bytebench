@@ -550,5 +550,599 @@
   "size": 780,
   "tight": true,
   "mean_score": 1.0
+ },
+ "cube:9a96736f2d502813992dd08044b18a19adcfa83d06242e43ef03c1fd6018aea8": {
+  "passed": true,
+  "size": 626,
+  "tight": false,
+  "mean_score": 0.9778
+ },
+ "cube:b51ba6e66acf60bdbc13ffaa2db8cf06977fb3b381200da9b68abeb84bae291f": {
+  "passed": true,
+  "size": 611,
+  "tight": false,
+  "mean_score": 0.9679
+ },
+ "cube:3e12b86f50d4175ef912e66d286bba99346aea59a7610aa1a4f9be7d2a5ba176": {
+  "passed": false,
+  "size": 683,
+  "tight": false,
+  "mean_score": 0.21
+ },
+ "cube:2579ae2a66fe40f2564ae1063fcd4a5ba041056a114087bb26c1b08de259bb07": {
+  "passed": true,
+  "size": 622,
+  "tight": false,
+  "mean_score": 0.9526
+ },
+ "cube:ff1a6c2782c0526cecff9e1a17fe1f153922104a8d076a5dd74e0465ddd30800": {
+  "passed": true,
+  "size": 643,
+  "tight": false,
+  "mean_score": 0.9994
+ },
+ "cube:780ea820a91b506a046cfbae353e303b78b91a39f7b91fd57b8629b8d3c87764": {
+  "passed": true,
+  "size": 756,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:4306a06ad807c2c6921dba9b571164f2f96e011419edc48b0e415b1af70f237d": {
+  "passed": true,
+  "size": 947,
+  "tight": false,
+  "mean_score": 0.9682
+ },
+ "intro:fa9d95774b711c574344741ebc4f1c6719653f2d533124ac6066c0c48f9a2627": {
+  "passed": false,
+  "size": 1067,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "intro:1b287dc88574677a6d85d51cf3c3f2c0cab6068f79be6c6a6afeb37e7984ef57": {
+  "passed": true,
+  "size": 1133,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "intro:c17a7f6fed75d9aebcac116654d98408b1b65299755c3abfadec349f4ceb84eb": {
+  "passed": true,
+  "size": 1337,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "intro:b8df6c2ab82b4a00bf56cb392c5f1b88b92fd114ff9452858288452464c7b514": {
+  "passed": true,
+  "size": 790,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "intro:4e82889fb54f157a939f3981df19529ee1e336893456da98734f4f3a0ef0eada": {
+  "passed": false,
+  "size": 1005,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "intro:8fc6b3642fd62fc7660d166ab46f0f352d5740c90e0f282379b9cac13e77d103": {
+  "passed": false,
+  "size": 743,
+  "tight": false,
+  "mean_score": 0.5273
+ },
+ "intro:6fdb39034c1c141801745aac43bc2aff4501529f76facde0b8ca041f98c9f460": {
+  "passed": true,
+  "size": 1033,
+  "tight": false,
+  "mean_score": 0.9988
+ },
+ "json:8dd97260248b0f6dad6a581451a69d1843db3e793a0dbb81718ba8f16fef1262": {
+  "passed": true,
+  "size": 1337,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:19afb22985e5a61443b2bc646723273076703e862030f53695b8a1a1c5e3c8d4": {
+  "passed": true,
+  "size": 1623,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:40db16a1a559568f55d4584cac5f2ca1a39df8806704eedf2ba666535b9e5f42": {
+  "passed": true,
+  "size": 1130,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:22b7f01161e40b5714d4883d186e1d848cc0ca204b47aecc6f59cfbc1e4fd9ac": {
+  "passed": true,
+  "size": 1280,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:fa20128c382c7a355bf1e5b77a871db03a699c5883a8a5d4a91728d6461bf3fe": {
+  "passed": true,
+  "size": 1382,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:4fa524960087c1838fd3b8e5b00e2cfc79e552649ab60f11c26ca2fb2352e004": {
+  "passed": true,
+  "size": 1392,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:7233d0259d8ca2778c47a879aa8e3882ec249cd24999d24e93a183af646dfc5e": {
+  "passed": true,
+  "size": 1586,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:2b4d41cb228281ab8f1573a9e9cc611e3529cc111bc08bc01c933209b6cc6711": {
+  "passed": true,
+  "size": 1603,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:98869e5c2926550804ea006c1fc3f33562258ccac0347c1bfc2968ca2db9e860": {
+  "passed": true,
+  "size": 1528,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:9689ad285e7c4915164e6e799ebe528e95937bcd32cbe6feecd72836fcde2f99": {
+  "passed": true,
+  "size": 1425,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "lisp:87c15fc509d14d1a9418086e490316162a4788f3ae454c592c7affad4572d286": {
+  "passed": false,
+  "size": 514,
+  "tight": false,
+  "mean_score": 0.1435
+ },
+ "lisp:22e859bee053b91c6edcdc2e47190d530f31c5b62eceb0c3992af320c20abd9a": {
+  "passed": false,
+  "size": 712,
+  "tight": false,
+  "mean_score": 0.1826
+ },
+ "lisp:75ac9ae9e866e8e4fadcdf61be177fd70c42e7b48ae35205b1dff0a8077dabd9": {
+  "passed": false,
+  "size": 775,
+  "tight": false,
+  "mean_score": 0.1826
+ },
+ "lisp:251fcebe36bec133aa3688049377bad2336b0906313395458d3c900a4405b316": {
+  "passed": false,
+  "size": 145,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "render:72b0bcf383b940519e654ef3687c416e3396b53a80a532c0dc9fcfd910aa6e96": {
+  "passed": false,
+  "size": 433,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "shaded:608cb5ed4ad738c7025ad883bdbe4b129e9efd768084c95ee71a96ea0dc85489": {
+  "passed": false,
+  "size": 164,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "shaded:bdde914464377d1cc591824692098b830aaa97305655a7da0da7363325312512": {
+  "passed": true,
+  "size": 1654,
+  "tight": false,
+  "mean_score": 0.9994
+ },
+ "shaded:3057afe5e14b21e302a77c3d42d70b7bdc79f74a8e1df4bc185c0e9b4990c4ea": {
+  "passed": false,
+  "size": 1378,
+  "tight": false,
+  "mean_score": 0.0156
+ },
+ "shaded:2c236f7ff5be0e72339750d3db3a2d5a0959b84db37b13d261cb0fb7c61416e0": {
+  "passed": true,
+  "size": 1394,
+  "tight": false,
+  "mean_score": 0.9994
+ },
+ "shaded:bf7693c9c9dabe580d98c7fcbcecaaf1299b06d26a789400cd6fa9a78d88150b": {
+  "passed": false,
+  "size": 162,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "cube:2822858d51164add7be8527d9f5f37a59c157d80cedf2cabbe69bfda2cc44da6": {
+  "passed": false,
+  "size": 453,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "cube:11a477ffe72c549a13eb3ffd1383d42941bcf90b55c476959cf12b8b73b873b4": {
+  "passed": true,
+  "size": 434,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:75e5d170ac9a84d130e30d40ed712e375923b135f544105809cdebdcaff3d231": {
+  "passed": true,
+  "size": 468,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:03706095ae18c85c1e271749133d7cbcbf7d31549219e921f0b364b978b38e6b": {
+  "passed": true,
+  "size": 443,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:f3d8df1d51c782451069f52d575b821c11fdc86d9954560f3019619482604414": {
+  "passed": true,
+  "size": 455,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:431cd9fc3d1502a5b75c1ff309b7636177dacc10cfe8179b03b1dfb73b56f915": {
+  "passed": true,
+  "size": 414,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:2b3551d3cb375b3367c2c84825380b63b5a30a00f208ebbf58959094b6298090": {
+  "passed": true,
+  "size": 451,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "intro:c8cc8f978fa5481f23e9b6dde058a8f68bb8028ca0678c2020d726f14b5e04c6": {
+  "passed": true,
+  "size": 730,
+  "tight": false,
+  "mean_score": 0.9952
+ },
+ "intro:dfda83dac0a7c1eefc8668201ce011b97b072d895e0d87278f8c8d52cc891d2d": {
+  "passed": true,
+  "size": 692,
+  "tight": false,
+  "mean_score": 0.9999
+ },
+ "intro:bfa553daf6d936959b663739ed5fc29d37ddbd0c11fec56c6e75bd4061fe4f45": {
+  "passed": true,
+  "size": 608,
+  "tight": false,
+  "mean_score": 0.9999
+ },
+ "intro:e92ec95f960114061921a600d4ca121b969428e3bc128df069620bd69768f0f0": {
+  "passed": true,
+  "size": 607,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "intro:bf9c81a3aa167a03adf8de978891caa27c3954a17b09f64fbaeb437efeaac618": {
+  "passed": true,
+  "size": 585,
+  "tight": false,
+  "mean_score": 0.9952
+ },
+ "intro:73f4943abc29ce05c3e753640969566d4cb04f98f9ca8ecd8fce900a6120b466": {
+  "passed": true,
+  "size": 574,
+  "tight": false,
+  "mean_score": 0.9951
+ },
+ "intro:44faf355cd7fc937aa3c39a197d9ff3e5a8ab6389336d25b55025e6c3eb69349": {
+  "passed": true,
+  "size": 695,
+  "tight": false,
+  "mean_score": 0.9999
+ },
+ "render:31e312c02aa6f7a14c559993a41c121f508cdc8c1811b6ce77085a7a02c9892d": {
+  "passed": true,
+  "size": 2507,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "shaded:05d3da3340cbd09b6f262b1f81094d0b0ac6a48fdb8c6796ecac8443f35cd4e4": {
+  "passed": true,
+  "size": 703,
+  "tight": false,
+  "mean_score": 0.9997
+ },
+ "shaded:9c09e0346626beda9dcfeccb798b66f1333d244284dfad6d4d494db6c8e23d86": {
+  "passed": true,
+  "size": 524,
+  "tight": true,
+  "mean_score": 0.9996
+ },
+ "shaded:bddccb5225cc10da58eba6008d00731db40ed8309fe09e25643dbe0c6cc6a7aa": {
+  "passed": true,
+  "size": 538,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "shaded:c099f10c9be01d43eeb621155bc7f0042a9dc8c2d1b95b16865ae98475d86299": {
+  "passed": false,
+  "size": 676,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "shaded:da408c8e61e307983e818754125f6bb402a55d597fec50ab46d3022eb74ff702": {
+  "passed": true,
+  "size": 673,
+  "tight": false,
+  "mean_score": 0.9997
+ },
+ "shaded:e690edfdc0a54dc71bcba196922081479272cead2a8bf691a9b9bb1089bf4624": {
+  "passed": false,
+  "size": 774,
+  "tight": false,
+  "mean_score": 0.0126
+ },
+ "shaded:a3a132282a0fe9b1e8db6750395d0cda5fc07af39cf756f57ad648b612e8adae": {
+  "passed": true,
+  "size": 826,
+  "tight": false,
+  "mean_score": 0.9997
+ },
+ "cube:b318ea08354ec7169bf4bc8a06986266b7b509c1acd772fed8439078459f2388": {
+  "passed": true,
+  "size": 506,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:361bb29c8f966a32a510085e8290fe9a79667bcedfa6597cec6bd02406ab6dfa": {
+  "passed": true,
+  "size": 589,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:1b54d6423cbeab69e0b8ac9a732bf2ba9b6699a04802eb82abee88198c23b01f": {
+  "passed": true,
+  "size": 487,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:2890a486dce029b6d7685519d3bacefc74c8af8b9e8774e96b8ba11728ba0e6c": {
+  "passed": false,
+  "size": 459,
+  "tight": false,
+  "mean_score": 0.4539
+ },
+ "cube:d52607fbbecc1c707e0885daa6813629ae6f7a0e8105811ccc020e0bfffdbfbd": {
+  "passed": true,
+  "size": 484,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:6b4f415ddb50e2817071b1eb786e080c7a540c3c93483d94dc6fe3387c9d96ca": {
+  "passed": true,
+  "size": 531,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "cube:02b969a10df32b5f260baa73edae42f105c6422f0f25c42bd7a60dfcf2d658ce": {
+  "passed": true,
+  "size": 433,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "intro:69e8b28a2dbcc7667d7d9fc3ba0f1c6d0f681f8d70278080d8f7f321616aaf97": {
+  "passed": false,
+  "size": 703,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "intro:fdb6b8ab1e058394a9c00c1a5d94f137bc3f4ac376614b72b562a7930cdc97f5": {
+  "passed": true,
+  "size": 697,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "intro:f842252cbcb1cd12903246fdc0f0dca10125afe1d484a60c42c608368079415a": {
+  "passed": true,
+  "size": 654,
+  "tight": false,
+  "mean_score": 0.9952
+ },
+ "intro:b5bceb3744c4c59de5e48fa426ef6268f1e6b9f2c42637758fb85cc1f3ae7f39": {
+  "passed": true,
+  "size": 590,
+  "tight": false,
+  "mean_score": 0.9952
+ },
+ "intro:bd2d0bd4bf5193c71133d9a0c4fe59c6711b7ed0062428af8b5f27377daf863f": {
+  "passed": true,
+  "size": 632,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "intro:fcced44e1bc8ead82739b756d15e62fa05f7f7c37255ec8f4323ad1913d65adb": {
+  "passed": true,
+  "size": 603,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "intro:e25cb92775832cb5656e7b4214d07563397fac4c6e385ec4310d56496cf9aec9": {
+  "passed": true,
+  "size": 666,
+  "tight": false,
+  "mean_score": 0.9952
+ },
+ "json:a33b6782ef9e67e1337e260df7e1ca679b72a73c27223264242d377dd4fffba0": {
+  "passed": true,
+  "size": 994,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:5d8eef858b3df8438bff18b97729b29017879ed753043219c43a0a233c45d6a7": {
+  "passed": true,
+  "size": 771,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:8bf6aa97faf0b1536e5d41f042e3de829c6660dde9cee58cd49e6255f3239705": {
+  "passed": true,
+  "size": 899,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:2f43003f74078751f44e2e4187b1e4edf168cfa9129904856b21820ee3f0393a": {
+  "passed": true,
+  "size": 767,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:4ea2454736a854e62ccd2ee4474bc6d57a506a88dc112774624a7669f8c43f73": {
+  "passed": true,
+  "size": 849,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "json:a121a361ec7a552e1af40ec3259920352d86876ccba7b1a928a6f65640908a58": {
+  "passed": true,
+  "size": 980,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "render:f51853c4459abef590daf1f9ad50b4e0b2120d80ea098ae2842e7e81d4bd5689": {
+  "passed": true,
+  "size": 3358,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "shaded:c3b0b53e8efd96c8e03b28e85ddf31e447f3eda92618877387bbc5bade8b954e": {
+  "passed": true,
+  "size": 611,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "shaded:e3e06d43e49056d8832ab6bc524d0dc531272a1b1bf84240e0c11dac2fedcae2": {
+  "passed": true,
+  "size": 794,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "shaded:7fc7469e1a7792e2653fbc1541c3d88c69c87b20d8e87f4017604e60955ad1b4": {
+  "passed": true,
+  "size": 644,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "shaded:ee80ee94f7e6adb37cf8795aff9a88a65f5a47414ee7e4a4ea22243bcb58f4e8": {
+  "passed": true,
+  "size": 688,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "shaded:ddba1ec25f79d11b3932f02ae1f1419cfd2f22b152b5a4244b339e7a536c0b20": {
+  "passed": true,
+  "size": 801,
+  "tight": false,
+  "mean_score": 0.9997
+ },
+ "shaded:ba47d397cafbedc7f8397c96ab5ed450b955e07debe254e8d3daf7ac8cc5ce9c": {
+  "passed": true,
+  "size": 748,
+  "tight": false,
+  "mean_score": 0.9998
+ },
+ "shaded:b3b61596296d4dbd1bc24750e8300b221a2492f808a3801f434c9fbca62f7155": {
+  "passed": true,
+  "size": 665,
+  "tight": false,
+  "mean_score": 0.9999
+ },
+ "lisp:6777d2897c03df59fbbbcb91fd306cf8701c4dc6f3a73c68d710f8b7cf1fbc46": {
+  "passed": true,
+  "size": 4640,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "lisp:ca61e0e274fb51f712b0183475326b3079b37d57cb3cc0ab092f5c5da587b6c0": {
+  "passed": false,
+  "size": 4268,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "lisp:aae17c346a182911b5e45348b73bc24db21c59580d6e8e0a3720f083a36bf525": {
+  "passed": false,
+  "size": 182,
+  "tight": false,
+  "mean_score": 0.0087
+ },
+ "lisp:7e5ce25b640c654f1d5c2e078539415620b2005f68c3c2ba6212412944ca0d6d": {
+  "passed": true,
+  "size": 3973,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "lisp:a844611f45105aa5ccc127b7785560cd770061f7b4a10143c0e83d69e5244891": {
+  "passed": true,
+  "size": 4165,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "lisp:8584609b51982bc332f09cb2c2d18f359c54aee137cc91a119d86d445a56f9a5": {
+  "passed": false,
+  "size": 4279,
+  "tight": false,
+  "mean_score": 0.0
+ },
+ "render:58185f6d03b1684a32113efabc845f6b9023cd0dd02335fef22c62a22825e5d1": {
+  "passed": false,
+  "size": 3416,
+  "tight": false,
+  "mean_score": 0.9167
+ },
+ "render:80765847e8f6335f9d66d887f16b4f06d86ddc0b52a86ad8bd65025cbf4370e8": {
+  "passed": true,
+  "size": 3939,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "render:27be584d5500dcdad123818b9cdb64d8bb5e1d72aa277357a0e1c9ec0ec24b59": {
+  "passed": true,
+  "size": 6279,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "render:b49e5cd2d93135387c17efb46c44d2665a2b4eb72c219ed61c1fbb8697224756": {
+  "passed": true,
+  "size": 4551,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "render:59d81fcabc7104acd2801727f729558223d64292e13afb71b0d2ca8b602a6f55": {
+  "passed": false,
+  "size": 3332,
+  "tight": false,
+  "mean_score": 0.9167
+ },
+ "lisp:6f3ed846549da5b99c5c40fc1a00cbb20c629a51ea5d9e3a062c4207fb3a7975": {
+  "passed": true,
+  "size": 2222,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "lisp:699531118b4fa492f977412d09e656e3314f5aba1843fdffbc2a830f52f93944": {
+  "passed": true,
+  "size": 2605,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "churn:657ceab27a7bc3cfd7c04667cb3dc95cd9f1575a6264db13ecaa4cde31b7bcb7": {
+  "passed": true,
+  "size": 1512,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "churn:d898e3eda6a5c31abd6864254e3cb09c8126135b8e7b51833862dbc81a76f1ab": {
+  "passed": true,
+  "size": 2479,
+  "tight": true,
+  "mean_score": 1.0
  }
 }

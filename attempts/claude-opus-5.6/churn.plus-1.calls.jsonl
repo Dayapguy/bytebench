@@ -1,0 +1,16 @@
+{"time": 1797892164.9, "argv": ["labels", "churn.hex", "--table"], "exit": 1}
+{"time": 1797892169.3, "argv": ["check", "churn.hex"], "exit": 0}
+{"time": 1797892424.4, "argv": ["labels", "churn.hex"], "exit": 1}
+{"time": 1797892432.2, "argv": ["lint", "churn.hex"], "exit": 0, "lint": [0, 6]}
+{"time": 1797892435.5, "argv": ["run", "churn.hex", "--stdin", "tests/", "--task", "churn"], "exit": 0}
+{"time": 1797892438.2, "argv": ["score", "churn.hex", "--task", "churn", "--out", "out"], "exit": 0, "passed": true, "right": 86}
+{"time": 1797892457.8, "argv": ["run", "churn.hex", "--stdin", "tests/", "--task", "churn"], "exit": 0}
+{"time": 1797892504.1, "argv": ["run", "churn.hex", "--stdin", "tests/stress.lisp", "--task", "churn"], "exit": 0}
+{"time": 1797892555.3, "argv": ["run", "churn.hex", "--stdin", "out/lists.in", "--task", "churn"], "exit": 0}
+{"time": 1797892557.2, "argv": ["run", "churn.hex", "--stdin", "out/closures.in", "--task", "churn"], "exit": 0}
+{"time": 1797892558.9, "argv": ["run", "churn.hex", "--stdin", "out/window.in", "--task", "churn"], "exit": 0}
+{"time": 1797892560.5, "argv": ["run", "churn.hex", "--stdin", "out/trees.in", "--task", "churn"], "exit": 0}
+{"time": 1797892562.3, "argv": ["run", "churn.hex", "--stdin", "out/errors.in", "--task", "churn"], "exit": 0}
+{"time": 1797892564.1, "argv": ["run", "churn.hex", "--stdin", "out/symbols.in", "--task", "churn"], "exit": 0}
+{"time": 1797892566.0, "argv": ["run", "churn.hex", "--stdin", "out/survivors.in", "--task", "churn"], "exit": 0}
+{"time": 1797892567.9, "argv": ["run", "churn.hex", "--stdin", "out/mixed.in", "--task", "churn"], "exit": 0}

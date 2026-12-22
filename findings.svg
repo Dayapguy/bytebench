@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="398" viewBox="0 0 680 398" font-family="system-ui, sans-serif" font-size="13">
+<rect width="680" height="398" fill="#ffffff"/>
+<text x="16" y="28" font-size="16" font-weight="600" fill="#191919">Smallest passing program, in bytes (smaller is better)</text>
+<circle cx="22.0" cy="52" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Opus 5.5</title></circle>
+<text x="34" y="56" fill="#191919">Opus 5.5</text>
+<rect x="126.5" y="46.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Sonnet 5.5</title></rect>
+<text x="144" y="56" fill="#191919">Sonnet 5.5</text>
+<path d="M242.0 45L249.0 57.5H235.0Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Haiku 5.5</title></path>
+<text x="254" y="56" fill="#191919">Haiku 5.5</text>
+<line x1="90.0" y1="76" x2="90.0" y2="364" stroke="#e6e6e6"/>
+<text x="90.0" y="384" text-anchor="middle" fill="#666666">0</text>
+<line x1="230.0" y1="76" x2="230.0" y2="364" stroke="#e6e6e6"/>
+<text x="230.0" y="384" text-anchor="middle" fill="#666666">1,000</text>
+<line x1="370.0" y1="76" x2="370.0" y2="364" stroke="#e6e6e6"/>
+<text x="370.0" y="384" text-anchor="middle" fill="#666666">2,000</text>
+<line x1="510.0" y1="76" x2="510.0" y2="364" stroke="#e6e6e6"/>
+<text x="510.0" y="384" text-anchor="middle" fill="#666666">3,000</text>
+<line x1="650.0" y1="76" x2="650.0" y2="364" stroke="#e6e6e6"/>
+<text x="650.0" y="384" text-anchor="middle" fill="#666666">4,000</text>
+<text x="16" y="98" fill="#191919">cube</text>
+<circle cx="119.0" cy="87" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>cube, Opus 5.5: 207 bytes</title></circle>
+<rect x="131.7" y="88.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>cube, Sonnet 5.5: 337 bytes</title></rect>
+<path d="M163.8 94L170.8 106.5H156.8Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>cube, Haiku 5.5: 527 bytes</title></path>
+<text x="16" y="134" fill="#191919">shaded</text>
+<circle cx="130.7" cy="123" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>shaded, Opus 5.5: 291 bytes</title></circle>
+<rect x="155.5" y="124.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>shaded, Sonnet 5.5: 507 bytes</title></rect>
+<path d="M179.0 130L186.0 142.5H172.0Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>shaded, Haiku 5.5: 636 bytes</title></path>
+<text x="16" y="170" fill="#191919">intro</text>
+<circle cx="133.7" cy="159" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>intro, Opus 5.5: 312 bytes</title></circle>
+<rect x="140.4" y="160.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>intro, Sonnet 5.5: 399 bytes</title></rect>
+<path d="M200.6 166L207.6 178.5H193.6Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>intro, Haiku 5.5: 790 bytes</title></path>
+<text x="16" y="206" fill="#191919">calc</text>
+<circle cx="175.7" cy="195" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>calc, Opus 5.5: 612 bytes</title></circle>
+<rect x="166.5" y="196.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>calc, Sonnet 5.5: 586 bytes</title></rect>
+<path d="M199.6 202L206.6 214.5H192.6Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>calc, Haiku 5.5: 783 bytes</title></path>
+<text x="16" y="242" fill="#191919">json</text>
+<rect x="191.9" y="232.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>json, Sonnet 5.5: 767 bytes</title></rect>
+<path d="M248.2 238L255.2 250.5H241.2Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>json, Haiku 5.5: 1,130 bytes</title></path>
+<text x="16" y="278" fill="#191919">demo</text>
+<circle cx="361.7" cy="267" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>demo, Opus 5.5: 1,941 bytes</title></circle>
+<rect x="304.3" y="268.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>demo, Sonnet 5.5: 1,570 bytes</title></rect>
+<path d="M537.3 274L544.3 286.5H530.3Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>demo, Haiku 5.5: 3,195 bytes</title></path>
+<text x="16" y="314" fill="#191919">lisp</text>
+<rect x="395.6" y="304.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>lisp, Sonnet 5.5: 2,222 bytes</title></rect>
+<path d="M646.2 310L653.2 322.5H639.2Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>lisp, Haiku 5.5: 3,973 bytes</title></path>
+<text x="16" y="350" fill="#191919">render</text>
+<circle cx="441.0" cy="339" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>render, Opus 5.5: 2,507 bytes</title></circle>
+<rect x="554.6" y="340.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>render, Sonnet 5.5: 3,358 bytes</title></rect>
+<path d="M641.5 346L648.5 358.5H634.5Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>render, Haiku 5.5: 3,939 bytes</title></path>
+</svg>

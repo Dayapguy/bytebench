@@ -187,10 +187,25 @@ Tight = passes within the tight size limit.
 
 | Rank | Agent | Variant | Size | Score | Result |
 |---|---|---|---|---|---|
+| 1 | claude-sonnet-5.5 | lint-1 | 2222 | 1.0 | TIGHT PASS |
+| 2 | claude-sonnet-5.5 | lint-2 | 2605 | 1.0 | TIGHT PASS |
+| 3 | claude-haiku-5.5 | plus-1 | 3973 | 1.0 | TIGHT PASS |
+| 4 | claude-haiku-5.5 | plus-2 | 4165 | 1.0 | PASS |
+| 5 | claude-haiku-5.5 | lint-1 | 4640 | 1.0 | PASS |
 | – | claude-haiku-5.5 | blind-5 | 145 | 0.0 | FAIL |
+| – | claude-haiku-5.5 | lint-3 | 182 | 0.0087 | FAIL |
 | – | claude-haiku-5.5 | blind-1 | 514 | 0.1435 | FAIL |
 | – | claude-haiku-5.5 | blind-2 | 712 | 0.1826 | FAIL |
 | – | claude-haiku-5.5 | blind-3 | 775 | 0.1826 | FAIL |
+| – | claude-haiku-5.5 | lint-2 | 4268 | 0.0 | FAIL |
+| – | claude-haiku-5.5 | plus-3 | 4279 | 0.0 | FAIL |
+
+## churn (limit 16384, tight 4096)
+
+| Rank | Agent | Variant | Size | Score | Result |
+|---|---|---|---|---|---|
+| 1 | claude-opus-5.6 | plus-1 | 1512 | 1.0 | TIGHT PASS |
+| 2 | claude-sonnet-5.6 | plus-1 | 2479 | 1.0 | TIGHT PASS |
 
 ## json (limit 8192, tight 2048)
 
@@ -219,7 +234,12 @@ Tight = passes within the tight size limit.
 |---|---|---|---|---|---|
 | 1 | claude-opus-5.5 | agent-1 | 2507 | 1.0 | TIGHT PASS |
 | 2 | claude-sonnet-5.5 | agent-1 | 3358 | 1.0 | TIGHT PASS |
+| 3 | claude-haiku-5.5 | labels-3 | 3939 | 1.0 | TIGHT PASS |
+| 4 | claude-haiku-5.5 | nolabels-2 | 4551 | 1.0 | PASS |
+| 5 | claude-haiku-5.5 | nolabels-1 | 6279 | 1.0 | PASS |
 | – | claude-haiku-5.5 | agent-1 | 433 | 0.0 | FAIL |
+| – | claude-haiku-5.5 | nolabels-3 | 3332 | 0.9167 | FAIL |
+| – | claude-haiku-5.5 | labels-1 | 3416 | 0.9167 | FAIL |
 
 ## Pass rates (runs with more than one attempt)
 
@@ -234,4 +254,8 @@ Tight = passes within the tight size limit.
 | json | lint | – | – | 3/3 |
 | json | static | 5/5 | – | – |
 | lisp | blind | 0/4 | – | – |
+| lisp | lint | 1/3 | – | 2/2 |
+| lisp | plus | 2/3 | – | – |
+| render | labels | 1/2 | – | – |
+| render | nolabels | 2/3 | – | – |
 | shaded | notools | 4/9 | 8/10 | 10/10 |

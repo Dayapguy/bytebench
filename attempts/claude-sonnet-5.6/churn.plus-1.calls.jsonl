@@ -1,0 +1,7 @@
+{"time": 1797891857.7, "argv": ["labels", "churn.hex"], "exit": 1}
+{"time": 1797891861.8, "argv": ["check", "churn.hex"], "exit": 0}
+{"time": 1797891874.2, "argv": ["labels", "churn.hex"], "exit": 1}
+{"time": 1797891877.8, "argv": ["check", "churn.hex"], "exit": 0}
+{"time": 1797891990.3, "argv": ["labels", "churn.hex"], "exit": 0}
+{"time": 1797891994.2, "argv": ["check", "churn.hex"], "exit": 0}
+{"time": 1797891995.3, "argv": ["score", "churn.hex", "--task", "churn", "--out", "out"], "exit": 0, "passed": true, "right": 86}
