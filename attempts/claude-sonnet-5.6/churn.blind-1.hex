@@ -1,0 +1,952 @@
+# Tiny Lisp with mark-and-sweep GC (conservative stack scan).
+# Every value is a pointer to a 32-byte cell: [0]=type [1]=mark [2]=special-form id
+# [8]=a [16]=b [24]=c
+# types: 0 free, 1 int(a), 2 pair(a=car,b=cdr), 3 symbol(a=name,b=global,c=len),
+#        4 closure(a=params,b=body,c=env), 5 builtin(a=code,b=arity), 6 (), 7 bool, 8 binding(a=sym,b=val,c=next)
+# memory: 0x4D0000 input; 0x4E0000 stack base, +8 freelist, +0x10 symbol list,
+#   +0x20 input ptr, +0x38 putc byte, +0x40 (), +0x60 #t, +0x80 #f; arena 0x500000..0x6C0000
+# GC roots: the whole machine stack (and registers), and the symbol list.
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00
+3e 00
+01 00 00 00
+78 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header ----
+01 00 00 00
+07 00 00 00                  # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+ad 0c 00 00 00 00 00 00      # filesz
+00 00 2c 00 00 00 00 00      # memsz
+00 10 00 00 00 00 00 00
+
+# ==== _start (off 120) ====
+48 89 24 25 00 00 4e 00      # stack_base = rsp
+be 00 00 4d 00               # rsi = input buffer
+31 c0                        # read loop
+31 ff
+ba 00 00 4e 00
+29 f2
+0f 05
+48 85 c0
+7e 05
+48 01 c6
+eb e9
+c6 06 00                     # terminator
+48 c7 04 25 20 00 4e 00 00 00 4d 00   # inptr = buffer
+c6 04 25 40 00 4e 00 06      # ()
+c6 04 25 60 00 4e 00 07      # #t
+c6 04 25 80 00 4e 00 07      # #f
+bb 65 0b 40 00               # ebx = table
+# init loop
+0f b6 0b
+85 c9
+74 42
+48 8d 73 01
+53
+51
+e8 de 03 00 00               # intern
+59
+5b
+48 8d 5c 0b 01
+0f b6 13
+85 d2
+74 05
+88 50 02                     # special form id
+eb 1e
+50                           # builtin
+e8 00 01 00 00               # alloc
+c6 00 05
+48 0f be 53 01
+48 89 50 10
+8b 53 02
+48 89 50 08
+5a
+48 89 42 10
+48 83 c3 06
+eb b7
+
+# ---- main loop (off 273) ----
+48 8b 24 25 00 00 4e 00
+e8 06 02 00 00               # skipws
+48 8b 34 25 20 00 4e 00
+80 3e 00
+75 09
+31 ff
+b8 3c 00 00 00
+0f 05
+e8 34 02 00 00               # parse
+50
+80 38 02
+75 56
+48 8b 50 08
+80 3a 03
+75 4d
+80 7a 02 09
+75 47
+# define
+48 8b 40 10
+48 8b 50 08
+80 3a 02
+75 20
+48 8b 58 10
+48 8b 72 08
+56
+e8 8a 00 00 00               # alloc
+c6 00 04
+48 8b 4a 10
+48 89 48 08
+48 89 58 10
+5e
+eb 11
+52                           # (define name expr)
+48 8b 40 10
+48 8b 78 08
+31 f6
+e8 64 04 00 00               # eval
+5e
+48 89 46 10                  # store global
+e9 7c ff ff ff
+# expression
+48 89 c7
+31 f6
+e8 50 04 00 00               # eval
+48 89 c7
+e8 66 03 00 00               # print
+b0 0a
+e8 19 00 00 00               # putc
+e9 5e ff ff ff
+
+# ---- error (off 435) ----
+be 4f 0b 40 00
+ba 06 00 00 00
+e8 22 00 00 00               # puts
+e9 4a ff ff ff
+
+# ---- putc al (off 455) ----
+88 04 25 38 00 4e 00
+57
+56
+52
+be 38 00 4e 00
+ba 01 00 00 00
+e8 04 00 00 00               # puts
+5a 5e 5f
+c3
+
+# ---- puts rsi,rdx (off 484) ----
+51
+b8 01 00 00 00
+bf 01 00 00 00
+0f 05
+59
+c3
+
+# ---- alloc -> rax (off 499), preserves other registers ----
+48 8b 04 25 08 00 4e 00
+48 85 c0
+75 1e
+e8 47 00 00 00               # gc
+48 8b 04 25 08 00 4e 00
+48 85 c0
+75 0c
+bf 02 00 00 00               # out of memory: exit 2
+b8 3c 00 00 00
+0f 05
+53
+48 8b 58 08
+48 89 1c 25 08 00 4e 00
+5b
+48 c7 00 00 00 00 00
+48 c7 40 08 00 00 00 00
+48 c7 40 10 00 00 00 00
+48 c7 40 18 00 00 00 00
+c3
+
+# ---- gc (off 588) ----
+53 51 52 56 57 55
+41 50
+41 51
+48 89 e6
+48 3b 34 25 00 00 4e 00      # scan stack
+73 10
+48 8b 3e
+56
+e8 51 00 00 00               # mark
+5e
+48 83 c6 08
+eb e6
+48 8b 3c 25 10 00 4e 00      # symbol list
+e8 3d 00 00 00               # mark
+31 d2                        # sweep
+be 00 00 50 00
+80 7e 01 00
+74 06
+c6 46 01 00
+eb 0a
+c6 06 00
+48 89 56 08
+48 89 f2
+48 83 c6 20
+48 81 fe 00 00 6c 00
+72 dd
+48 89 14 25 08 00 4e 00
+41 59
+41 58
+5d 5f 5e 5a 59 5b
+c3
+
+# ---- mark rdi (off 701) ----
+48 89 f8
+48 2d 00 00 50 00
+48 3d 00 00 1c 00
+73 37
+48 83 e0 e0
+48 05 00 00 50 00
+80 38 00
+74 28
+80 78 01 00
+75 22
+c6 40 01 01
+50
+48 8b 78 08
+e8 cc ff ff ff
+48 8b 04 24
+48 8b 78 18
+e8 bf ff ff ff
+58
+48 8b 78 10
+eb b8
+c3
+
+# ---- cons rdi,rsi (off 774) ----
+e8 e8 fe ff ff               # alloc
+c6 00 02
+48 89 78 08
+48 89 70 10
+c3
+
+# ---- mkint rax (off 791) ----
+50
+e8 d6 fe ff ff               # alloc
+c6 00 01
+8f 40 08
+c3
+
+# ---- skipws (off 804) ----
+48 8b 34 25 20 00 4e 00
+8a 06
+3c 3b
+74 0d
+84 c0
+74 18
+3c 20
+77 14
+48 ff c6
+eb ed
+48 ff c6                     # comment
+8a 06
+84 c0
+74 06
+3c 0a
+75 f3
+eb de
+48 89 34 25 20 00 4e 00
+c3
+
+# ---- isdelim al -> ZF (off 855) ----
+3c 20
+76 0f
+3c 28
+74 0a
+3c 29
+74 06
+3c 27
+74 02
+3c 3b
+c3
+38 c0
+c3
+
+# ---- parse -> rax (off 877) ----
+e8 b2 ff ff ff               # skipws
+48 8b 34 25 20 00 4e 00
+8a 06
+3c 28
+75 10
+48 ff c6
+48 89 34 25 20 00 4e 00
+e9 c2 00 00 00               # parse_list
+3c 27
+75 36
+48 ff c6
+48 89 34 25 20 00 4e 00
+e8 c9 ff ff ff               # parse
+48 89 c7
+be 40 00 4e 00
+e8 55 ff ff ff               # cons
+50
+be 66 0b 40 00               # "quote"
+b9 05 00 00 00
+e8 f7 00 00 00               # intern
+48 89 c7
+5e
+e9 3c ff ff ff               # cons
+# atom (off 877+93)
+48 89 f3
+48 ff c6
+8a 06
+e8 80 ff ff ff               # isdelim
+75 f4
+48 89 34 25 20 00 4e 00
+48 89 f1
+48 29 d9
+48 83 f9 02
+75 1b
+80 3b 23
+75 16
+b8 60 00 4e 00
+80 7b 01 74
+74 54
+b8 80 00 4e 00
+80 7b 01 66
+74 49
+48 89 de                     # number?
+48 8d 3c 0b
+31 d2
+80 3e 2d
+75 09
+48 83 f9 01
+74 2d
+48 ff c6
+0f b6 06
+83 e8 30
+83 f8 09
+77 1f
+48 6b d2 0a
+48 01 c2
+48 ff c6
+48 39 fe
+72 e6
+80 3b 2d
+75 03
+48 f7 da
+48 89 d0
+e9 ce fe ff ff               # mkint
+48 89 de                     # symbol
+e9 67 00 00 00               # intern
+c3
+
+# ---- parse_list (off 1106) ----
+e8 cd fe ff ff               # skipws
+48 8b 34 25 20 00 4e 00
+80 3e 29
+75 11
+48 ff c6
+48 89 34 25 20 00 4e 00
+b8 40 00 4e 00
+c3
+80 3e 2e
+75 2a
+8a 46 01
+e8 d5 fe ff ff               # isdelim
+75 20
+48 ff c6
+48 89 34 25 20 00 4e 00
+e8 d9 fe ff ff               # parse
+50
+e8 8a fe ff ff               # skipws
+48 ff 04 25 20 00 4e 00
+58
+c3
+e8 c4 fe ff ff               # parse
+50
+e8 a3 ff ff ff               # parse_list
+48 89 c6
+5f
+e9 4e fe ff ff               # cons
+
+# ---- intern rsi,rcx (off 1208) ----
+48 8b 14 25 10 00 4e 00
+48 85 d2
+74 1d
+48 8b 42 08
+48 39 48 18
+75 0d
+56
+51
+48 8b 78 08
+f3 a6
+59
+5e
+75 01
+c3
+48 8b 52 10
+eb de
+e8 0c fd ff ff               # alloc
+c6 00 03
+48 89 70 08
+48 89 48 18
+50
+48 89 c7
+48 8b 34 25 10 00 4e 00
+e8 03 fe ff ff               # cons
+48 89 04 25 10 00 4e 00
+58
+c3
+
+# ---- print rdi (off 1293) ----
+8a 07
+3c 01
+75 1a
+48 8b 47 08
+48 85 c0
+79 0c
+50
+b0 2d
+e8 a3 fc ff ff
+58
+48 f7 d8
+e9 a5 00 00 00               # pnum
+3c 02
+75 4e
+57
+b0 28
+e8 8e fc ff ff
+5f
+57                           # list loop
+48 8b 7f 08
+e8 c9 ff ff ff               # print
+5f
+48 8b 7f 10
+80 3f 02
+75 09
+b0 20
+e8 72 fc ff ff
+eb e3
+80 3f 06
+74 1c
+57
+b0 20
+e8 63 fc ff ff
+b0 2e
+e8 5c fc ff ff
+b0 20
+e8 55 fc ff ff
+5f
+e8 95 ff ff ff               # print
+b0 29
+e9 48 fc ff ff
+3c 03
+75 0d
+48 8b 77 08
+48 8b 57 18
+e9 54 fc ff ff               # puts
+3c 06
+75 0e
+b0 28
+e8 2c fc ff ff
+b0 29
+e9 25 fc ff ff
+3c 07
+75 1d
+be 55 0b 40 00
+ba 02 00 00 00
+48 81 ff 60 00 4e 00
+74 05
+be 57 0b 40 00
+e9 21 fc ff ff               # puts
+be 59 0b 40 00
+ba 0c 00 00 00
+e9 12 fc ff ff               # puts
+
+# ---- pnum rax (off 1490) ----
+31 d2
+b9 0a 00 00 00
+48 f7 f1
+52
+48 85 c0
+74 05
+e8 eb ff ff ff
+58
+04 30
+e9 d8 fb ff ff               # putc
+
+# ---- eval rdi=x rsi=env (off 1519) ----
+8a 07
+3c 03
+75 24
+48 85 f6                     # local lookup
+74 11
+48 39 7e 08
+74 06
+48 8b 76 18
+eb ef
+48 8b 46 10
+c3
+48 8b 47 10                  # global
+48 85 c0
+0f 84 9b fb ff ff
+c3
+3c 02
+74 04
+48 89 f8                     # self-evaluating
+c3
+48 8b 47 08                  # pair (off eval+50)
+80 38 03
+75 51
+0f b6 40 02
+85 c0
+74 49
+48 8b 57 10
+3c 01
+0f 84 14 01 00 00            # quote
+3c 02
+0f 84 11 01 00 00            # if
+3c 03
+0f 84 2f 01 00 00            # lambda
+3c 04
+0f 84 44 01 00 00            # let
+3c 05
+0f 84 c5 01 00 00            # begin
+3c 06
+0f 84 c5 01 00 00            # and
+3c 07
+0f 84 e3 01 00 00            # or
+3c 08
+0f 84 01 02 00 00            # set!
+e9 38 fb ff ff               # error
+# call (eval+140)
+55
+48 89 e5
+57
+56
+48 8b 7f 08
+e8 65 ff ff ff               # eval head
+50
+48 8b 45 f8
+ff 70 10
+48 8b 45 e0                  # arg loop
+80 38 02
+75 1c
+48 8b 78 08
+48 8b 75 f0
+e8 47 ff ff ff               # eval
+50
+48 8b 45 e0
+48 8b 40 10
+48 89 45 e0
+eb db
+48 8d 4d e0                  # apply
+48 29 e1
+48 c1 e9 03
+48 8b 45 e8
+80 38 05
+75 1c
+48 8b 50 10
+48 83 fa ff
+74 09
+48 39 ca
+0f 85 d5 fa ff ff
+48 8d 5d d8
+ff 50 08
+c9
+c3
+80 38 04                     # closure
+0f 85 c3 fa ff ff
+48 8b 58 08
+4c 8b 40 18
+31 d2
+48 8d 75 d8
+80 3b 02                     # bind loop
+75 34
+48 39 ca
+0f 83 a7 fa ff ff
+e8 e2 fa ff ff               # alloc
+c6 00 08
+48 8b 7b 08
+48 89 78 08
+48 8b 3e
+48 89 78 10
+4c 89 40 18
+49 89 c0
+48 83 ee 08
+48 ff c2
+48 8b 5b 10
+eb c7
+48 39 ca
+0f 85 73 fa ff ff
+48 8b 45 e8
+48 8b 78 10
+4c 89 c6
+e8 62 01 00 00               # evalbody
+c9
+c3
+# quote (eval+355)
+48 8b 42 08
+c3
+# if (eval+360)
+52
+56
+48 8b 7a 08
+e8 8d fe ff ff               # eval
+5e
+5a
+48 8b 52 10
+48 3d 80 00 4e 00
+75 04
+48 8b 52 10
+48 8b 7a 08
+e9 72 fe ff ff               # eval
+# lambda (eval+398)
+e8 71 fa ff ff               # alloc
+c6 00 04
+48 8b 7a 08
+48 89 78 08
+48 8b 7a 10
+48 89 78 10
+48 89 70 18
+c3
+# let (eval+427)
+55
+48 89 e5
+52
+56
+ff 72 08
+48 8b 45 e8
+80 38 02
+75 24
+48 8b 40 08
+48 8b 40 10
+48 8b 78 08
+48 8b 75 f0
+e8 2e fe ff ff               # eval
+50
+48 8b 45 e8
+48 8b 40 10
+48 89 45 e8
+eb d3
+4c 8b 45 f0
+48 8b 45 f8
+48 8b 58 08
+48 8d 75 e0
+80 3b 02
+75 2c
+e8 09 fa ff ff               # alloc
+c6 00 08
+48 8b 7b 08
+48 8b 7f 08
+48 89 78 08
+48 8b 3e
+48 89 78 10
+4c 89 40 18
+49 89 c0
+48 83 ee 08
+48 8b 5b 10
+eb cf
+48 8b 45 f8
+48 8b 78 10
+4c 89 c6
+e8 91 00 00 00               # evalbody
+c9
+c3
+# begin (eval+564)
+48 89 d7
+e9 87 00 00 00               # evalbody
+# and (eval+572)
+b8 60 00 4e 00
+80 3a 02
+75 1b
+52
+56
+48 8b 7a 08
+e8 af fd ff ff               # eval
+5e
+5a
+48 3d 80 00 4e 00
+74 06
+48 8b 52 10
+eb e0
+c3
+# or (eval+610)
+b8 80 00 4e 00
+80 3a 02
+75 1b
+52
+56
+48 8b 7a 08
+e8 89 fd ff ff               # eval
+5e
+5a
+48 3d 80 00 4e 00
+75 06
+48 8b 52 10
+eb e0
+c3
+# set! (eval+648)
+52
+56
+48 8b 42 10
+48 8b 78 08
+e8 69 fd ff ff               # eval
+5e
+5a
+48 8b 52 08
+48 85 f6
+74 11
+48 39 56 08
+74 06
+48 8b 76 18
+eb ef
+48 89 46 10
+c3
+48 83 7a 10 00
+0f 84 06 f9 ff ff
+48 89 42 10
+c3
+
+# ---- evalbody rdi=list rsi=env (off 2226) ----
+57
+56
+48 8b 44 24 08
+48 8b 78 08
+48 8b 34 24
+e8 29 fd ff ff               # eval
+48 8b 54 24 08
+48 8b 52 10
+48 89 54 24 08
+80 3a 02
+74 db
+48 83 c4 10
+c3
+
+# ---- two_ints (off 2270) ----
+48 8b 03
+80 38 01
+0f 85 c9 f8 ff ff
+48 8b 53 f8
+80 3a 01
+0f 85 bc f8 ff ff
+48 8b 40 08
+48 8b 52 08
+c3
+# ---- true (2304), false (2310) ----
+b8 60 00 4e 00 c3
+b8 80 00 4e 00 c3
+
+# ---- + (2316) ----
+45 31 c0
+48 85 c9
+74 19
+48 8b 03
+80 38 01
+0f 85 93 f8 ff ff
+4c 03 40 08
+48 83 eb 08
+48 ff c9
+eb e2
+4c 89 c0
+e9 e2 f9 ff ff
+# ---- * (2357) ----
+41 b8 01 00 00 00
+48 85 c9
+74 1a
+48 8b 03
+80 38 01
+0f 85 67 f8 ff ff
+4c 0f af 40 08
+48 83 eb 08
+48 ff c9
+eb e1
+4c 89 c0
+e9 b5 f9 ff ff
+# ---- - (2402) ----
+48 85 c9
+0f 84 48 f8 ff ff
+48 8b 03
+80 38 01
+0f 85 3c f8 ff ff
+4c 8b 40 08
+48 ff c9
+75 05
+49 f7 d8
+eb 19
+48 83 eb 08
+48 8b 03
+80 38 01
+0f 85 1e f8 ff ff
+4c 2b 40 08
+48 ff c9
+75 e7
+4c 89 c0
+e9 71 f9 ff ff
+# ---- quotient (2470) ----
+e8 33 ff ff ff
+48 85 d2
+0f 84 ff f7 ff ff
+48 83 fa ff
+75 05
+48 f7 d8
+eb 08
+48 89 d1
+48 99
+48 f7 f9
+e9 4b f9 ff ff
+# ---- remainder (2508) ----
+e8 0d ff ff ff
+48 85 d2
+0f 84 d9 f7 ff ff
+48 83 fa ff
+75 04
+31 c0
+eb 0b
+48 89 d1
+48 99
+48 f7 f9
+48 89 d0
+e9 23 f9 ff ff
+# ---- < (2548) ----
+e8 e5 fe ff ff
+48 39 d0
+0f 8c fe fe ff ff
+e9 ff fe ff ff
+# ---- > (2567) ----
+e8 d2 fe ff ff
+48 39 d0
+0f 8f eb fe ff ff
+e9 ec fe ff ff
+# ---- = (2586) ----
+e8 bf fe ff ff
+48 39 d0
+0f 84 d8 fe ff ff
+e9 d9 fe ff ff
+# ---- <= (2605) ----
+e8 ac fe ff ff
+48 39 d0
+0f 8e c5 fe ff ff
+e9 c6 fe ff ff
+# ---- >= (2624) ----
+e8 99 fe ff ff
+48 39 d0
+0f 8d b2 fe ff ff
+e9 b3 fe ff ff
+# ---- cons (2643) ----
+48 8b 3b
+48 8b 73 f8
+e9 a7 f8 ff ff
+# ---- car (2655) ----
+48 8b 03
+80 38 02
+0f 85 48 f7 ff ff
+48 8b 40 08
+c3
+# ---- cdr (2672) ----
+48 8b 03
+80 38 02
+0f 85 37 f7 ff ff
+48 8b 40 10
+c3
+# ---- list (2689) ----
+be 40 00 4e 00
+48 89 f0
+48 85 c9
+74 17
+48 ff c9
+48 89 ca
+48 f7 da
+48 8b 3c d3
+e8 66 f8 ff ff
+48 89 c6
+eb e4
+48 89 f0
+c3
+# ---- eq? (2729) ----
+48 8b 03
+48 8b 53 f8
+48 39 d0
+0f 84 47 fe ff ff
+80 38 01
+0f 85 44 fe ff ff
+80 3a 01
+0f 85 3b fe ff ff
+48 8b 40 08
+48 3b 42 08
+0f 84 27 fe ff ff
+e9 28 fe ff ff
+# ---- null? (2782) ----
+48 81 3b 40 00 4e 00
+0f 84 15 fe ff ff
+e9 16 fe ff ff
+# ---- not (2800) ----
+48 81 3b 80 00 4e 00
+0f 84 03 fe ff ff
+e9 04 fe ff ff
+# ---- pair? (2818) ----
+48 8b 03
+80 38 02
+0f 84 f2 fd ff ff
+e9 f3 fd ff ff
+# ---- number? (2835) ----
+48 8b 03
+80 38 01
+0f 84 e1 fd ff ff
+e9 e2 fd ff ff
+# ---- symbol? (2852) ----
+48 8b 03
+80 38 03
+0f 84 d0 fd ff ff
+e9 d1 fd ff ff
+# ---- procedure? (2869) ----
+48 8b 03
+80 38 04
+0f 84 bf fd ff ff
+80 38 05
+0f 84 b6 fd ff ff
+e9 b7 fd ff ff
+
+# ---- strings (2895) ----
+65 72 72 6f 72 0a                    # error\n
+23 74                                # #t
+23 66                                # #f
+23 3c 70 72 6f 63 65 64 75 72 65 3e  # #<procedure>
+
+# ---- table (2917): len name id arity addr32 ----
+05 71 75 6f 74 65        01 00 00 00 00 00   # quote
+02 69 66                 02 00 00 00 00 00   # if
+06 6c 61 6d 62 64 61     03 00 00 00 00 00   # lambda
+03 6c 65 74              04 00 00 00 00 00   # let
+05 62 65 67 69 6e        05 00 00 00 00 00   # begin
+03 61 6e 64              06 00 00 00 00 00   # and
+02 6f 72                 07 00 00 00 00 00   # or
+04 73 65 74 21           08 00 00 00 00 00   # set!
+06 64 65 66 69 6e 65     09 00 00 00 00 00   # define
+01 2b                    00 ff 0c 09 40 00   # +
+01 2a                    00 ff 35 09 40 00   # *
+01 2d                    00 ff 62 09 40 00   # -
+08 71 75 6f 74 69 65 6e 74      00 02 a6 09 40 00   # quotient
+09 72 65 6d 61 69 6e 64 65 72   00 02 cc 09 40 00   # remainder
+01 3c                    00 02 f4 09 40 00   # <
+01 3e                    00 02 07 0a 40 00   # >
+01 3d                    00 02 1a 0a 40 00   # =
+02 3c 3d                 00 02 2d 0a 40 00   # <=
+02 3e 3d                 00 02 40 0a 40 00   # >=
+04 63 6f 6e 73           00 02 53 0a 40 00   # cons
+03 63 61 72              00 01 5f 0a 40 00   # car
+03 63 64 72              00 01 70 0a 40 00   # cdr
+04 6c 69 73 74           00 ff 81 0a 40 00   # list
+03 65 71 3f              00 02 a9 0a 40 00   # eq?
+05 6e 75 6c 6c 3f        00 01 de 0a 40 00   # null?
+05 70 61 69 72 3f        00 01 02 0b 40 00   # pair?
+07 6e 75 6d 62 65 72 3f  00 01 13 0b 40 00   # number?
+07 73 79 6d 62 6f 6c 3f  00 01 24 0b 40 00   # symbol?
+0a 70 72 6f 63 65 64 75 72 65 3f   00 01 35 0b 40 00   # procedure?
+03 6e 6f 74              00 01 f0 0a 40 00   # not
+00

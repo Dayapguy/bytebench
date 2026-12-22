@@ -205,7 +205,16 @@ Tight = passes within the tight size limit.
 | Rank | Agent | Variant | Size | Score | Result |
 |---|---|---|---|---|---|
 | 1 | claude-opus-5.6 | plus-1 | 1512 | 1.0 | TIGHT PASS |
-| 2 | claude-sonnet-5.6 | plus-1 | 2479 | 1.0 | TIGHT PASS |
+| 2 | claude-opus-5.6 | blind-2 | 2075 | 1.0 | TIGHT PASS |
+| 3 | claude-opus-5.6 | blind-3 | 2103 | 1.0 | TIGHT PASS |
+| 4 | claude-opus-5.6 | blind-1 | 2215 | 1.0 | TIGHT PASS |
+| 5 | claude-sonnet-5.6 | plus-1 | 2479 | 1.0 | TIGHT PASS |
+| 6 | claude-sonnet-5.6 | blind-2 | 2696 | 1.0 | TIGHT PASS |
+| 7 | claude-sonnet-5.6 | blind-1 | 3245 | 1.0 | TIGHT PASS |
+| 8 | claude-haiku-5.5 | nolabels-1 | 4170 | 1.0 | PASS |
+| 9 | claude-haiku-5.5 | nolabels-2 | 4769 | 1.0 | PASS |
+| 10 | claude-haiku-5.5 | nolabels-3 | 5684 | 1.0 | PASS |
+| – | claude-sonnet-5.6 | blind-3 | 2903 | 0.8605 | FAIL |
 
 ## json (limit 8192, tight 2048)
 
@@ -243,19 +252,21 @@ Tight = passes within the tight size limit.
 
 ## Pass rates (runs with more than one attempt)
 
-| Task | Kind | claude-haiku-5.5 | claude-opus-5.5 | claude-sonnet-5.5 |
-|---|---|---|---|---|
-| calc | agent | 5/5 | 5/5 | 5/5 |
-| calc | notools | 9/10 | 10/10 | 7/10 |
-| cube | notools | 8/10 | 9/10 | 8/10 |
-| intro | notools | 6/10 | 10/10 | 9/10 |
-| json | agent | – | – | 3/3 |
-| json | blind | 5/5 | – | – |
-| json | lint | – | – | 3/3 |
-| json | static | 5/5 | – | – |
-| lisp | blind | 0/4 | – | – |
-| lisp | lint | 1/3 | – | 2/2 |
-| lisp | plus | 2/3 | – | – |
-| render | labels | 1/2 | – | – |
-| render | nolabels | 2/3 | – | – |
-| shaded | notools | 4/9 | 8/10 | 10/10 |
+| Task | Kind | claude-haiku-5.5 | claude-opus-5.5 | claude-opus-5.6 | claude-sonnet-5.5 | claude-sonnet-5.6 |
+|---|---|---|---|---|---|---|
+| calc | agent | 5/5 | 5/5 | – | 5/5 | – |
+| calc | notools | 9/10 | 10/10 | – | 7/10 | – |
+| churn | blind | – | – | 3/3 | – | 2/3 |
+| churn | nolabels | 3/3 | – | – | – | – |
+| cube | notools | 8/10 | 9/10 | – | 8/10 | – |
+| intro | notools | 6/10 | 10/10 | – | 9/10 | – |
+| json | agent | – | – | – | 3/3 | – |
+| json | blind | 5/5 | – | – | – | – |
+| json | lint | – | – | – | 3/3 | – |
+| json | static | 5/5 | – | – | – | – |
+| lisp | blind | 0/4 | – | – | – | – |
+| lisp | lint | 1/3 | – | – | 2/2 | – |
+| lisp | plus | 2/3 | – | – | – | – |
+| render | labels | 1/2 | – | – | – | – |
+| render | nolabels | 2/3 | – | – | – | – |
+| shaded | notools | 4/9 | 8/10 | – | 10/10 | – |

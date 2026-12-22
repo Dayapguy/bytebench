@@ -92,9 +92,14 @@ Haiku 5.5 passed it too, three runs in three, at 4,170 to 5,684 bytes (none
 within the 4,096-byte tight limit). Each stopped early and was told to
 continue, so `churn` does not separate Haiku from the others on passing.
 
+Then three runs each with no tools at all: the agent reads the task, writes the
+file and never runs it. Opus 5.6 passed all three (2,075 to 2,215 bytes). Sonnet
+5.6 passed two (2,696 and 3,245 bytes); its third ran but got 86% of the hidden
+output lines right.
+
 ## How far to trust this
 
-- Most comparisons have 3 to 10 runs a side; `churn` has one.
+- Most comparisons have 3 to 10 runs a side; `churn` with tools has one.
 - Every size and pass above was re-scored by the harness. Which tools an agent
   used is partly its own report.
 - Agents were told not to use scripts that produce or edit bytes. Some Sonnet

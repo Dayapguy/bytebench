@@ -1,0 +1,829 @@
+# churn: a tiny Lisp interpreter with mark + lazy-sweep garbage collection
+#
+# Addresses in the left comments are file offsets; vaddr = 0x400000 + offset.
+#
+# MEMORY (one RWX segment, memsz 0x230000)
+#   0x402000 SYMS   head of the symbol chain       0x402008 STKTOP  rsp at top level
+#   0x403000 OUTBUF (0x12000)                      0x415000 INBUF   whole of stdin, 0-terminated
+#   0x430000 HEAP   0x20000 cells of 16 bytes      0x630000 end
+#
+# VALUES are 32-bit pointers to 16-byte cells:
+#   +0 f0 (dword)  +4 f4 (dword)  +8 type byte  +9 mark byte  +10 word  +12 f12 (dword)
+#   type bits 0,1,2 say that f0, f4, f12 are pointers; bit 4 = procedure
+#   08 int      qword at +0
+#   03 pair     f0 car, f4 cdr
+#   06 symbol   f0 name address, f4 next symbol, +10 name length, f12 global value (0 = unbound)
+#   07 binding  f0 symbol, f4 next binding, f12 value     (a scope is a chain of bindings)
+#   17 closure  f0 parameters, f4 scope, f12 bodies
+#   10 builtin  f0 handler address, f4 arity (0 = any)
+#   20 () #t #f static cells in the file, mark byte always 1
+#
+# REGISTERS  ebx = allocation cursor (always), ebp = current scope, esi = expression / input
+#   alloc keeps every register except eax and ebx.
+#
+# RECLAIMING: alloc walks the cursor over the heap; a marked cell has its mark cleared
+#   and is skipped, an unmarked one is reused. At the end of the heap gc marks from the
+#   symbol chain (globals) and from every word on the machine stack (conservatively,
+#   registers included), and the cursor starts over.
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+90 01 40 00 00 00 00 00    # entry 0x400190
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header (0x40) ----
+01 00 00 00
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+a7 08 00 00 00 00 00 00    # filesz
+00 00 23 00 00 00 00 00    # memsz
+00 10 00 00 00 00 00 00
+
+# ---- static cells, overlapped: NIL=0x78 T=0x7a F=0x7c ----
+28 29 23 74 23 66 00 00    # 078 "()" "#t" "#f"
+20 01 20 01 20 01          # 080 type, mark of each
+
+# ---- special form handlers (0x86) ----
+34 06                      # quote
+37 06                      # if
+54 06                      # lambda
+e1 06                      # let
+65 06                      # begin
+7a 06                      # and
+9b 06                      # or
+bc 06                      # set!
+1c 07                      # define
+
+# ---- names (0x98): len, name, handler word [, arity] ----
+05 71 75 6f 74 65 00 00             # 098 quote
+02 69 66 00 00                      # 0a0 if
+06 6c 61 6d 62 64 61 00 00          # 0a5 lambda
+03 6c 65 74 00 00                   # 0ae let
+05 62 65 67 69 6e 00 00             # 0b4 begin
+03 61 6e 64 00 00                   # 0bc and
+02 6f 72 00 00                      # 0c2 or
+04 73 65 74 21 00 00                # 0c7 set!
+06 64 65 66 69 6e 65 00 00          # 0ce define
+01 2b 44 07 00                      # 0d7 +
+01 2a 54 07 00                      # 0dc *
+01 2d 68 07 00                      # 0e1 -
+04 6c 69 73 74 a8 07 00             # 0e6 list
+08 71 75 6f 74 69 65 6e 74 f4 07 02      # 0ee quotient
+09 72 65 6d 61 69 6e 64 65 72 fe 07 02   # 0fa remainder
+01 3c 0b 08 02                      # 107 <
+01 3e 14 08 02                      # 10c >
+01 3d 1d 08 02                      # 111 =
+02 3c 3d 26 08 02                   # 116 <=
+02 3e 3d 2f 08 02                   # 11c >=
+04 63 6f 6e 73 85 08 02             # 122 cons
+03 63 61 72 8c 08 01                # 12a car
+03 63 64 72 99 08 01                # 131 cdr
+03 65 71 3f 38 08 02                # 138 eq?
+05 6e 75 6c 6c 3f 51 08 01          # 13f null?
+05 70 61 69 72 3f 5f 08 01          # 148 pair?
+07 6e 75 6d 62 65 72 3f 65 08 01    # 151 number?
+07 73 79 6d 62 6f 6c 3f 6b 08 01    # 15c symbol?
+0a 70 72 6f 63 65 64 75 72 65 3f 71 08 01   # 167 procedure?
+03 6e 6f 74 58 08 01                # 175 not
+00                                  # 17c end
+23 3c 70 72 6f 63 65 64 75 72 65 3e # 17d "#<procedure>"
+65 72 72 6f 72 0a                   # 189 "error\n"
+90                                  # 18f pad
+
+# ==== start (0x190): read stdin ====
+be 00 50 41 00             # 190 mov esi, INBUF
+31 ff                      # 195 xor edi, edi
+ba 00 00 01 00             # 197 mov edx, 0x10000
+31 c0                      # 19c xor eax, eax
+0f 05                      # 19e syscall
+85 c0                      # 1a0 test eax, eax
+7e 04                      # 1a2 jle 1a8
+01 c6                      # 1a4 add esi, eax
+eb ed                      # 1a6 jmp 195
+bb f0 ff 42 00             # 1a8 mov ebx, HEAP-16
+be 98 00 40 00             # 1ad mov esi, names
+# intern the names: the 9 special words become cells HEAP+0 .. HEAP+0x80
+0f b6 0e                   # 1b2 movzx ecx, byte [rsi]
+ff c6                      # 1b5 inc esi
+85 c9                      # 1b7 test ecx, ecx
+74 29                      # 1b9 jz 1e4
+e8 7c 02 00 00             # 1bb call intern (43c)
+89 c7                      # 1c0 mov edi, eax
+0f b7 06                   # 1c2 movzx eax, word [rsi]
+83 c6 02                   # 1c5 add esi, 2
+85 c0                      # 1c8 test eax, eax
+74 e6                      # 1ca jz 1b2
+05 00 00 40 00             # 1cc add eax, 0x400000
+0f b6 0e                   # 1d1 movzx ecx, byte [rsi]
+ff c6                      # 1d4 inc esi
+e8 92 00 00 00             # 1d6 call alloc (26d)
+c6 40 08 10                # 1db type = builtin
+89 47 0c                   # 1df mov [rdi+12], eax
+eb ce                      # 1e2 jmp 1b2
+
+# ==== main loop ====
+48 89 24 25 08 20 40 00    # 1e4 mov [STKTOP], rsp
+be 00 50 41 00             # 1ec mov esi, INBUF
+e8 37 01 00 00             # 1f1 call skip (32d)
+84 c0                      # 1f6 test al, al
+74 53                      # 1f8 jz exit (24d)
+e8 63 01 00 00             # 1fa call read (362)
+56                         # 1ff push rsi          ; input position
+50                         # 200 push rax          ; form
+89 c6                      # 201 mov esi, eax
+31 ed                      # 203 xor ebp, ebp
+e8 2e 03 00 00             # 205 call eval (538)
+59                         # 20a pop rcx
+80 79 08 03                # 20b cmp byte [rcx+8], 3
+75 08                      # 20f jne 219
+81 39 80 00 43 00          # 211 cmp dword [rcx], sym define
+74 12                      # 217 je 22b
+bf 00 30 40 00             # 219 mov edi, OUTBUF
+e8 60 02 00 00             # 21e call print (483)
+b0 0a                      # 223 mov al, 10
+aa                         # 225 stosb
+e8 29 00 00 00             # 226 call flush (254)
+5e                         # 22b pop rsi
+eb c3                      # 22c jmp 1f1
+# ---- err (22e): abandon the form ----
+48 8b 24 25 08 20 40 00    # 22e mov rsp, [STKTOP]
+48 83 ec 08                # 236 sub rsp, 8        ; at the saved input position
+be 89 01 40 00             # 23a mov esi, "error\n"
+bf 00 30 40 00             # 23f mov edi, OUTBUF
+b9 06 00 00 00             # 244 mov ecx, 6
+f3 a4                      # 249 rep movsb
+eb d9                      # 24b jmp 226
+# ---- exit (24d) ----
+31 ff                      # 24d xor edi, edi
+6a 3c                      # 24f push 60
+58                         # 251 pop rax
+0f 05                      # 252 syscall
+
+# ==== flush (254): write OUTBUF..edi, edi = OUTBUF ====
+50                         # 254 push rax
+56                         # 255 push rsi
+be 00 30 40 00             # 256 mov esi, OUTBUF
+89 fa                      # 25b mov edx, edi
+29 f2                      # 25d sub edx, esi
+bf 01 00 00 00             # 25f mov edi, 1
+89 f8                      # 264 mov eax, edi
+0f 05                      # 266 syscall
+89 f7                      # 268 mov edi, esi
+5e                         # 26a pop rsi
+58                         # 26b pop rax
+c3                         # 26c ret
+
+# ==== alloc (26d): eax=f0 ecx=f4 edx=f12 -> eax=cell; caller sets the type ====
+83 c3 10                   # 26d add ebx, 16
+81 fb 00 00 63 00          # 270 cmp ebx, HEAPEND
+72 05                      # 276 jb 27d
+e8 2b 00 00 00             # 278 call gc (2a8)
+d0 6b 09                   # 27d shr byte [rbx+9], 1   ; CF = was marked
+72 eb                      # 280 jc 26d
+89 03                      # 282 mov [rbx], eax
+89 4b 04                   # 284 mov [rbx+4], ecx
+89 53 0c                   # 287 mov [rbx+12], edx
+89 d8                      # 28a mov eax, ebx
+c3                         # 28c ret
+
+# ==== mkint (28d): rax -> int cell ====
+48 89 c1                   # 28d mov rcx, rax
+48 c1 e9 20                # 290 shr rcx, 32
+e8 d4 ff ff ff             # 294 call alloc
+c6 40 08 08                # 299 type = int
+c3                         # 29d ret
+
+# ==== cons (29e): eax=car ecx=cdr ====
+e8 ca ff ff ff             # 29e call alloc
+c6 40 08 03                # 2a3 type = pair
+c3                         # 2a7 ret
+
+# ==== gc (2a8) ====
+50 51 52 56 57 55          # 2a8 push rax rcx rdx rsi rdi rbp
+48 89 e7                   # 2ae mov rdi, rsp
+48 8b 37                   # 2b1 mov rsi, [rdi]
+48 8d 86 00 00 bd ff       # 2b4 lea rax, [rsi-HEAP]
+48 3d 00 00 20 00          # 2bb cmp rax, 0x200000
+73 09                      # 2c1 jae 2cc
+a8 0f                      # 2c3 test al, 15
+75 05                      # 2c5 jnz 2cc
+e8 26 00 00 00             # 2c7 call mark (2f2)
+48 83 c7 08                # 2cc add rdi, 8
+48 3b 3c 25 08 20 40 00    # 2d0 cmp rdi, [STKTOP]
+72 d7                      # 2d8 jb 2b1
+8b 34 25 00 20 40 00       # 2da mov esi, [SYMS]
+e8 0c 00 00 00             # 2e1 call mark
+bb 00 00 43 00             # 2e6 mov ebx, HEAP
+5d 5f 5e 5a 59 58          # 2eb pop rbp rdi rsi rdx rcx rax
+c3                         # 2f1 ret
+
+# ==== mark (2f2): esi = cell or 0; loops on f4, recurses on f0 and f12 ====
+85 f6                      # 2f2 test esi, esi
+74 06                      # 2f4 jz 2fc
+80 7e 09 00                # 2f6 cmp byte [rsi+9], 0
+74 01                      # 2fa je 2fd
+c3                         # 2fc ret
+c6 46 09 01                # 2fd mov byte [rsi+9], 1
+56                         # 301 push rsi
+f6 46 08 01                # 302 test byte [rsi+8], 1
+74 0b                      # 306 jz 313
+8b 36                      # 308 mov esi, [rsi]
+e8 e3 ff ff ff             # 30a call mark
+48 8b 34 24                # 30f mov rsi, [rsp]
+f6 46 08 04                # 313 test byte [rsi+8], 4
+74 08                      # 317 jz 321
+8b 76 0c                   # 319 mov esi, [rsi+12]
+e8 d1 ff ff ff             # 31c call mark
+5e                         # 321 pop rsi
+f6 46 08 02                # 322 test byte [rsi+8], 2
+74 d4                      # 326 jz 2fc
+8b 76 04                   # 328 mov esi, [rsi+4]
+eb c5                      # 32b jmp mark
+
+# ==== skip (32d): skip blanks and comments; al = next char (0 at the end) ====
+8a 06                      # 32d mov al, [rsi]
+3c 3b                      # 32f cmp al, ';'
+74 0d                      # 331 je 340
+84 c0                      # 333 test al, al
+74 08                      # 335 jz 33f
+3c 20                      # 337 cmp al, ' '
+77 04                      # 339 ja 33f
+ff c6                      # 33b inc esi
+eb ee                      # 33d jmp 32d
+c3                         # 33f ret
+ff c6                      # 340 inc esi
+80 3e 00                   # 342 cmp byte [rsi], 0
+74 e6                      # 345 je 32d
+80 3e 0a                   # 347 cmp byte [rsi], 10
+75 f4                      # 34a jne 340
+eb df                      # 34c jmp 32d
+
+# ==== isdelim (34e): ZF = 1 if al ends a token ====
+3c 20                      # 34e cmp al, ' '
+76 0d                      # 350 jbe 35f
+3c 3b                      # 352 cmp al, ';'
+74 09                      # 354 je 35f
+3c 27                      # 356 cmp al, "'"
+72 04                      # 358 jb 35e
+3c 29                      # 35a cmp al, ')'
+76 01                      # 35c jbe 35f
+c3                         # 35e ret
+38 c0                      # 35f cmp al, al
+c3                         # 361 ret
+
+# ==== read (362): esi -> eax = form ====
+e8 c6 ff ff ff             # 362 call skip
+3c 28                      # 367 cmp al, '('
+74 21                      # 369 je 38c
+3c 27                      # 36b cmp al, "'"
+75 62                      # 36d jne atom (3d1)
+ff c6                      # 36f inc esi
+e8 ec ff ff ff             # 371 call read
+b9 78 00 40 00             # 376 mov ecx, NIL
+e8 1e ff ff ff             # 37b call cons
+89 c1                      # 380 mov ecx, eax
+b8 00 00 43 00             # 382 mov eax, sym quote
+e9 12 ff ff ff             # 387 jmp cons
+ff c6                      # 38c inc esi
+# ---- rdlist (38e): the rest of a list ----
+e8 9a ff ff ff             # 38e call skip
+3c 29                      # 393 cmp al, ')'
+75 08                      # 395 jne 39f
+ff c6                      # 397 inc esi
+b8 78 00 40 00             # 399 mov eax, NIL
+c3                         # 39e ret
+3c 2e                      # 39f cmp al, '.'
+75 1b                      # 3a1 jne 3be
+8a 46 01                   # 3a3 mov al, [rsi+1]
+e8 a3 ff ff ff             # 3a6 call isdelim
+75 11                      # 3ab jne 3be
+ff c6                      # 3ad inc esi
+e8 ae ff ff ff             # 3af call read
+50                         # 3b4 push rax
+e8 73 ff ff ff             # 3b5 call skip
+ff c6                      # 3ba inc esi            ; the ')'
+58                         # 3bc pop rax
+c3                         # 3bd ret
+e8 9f ff ff ff             # 3be call read
+50                         # 3c3 push rax
+e8 c5 ff ff ff             # 3c4 call rdlist
+89 c1                      # 3c9 mov ecx, eax
+58                         # 3cb pop rax
+e9 cd fe ff ff             # 3cc jmp cons
+
+# ==== atom (3d1) ====
+89 f7                      # 3d1 mov edi, esi
+ff c7                      # 3d3 inc edi
+8a 07                      # 3d5 mov al, [rdi]
+e8 72 ff ff ff             # 3d7 call isdelim
+75 f5                      # 3dc jne 3d3            ; edi = end of token
+89 f2                      # 3de mov edx, esi
+31 c0                      # 3e0 xor eax, eax
+80 3a 2d                   # 3e2 cmp byte [rdx], '-'
+75 02                      # 3e5 jne 3e9
+ff c2                      # 3e7 inc edx
+39 fa                      # 3e9 cmp edx, edi
+74 27                      # 3eb je 414
+0f b6 0a                   # 3ed movzx ecx, byte [rdx]
+83 e9 30                   # 3f0 sub ecx, '0'
+83 f9 09                   # 3f3 cmp ecx, 9
+77 1c                      # 3f6 ja 414
+48 6b c0 0a                # 3f8 imul rax, rax, 10
+48 01 c8                   # 3fc add rax, rcx
+ff c2                      # 3ff inc edx
+39 fa                      # 401 cmp edx, edi
+75 e8                      # 403 jne 3ed
+80 3e 2d                   # 405 cmp byte [rsi], '-'
+75 03                      # 408 jne 40d
+48 f7 d8                   # 40a neg rax
+89 fe                      # 40d mov esi, edi
+e9 79 fe ff ff             # 40f jmp mkint
+# ---- not a number (414) ----
+89 f9                      # 414 mov ecx, edi
+29 f1                      # 416 sub ecx, esi
+83 f9 02                   # 418 cmp ecx, 2
+75 1f                      # 41b jne intern
+66 8b 06                   # 41d mov ax, [rsi]
+66 3d 23 74                # 420 cmp ax, "#t"
+75 08                      # 424 jne 42e
+89 fe                      # 426 mov esi, edi
+b8 7a 00 40 00             # 428 mov eax, T
+c3                         # 42d ret
+66 3d 23 66                # 42e cmp ax, "#f"
+75 08                      # 432 jne intern
+89 fe                      # 434 mov esi, edi
+b8 7c 00 40 00             # 436 mov eax, F
+c3                         # 43b ret
+
+# ==== intern (43c): esi=name ecx=length -> eax=symbol, esi=end of name ====
+8b 04 25 00 20 40 00       # 43c mov eax, [SYMS]
+85 c0                      # 443 test eax, eax
+74 18                      # 445 jz 45f
+66 39 48 0a                # 447 cmp [rax+10], cx
+75 0a                      # 44b jne 457
+56                         # 44d push rsi
+51                         # 44e push rcx
+8b 38                      # 44f mov edi, [rax]
+f3 a6                      # 451 repe cmpsb
+59                         # 453 pop rcx
+5e                         # 454 pop rsi
+74 05                      # 455 je 45c
+8b 40 04                   # 457 mov eax, [rax+4]
+eb e7                      # 45a jmp 443
+01 ce                      # 45c add esi, ecx
+c3                         # 45e ret
+89 f0                      # 45f mov eax, esi
+51                         # 461 push rcx
+8b 0c 25 00 20 40 00       # 462 mov ecx, [SYMS]
+31 d2                      # 469 xor edx, edx
+e8 fd fd ff ff             # 46b call alloc
+59                         # 470 pop rcx
+c6 40 08 06                # 471 type = symbol
+66 89 48 0a                # 475 mov [rax+10], cx
+89 04 25 00 20 40 00       # 479 mov [SYMS], eax
+01 ce                      # 480 add esi, ecx
+c3                         # 482 ret
+
+# ==== print (483): eax = value, edi = output position ====
+81 ff 00 40 40 00          # 483 cmp edi, OUTBUF+0x1000
+72 05                      # 489 jb 490
+e8 c4 fd ff ff             # 48b call flush
+8a 48 08                   # 490 mov cl, [rax+8]
+80 f9 08                   # 493 cmp cl, 8
+74 2a                      # 496 je 4c2
+80 f9 06                   # 498 cmp cl, 6
+74 0f                      # 49b je 4ac
+80 f9 03                   # 49d cmp cl, 3
+74 4b                      # 4a0 je 4ed
+f6 c1 10                   # 4a2 test cl, 0x10
+75 0e                      # 4a5 jnz 4b5
+8b 00                      # 4a7 mov eax, [rax]     ; () #t #f
+66 ab                      # 4a9 stosw
+c3                         # 4ab ret
+8b 30                      # 4ac mov esi, [rax]     ; symbol
+0f b7 48 0a                # 4ae movzx ecx, word [rax+10]
+f3 a4                      # 4b2 rep movsb
+c3                         # 4b4 ret
+be 7d 01 40 00             # 4b5 mov esi, "#<procedure>"
+b9 0c 00 00 00             # 4ba mov ecx, 12
+f3 a4                      # 4bf rep movsb
+c3                         # 4c1 ret
+48 8b 00                   # 4c2 mov rax, [rax]     ; integer
+48 85 c0                   # 4c5 test rax, rax
+79 08                      # 4c8 jns 4d2
+c6 07 2d                   # 4ca mov byte [rdi], '-'
+ff c7                      # 4cd inc edi
+48 f7 d8                   # 4cf neg rax
+31 c9                      # 4d2 xor ecx, ecx
+be 0a 00 00 00             # 4d4 mov esi, 10
+31 d2                      # 4d9 xor edx, edx
+48 f7 f6                   # 4db div rsi
+52                         # 4de push rdx
+ff c1                      # 4df inc ecx
+48 85 c0                   # 4e1 test rax, rax
+75 f3                      # 4e4 jnz 4d9
+58                         # 4e6 pop rax
+04 30                      # 4e7 add al, '0'
+aa                         # 4e9 stosb
+e2 fa                      # 4ea loop 4e6
+c3                         # 4ec ret
+50                         # 4ed push rax            ; pair
+b0 28                      # 4ee mov al, '('
+aa                         # 4f0 stosb
+48 8b 04 24                # 4f1 mov rax, [rsp]
+8b 00                      # 4f5 mov eax, [rax]
+e8 87 ff ff ff             # 4f7 call print
+58                         # 4fc pop rax
+8b 40 04                   # 4fd mov eax, [rax+4]
+80 78 08 03                # 500 cmp byte [rax+8], 3
+75 06                      # 504 jne 50c
+50                         # 506 push rax
+b0 20                      # 507 mov al, ' '
+aa                         # 509 stosb
+eb e5                      # 50a jmp 4f1
+3d 78 00 40 00             # 50c cmp eax, NIL
+74 0f                      # 511 je 522
+50                         # 513 push rax
+b8 20 2e 20 00             # 514 mov eax, " . "
+ab                         # 519 stosd
+ff cf                      # 51a dec edi
+58                         # 51c pop rax
+e8 61 ff ff ff             # 51d call print
+b0 29                      # 522 mov al, ')'
+aa                         # 524 stosb
+c3                         # 525 ret
+
+# ==== lookup (526): esi = symbol -> eax = binding or the symbol; value at +12 ====
+89 e8                      # 526 mov eax, ebp
+85 c0                      # 528 test eax, eax
+74 09                      # 52a jz 535
+39 30                      # 52c cmp [rax], esi
+74 07                      # 52e je 537
+8b 40 04                   # 530 mov eax, [rax+4]
+eb f3                      # 533 jmp 528
+89 f0                      # 535 mov eax, esi
+c3                         # 537 ret
+
+# ==== eval (538): esi = expression, ebp = scope -> eax ====
+8a 4e 08                   # 538 mov cl, [rsi+8]
+80 f9 06                   # 53b cmp cl, 6
+74 08                      # 53e je 548
+80 f9 03                   # 540 cmp cl, 3
+74 14                      # 543 je 559
+89 f0                      # 545 mov eax, esi
+c3                         # 547 ret
+e8 d9 ff ff ff             # 548 call lookup
+8b 40 0c                   # 54d mov eax, [rax+12]
+85 c0                      # 550 test eax, eax
+0f 84 d6 fc ff ff          # 552 jz err
+c3                         # 558 ret
+8b 06                      # 559 mov eax, [rsi]
+8d 88 00 00 bd ff          # 55b lea ecx, [rax-HEAP]
+81 f9 90 00 00 00          # 561 cmp ecx, 9*16
+73 15                      # 567 jae 57e
+8b 76 04                   # 569 mov esi, [rsi+4]    ; special form: esi = its arguments
+c1 e9 03                   # 56c shr ecx, 3
+0f b7 89 86 00 40 00       # 56f movzx ecx, word [rcx+table]
+81 c1 00 00 40 00          # 576 add ecx, 0x400000
+ff e1                      # 57c jmp rcx
+
+# ---- call (57e): push the procedure, then each argument; ecx = count ----
+8b 46 04                   # 57e mov eax, [rsi+4]
+50                         # 581 push rax
+8b 36                      # 582 mov esi, [rsi]
+e8 af ff ff ff             # 584 call eval
+5e                         # 589 pop rsi
+50                         # 58a push rax
+31 c9                      # 58b xor ecx, ecx
+81 fe 78 00 40 00          # 58d cmp esi, NIL
+74 13                      # 593 je 5a8
+56                         # 595 push rsi
+51                         # 596 push rcx
+8b 36                      # 597 mov esi, [rsi]
+e8 9a ff ff ff             # 599 call eval
+59                         # 59e pop rcx
+5e                         # 59f pop rsi
+50                         # 5a0 push rax
+ff c1                      # 5a1 inc ecx
+8b 76 04                   # 5a3 mov esi, [rsi+4]
+eb e5                      # 5a6 jmp 58d
+# ---- apply (5a8): rdx = slot of the procedure, arguments at rdx-8, rdx-16 ... ----
+48 8d 14 cc                # 5a8 lea rdx, [rsp+rcx*8]
+8b 3a                      # 5ac mov edi, [rdx]
+8a 47 08                   # 5ae mov al, [rdi+8]
+3c 17                      # 5b1 cmp al, 0x17
+74 25                      # 5b3 je 5da
+3c 10                      # 5b5 cmp al, 0x10
+0f 85 71 fc ff ff          # 5b7 jne err
+8b 77 04                   # 5bd mov esi, [rdi+4]
+85 f6                      # 5c0 test esi, esi
+74 08                      # 5c2 jz 5cc
+39 ce                      # 5c4 cmp esi, ecx
+0f 85 62 fc ff ff          # 5c6 jne err
+52                         # 5cc push rdx
+8b 42 f8                   # 5cd mov eax, [rdx-8]
+8b 72 f0                   # 5d0 mov esi, [rdx-16]
+8b 3f                      # 5d3 mov edi, [rdi]
+ff d7                      # 5d5 call rdi
+5c                         # 5d7 pop rsp
+59                         # 5d8 pop rcx
+c3                         # 5d9 ret
+# ---- closure (5da) ----
+49 89 e0                   # 5da mov r8, rsp         ; address of the last argument
+55                         # 5dd push rbp
+52                         # 5de push rdx
+8b 6f 04                   # 5df mov ebp, [rdi+4]
+8b 37                      # 5e2 mov esi, [rdi]
+48 89 d7                   # 5e4 mov rdi, rdx
+81 fe 78 00 40 00          # 5e7 cmp esi, NIL
+74 1f                      # 5ed je 60e
+4c 39 c7                   # 5ef cmp rdi, r8
+0f 84 36 fc ff ff          # 5f2 je err              ; too few arguments
+48 83 ef 08                # 5f8 sub rdi, 8
+8b 06                      # 5fc mov eax, [rsi]
+89 e9                      # 5fe mov ecx, ebp
+8b 17                      # 600 mov edx, [rdi]
+e8 23 00 00 00             # 602 call mkenv
+89 c5                      # 607 mov ebp, eax
+8b 76 04                   # 609 mov esi, [rsi+4]
+eb d9                      # 60c jmp 5e7
+4c 39 c7                   # 60e cmp rdi, r8
+0f 85 17 fc ff ff          # 611 jne err             ; too many arguments
+5a                         # 617 pop rdx
+58                         # 618 pop rax             ; caller's scope
+48 89 d4                   # 619 mov rsp, rdx        ; drop the arguments, keep the closure
+50                         # 61c push rax
+8b 32                      # 61d mov esi, [rdx]
+8b 76 0c                   # 61f mov esi, [rsi+12]
+e8 3e 00 00 00             # 622 call begin
+5d                         # 627 pop rbp
+59                         # 628 pop rcx
+c3                         # 629 ret
+# ---- mkenv (62a): eax=symbol ecx=next edx=value ----
+e8 3e fc ff ff             # 62a call alloc
+c6 40 08 07                # 62f type = binding
+c3                         # 633 ret
+
+# ==== special forms: esi = arguments ====
+# quote (634)
+8b 06                      # 634 mov eax, [rsi]
+c3                         # 636 ret
+# if (637)
+56                         # 637 push rsi
+8b 36                      # 638 mov esi, [rsi]
+e8 f9 fe ff ff             # 63a call eval
+5e                         # 63f pop rsi
+8b 76 04                   # 640 mov esi, [rsi+4]
+3d 7c 00 40 00             # 643 cmp eax, F
+75 03                      # 648 jne 64d
+8b 76 04                   # 64a mov esi, [rsi+4]
+8b 36                      # 64d mov esi, [rsi]
+e9 e4 fe ff ff             # 64f jmp eval
+# lambda (654)
+8b 06                      # 654 mov eax, [rsi]
+8b 56 04                   # 656 mov edx, [rsi+4]
+89 e9                      # 659 mov ecx, ebp        ; mkclo: eax=params edx=bodies
+e8 0d fc ff ff             # 65b call alloc
+c6 40 08 17                # 660 type = closure
+c3                         # 664 ret
+# begin (665), also bodies of lambda and let
+56                         # 665 push rsi
+8b 36                      # 666 mov esi, [rsi]
+e8 cb fe ff ff             # 668 call eval
+5e                         # 66d pop rsi
+8b 76 04                   # 66e mov esi, [rsi+4]
+81 fe 78 00 40 00          # 671 cmp esi, NIL
+75 ec                      # 677 jne 665
+c3                         # 679 ret
+# and (67a)
+b8 7a 00 40 00             # 67a mov eax, T
+81 fe 78 00 40 00          # 67f cmp esi, NIL
+74 13                      # 685 je 69a
+56                         # 687 push rsi
+8b 36                      # 688 mov esi, [rsi]
+e8 a9 fe ff ff             # 68a call eval
+5e                         # 68f pop rsi
+8b 76 04                   # 690 mov esi, [rsi+4]
+3d 7c 00 40 00             # 693 cmp eax, F
+75 e5                      # 698 jne 67f
+c3                         # 69a ret
+# or (69b)
+b8 7c 00 40 00             # 69b mov eax, F
+81 fe 78 00 40 00          # 6a0 cmp esi, NIL
+74 13                      # 6a6 je 6bb
+56                         # 6a8 push rsi
+8b 36                      # 6a9 mov esi, [rsi]
+e8 88 fe ff ff             # 6ab call eval
+5e                         # 6b0 pop rsi
+8b 76 04                   # 6b1 mov esi, [rsi+4]
+3d 7c 00 40 00             # 6b4 cmp eax, F
+74 e5                      # 6b9 je 6a0
+c3                         # 6bb ret
+# set! (6bc)
+8b 06                      # 6bc mov eax, [rsi]
+50                         # 6be push rax
+8b 76 04                   # 6bf mov esi, [rsi+4]
+8b 36                      # 6c2 mov esi, [rsi]
+e8 6f fe ff ff             # 6c4 call eval
+5e                         # 6c9 pop rsi
+50                         # 6ca push rax
+e8 56 fe ff ff             # 6cb call lookup
+59                         # 6d0 pop rcx
+83 78 0c 00                # 6d1 cmp dword [rax+12], 0
+0f 84 53 fb ff ff          # 6d5 je err
+89 48 0c                   # 6db mov [rax+12], ecx
+89 c8                      # 6de mov eax, ecx
+c3                         # 6e0 ret
+# let (6e1): stack = form, new scope so far, current binding
+56                         # 6e1 push rsi
+55                         # 6e2 push rbp
+8b 36                      # 6e3 mov esi, [rsi]
+81 fe 78 00 40 00          # 6e5 cmp esi, NIL
+74 20                      # 6eb je 70d
+56                         # 6ed push rsi
+8b 36                      # 6ee mov esi, [rsi]
+8b 76 04                   # 6f0 mov esi, [rsi+4]
+8b 36                      # 6f3 mov esi, [rsi]
+e8 3e fe ff ff             # 6f5 call eval
+89 c2                      # 6fa mov edx, eax
+5e                         # 6fc pop rsi
+59                         # 6fd pop rcx
+8b 06                      # 6fe mov eax, [rsi]
+8b 00                      # 700 mov eax, [rax]
+e8 23 ff ff ff             # 702 call mkenv
+50                         # 707 push rax
+8b 76 04                   # 708 mov esi, [rsi+4]
+eb d8                      # 70b jmp 6e5
+58                         # 70d pop rax
+5e                         # 70e pop rsi
+55                         # 70f push rbp
+89 c5                      # 710 mov ebp, eax
+8b 76 04                   # 712 mov esi, [rsi+4]
+e8 4b ff ff ff             # 715 call begin
+5d                         # 71a pop rbp
+c3                         # 71b ret
+# define (71c)
+8b 06                      # 71c mov eax, [rsi]
+8b 76 04                   # 71e mov esi, [rsi+4]
+80 78 08 03                # 721 cmp byte [rax+8], 3
+74 0d                      # 725 je 734
+50                         # 727 push rax
+8b 36                      # 728 mov esi, [rsi]
+e8 09 fe ff ff             # 72a call eval
+59                         # 72f pop rcx
+89 41 0c                   # 730 mov [rcx+12], eax
+c3                         # 733 ret
+8b 38                      # 734 mov edi, [rax]      ; name
+8b 40 04                   # 736 mov eax, [rax+4]    ; parameters
+89 f2                      # 739 mov edx, esi        ; bodies
+e8 19 ff ff ff             # 73b call mkclo (659)
+89 47 0c                   # 740 mov [rdi+12], eax
+c3                         # 743 ret
+
+# ==== built-ins: eax=arg1 esi=arg2 ecx=count rdx=slot above arg1 ====
+# + (744)
+31 ff                      # 744 xor edi, edi
+ff c9                      # 746 dec ecx
+78 45                      # 748 js 78f
+e8 48 00 00 00             # 74a call next (797)
+48 03 3e                   # 74f add rdi, [rsi]
+eb f2                      # 752 jmp 746
+# * (754)
+bf 01 00 00 00             # 754 mov edi, 1
+ff c9                      # 759 dec ecx
+78 32                      # 75b js 78f
+e8 35 00 00 00             # 75d call next
+48 0f af 3e                # 762 imul rdi, [rsi]
+eb f1                      # 766 jmp 759
+# - (768)
+ff c9                      # 768 dec ecx
+0f 88 be fa ff ff          # 76a js err
+e8 22 00 00 00             # 770 call next
+48 8b 3e                   # 775 mov rdi, [rsi]
+85 c9                      # 778 test ecx, ecx
+75 05                      # 77a jne 781
+48 f7 df                   # 77c neg rdi
+eb 0e                      # 77f jmp 78f
+ff c9                      # 781 dec ecx
+78 0a                      # 783 js 78f
+e8 0d 00 00 00             # 785 call next
+48 2b 3e                   # 78a sub rdi, [rsi]
+eb f2                      # 78d jmp 781
+48 89 f8                   # 78f mov rax, rdi
+e9 f6 fa ff ff             # 792 jmp mkint
+# next (797): next argument in esi, must be an int
+48 83 ea 08                # 797 sub rdx, 8
+8b 32                      # 79b mov esi, [rdx]
+80 7e 08 08                # 79d cmp byte [rsi+8], 8
+0f 85 87 fa ff ff          # 7a1 jne err
+c3                         # 7a7 ret
+# list (7a8): from the last argument up
+48 f7 d9                   # 7a8 neg rcx
+48 8d 3c ca                # 7ab lea rdi, [rdx+rcx*8]
+b8 78 00 40 00             # 7af mov eax, NIL
+48 39 d7                   # 7b4 cmp rdi, rdx
+74 0f                      # 7b7 je 7c8
+89 c1                      # 7b9 mov ecx, eax
+8b 07                      # 7bb mov eax, [rdi]
+e8 dc fa ff ff             # 7bd call cons
+48 83 c7 08                # 7c2 add rdi, 8
+eb ec                      # 7c6 jmp 7b4
+c3                         # 7c8 ret
+# chk2 (7c9): two ints -> rax, rsi, flags of rax ? rsi
+80 78 08 08                # 7c9 cmp byte [rax+8], 8
+75 10                      # 7cd jne 7df
+80 7e 08 08                # 7cf cmp byte [rsi+8], 8
+75 0a                      # 7d3 jne 7df
+48 8b 00                   # 7d5 mov rax, [rax]
+48 8b 36                   # 7d8 mov rsi, [rsi]
+48 39 f0                   # 7db cmp rax, rsi
+c3                         # 7de ret
+e9 4a fa ff ff             # 7df jmp err
+# div (7e4)
+e8 e0 ff ff ff             # 7e4 call chk2
+48 85 f6                   # 7e9 test rsi, rsi
+74 f1                      # 7ec jz 7df
+48 99                      # 7ee cqo
+48 f7 fe                   # 7f0 idiv rsi
+c3                         # 7f3 ret
+# quotient (7f4)
+e8 eb ff ff ff             # 7f4 call div
+e9 8f fa ff ff             # 7f9 jmp mkint
+# remainder (7fe)
+e8 e1 ff ff ff             # 7fe call div
+48 89 d0                   # 803 mov rax, rdx
+e9 82 fa ff ff             # 806 jmp mkint
+# < (80b)
+e8 b9 ff ff ff             # 80b call chk2
+7c 6d                      # 810 jl yes (87f)
+eb 63                      # 812 jmp no (877)
+# > (814)
+e8 b0 ff ff ff             # 814 call chk2
+7f 64                      # 819 jg yes
+eb 5a                      # 81b jmp no
+# = (81d)
+e8 a7 ff ff ff             # 81d call chk2
+74 5b                      # 822 je yes
+eb 51                      # 824 jmp no
+# <= (826)
+e8 9e ff ff ff             # 826 call chk2
+7e 52                      # 82b jle yes
+eb 48                      # 82d jmp no
+# >= (82f)
+e8 95 ff ff ff             # 82f call chk2
+7d 49                      # 834 jge yes
+eb 3f                      # 836 jmp no
+# eq? (838)
+39 f0                      # 838 cmp eax, esi
+74 43                      # 83a je yes
+8a 48 08                   # 83c mov cl, [rax+8]
+80 f9 08                   # 83f cmp cl, 8
+75 33                      # 842 jne no
+38 4e 08                   # 844 cmp [rsi+8], cl
+75 2e                      # 847 jne no
+48 8b 00                   # 849 mov rax, [rax]
+48 3b 06                   # 84c cmp rax, [rsi]
+eb 2c                      # 84f jmp tst (87d)
+# null? (851)
+3d 78 00 40 00             # 851 cmp eax, NIL
+eb 25                      # 856 jmp tst
+# not (858)
+3d 7c 00 40 00             # 858 cmp eax, F
+eb 1e                      # 85d jmp tst
+# pair? (85f)
+80 78 08 03                # 85f cmp byte [rax+8], 3
+eb 18                      # 863 jmp tst
+# number? (865)
+80 78 08 08                # 865 cmp byte [rax+8], 8
+eb 12                      # 869 jmp tst
+# symbol? (86b)
+80 78 08 06                # 86b cmp byte [rax+8], 6
+eb 0c                      # 86f jmp tst
+# procedure? (871)
+f6 40 08 10                # 871 test byte [rax+8], 0x10
+75 08                      # 875 jnz yes
+b8 7c 00 40 00             # 877 no: mov eax, F
+c3                         # 87c ret
+75 f8                      # 87d tst: jne no
+b8 7a 00 40 00             # 87f yes: mov eax, T
+c3                         # 884 ret
+# cons (885)
+89 f1                      # 885 mov ecx, esi
+e9 12 fa ff ff             # 887 jmp cons
+# car (88c)
+80 78 08 03                # 88c cmp byte [rax+8], 3
+0f 85 98 f9 ff ff          # 890 jne err
+8b 00                      # 896 mov eax, [rax]
+c3                         # 898 ret
+# cdr (899)
+80 78 08 03                # 899 cmp byte [rax+8], 3
+0f 85 8b f9 ff ff          # 89d jne err
+8b 40 04                   # 8a3 mov eax, [rax+4]
+c3                         # 8a6 ret
+# end: 0x8a7 = 2215 bytes
