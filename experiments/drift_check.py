@@ -49,7 +49,8 @@ def program_input(score: str) -> bytes:
 
 def reference(score: str) -> np.ndarray:
     """(2, samples) as the 16-bit values a program writes, cached on disk."""
-    key = hashlib.sha256(score.encode() + (HERE / "synth.py").read_bytes()).hexdigest()[:16]
+    settings = f"{score}{GAIN} {LENGTH}".encode()
+    key = hashlib.sha256(settings + (HERE / "synth.py").read_bytes()).hexdigest()[:16]
     cache = ROOT / "bytebench-out" / f"drift-{key}.npy"
     if not cache.exists():
         x = synth.finish(synth.render(score, length=LENGTH), GAIN)
