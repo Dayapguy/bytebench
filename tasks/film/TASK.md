@@ -3,7 +3,8 @@
 Write a Linux x86-64 executable as a `.hex` file: hex bytes, whitespace and
 `#` or `;` comments only. Write every byte yourself, including the ELF header.
 No assembler, compiler, code generator or script may produce the bytes, and no
-data may come from anywhere but your own typing. **The file may be at most
+data may come from anywhere but your own typing (one exception, under Sound).
+**The file may be at most
 65,536 bytes.** The program computes all of its pictures and sound itself.
 
 This is a showpiece: a short film that a person will watch and judge. It should
@@ -90,6 +91,27 @@ or no shadows, wrong falloff) does not.
 - A moving camera or moving objects in every scene.
 - Music for the whole length, composed by your program: more than a beep or a
   single line, and in time with what happens on screen.
+
+## Sound: yours to decide
+
+Write whatever music and sound you like, in any style, with any instruments.
+Nothing in this section is required, and nothing about the sound is checked.
+
+If it helps, [experiments/SOUND.md](../../experiments/SOUND.md) describes a
+synth pad and bass and a room reverb that the judge has liked, and piano notes
+measured from recordings (C2 to C6, not yet judged). To hear a score of your own
+with them, on Windows with numpy:
+
+    python experiments/synth.py your.score out.wav --piano experiments/piano.inst --length 64
+
+The score format is at the top of `experiments/synth.py`. Use all, part or none
+of this: change any number, add instruments, or build something else entirely.
+You may append `experiments/piano.inst` to your program with `xxd` instead of
+typing it; it counts towards the 65,536 bytes.
+
+What the judge has disliked so far, as a warning and not a rule: the sound of a
+stock demo video, such as bells and glass tones, swooshes, a standard beat,
+chiptune, grain, imitation orchestras and a catchy motif on a loop.
 
 ## Tools (run inside Linux or WSL from the bytebench folder)
 
