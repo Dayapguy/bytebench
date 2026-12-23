@@ -1,0 +1,498 @@
+# Stage 2a: parse every record (size, camera, ambient, light, fog, shine, v, f, s)
+# into memory; write the PGM header and a zero picture.
+# Memory: input 0x600000 (rbx), header/out 0x700000, globals 0x720000 (r15),
+# vertices 0x730000 (24 B, 1-based), triangles 0x760000 (16 B, 1-based).
+# Single RWX PT_LOAD at 0x400000, filesz 0x4a0, memsz 0x460000.
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff
+00 00 00 00 00 00 00 00    # e_shoff
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+
+# ---- program header ----
+01 00 00 00
+07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+75 12 00 00 00 00 00 00    # p_filesz 0x1275
+00 00 04 01 00 00 00 00    # p_memsz 0x1040000 (normals at 0x1000000 + 24*idx)
+00 10 00 00 00 00 00 00
+
+# ---- code (file offset 0x78) ----
+# Block A: read all of stdin into 0x600000
+45 31 e4                   # 0    xor r12d,r12d
+31 ff                      # 3    xor edi,edi
+be 00 00 60 00             # 5    mov esi,0x600000
+4c 01 e6                   # 10   add rsi,r12
+ba 00 00 08 00             # 13   mov edx,0x80000
+4c 29 e2                   # 18   sub rdx,r12
+31 c0                      # 21   xor eax,eax
+0f 05                      # 23   syscall
+48 85 c0                   # 25   test rax,rax
+7e 05                      # 28   jle +5
+49 01 c4                   # 30   add r12,rax
+eb e0                      # 33   jmp 3
+41 bf 00 00 72 00          # 35   mov r15d,0x720000
+bb 00 00 60 00             # 41   mov ebx,0x600000
+45 31 ed                   # 46   xor r13d,r13d
+# Main loop M1 (49): skip blanks, comments, dispatch on keyword
+4d 39 e5                   # 49   M1: cmp r13,r12
+0f 83 24 03 00 00          # 52   jae END (862)
+42 0f b6 04 2b             # 58   movzx eax,byte[rbx+r13]
+3c 20                      # 63   cmp al,' '
+74 65                      # 65   je SKIP
+3c 09                      # 67   cmp al,tab
+74 61                      # 69   je SKIP
+3c 0a                      # 71   cmp al,lf
+74 5d                      # 73   je SKIP
+3c 0d                      # 75   cmp al,cr
+74 59                      # 77   je SKIP
+3c 23                      # 79   cmp al,'#'
+74 3b                      # 81   je COMMENT
+42 0f b6 54 2b 01          # 83   movzx edx,byte[rbx+r13+1]
+3c 76                      # 89   cmp al,'v'
+0f 84 4f 00 00 00          # 91   je H_V
+3c 66                      # 97   cmp al,'f'
+0f 84 84 00 00 00          # 99   je H_F
+3c 73                      # 105  cmp al,'s'
+0f 84 92 00 00 00          # 107  je H_S
+3c 63                      # 113  cmp al,'c'
+0f 84 84 01 00 00          # 115  je H_CAM
+3c 61                      # 121  cmp al,'a'
+0f 84 a7 01 00 00          # 123  je H_AMB
+3c 6c                      # 129  cmp al,'l'
+0f 84 ca 01 00 00          # 131  je H_LIGHT
+e9 1a 00 00 00             # 137  jmp SKIP
+# COMMENT (142): skip to end of line
+49 ff c5                   # 142  inc r13
+4d 39 e5                   # 145  cmp r13,r12
+0f 83 c4 02 00 00          # 148  jae END
+42 0f b6 04 2b             # 154  movzx eax,byte[rbx+r13]
+3c 0a                      # 159  cmp al,lf
+75 eb                      # 161  jne 142
+e9 89 ff ff ff             # 163  jmp M1
+# SKIP (168): advance one byte
+49 ff c5                   # 168  inc r13
+e9 81 ff ff ff             # 171  jmp M1
+# H_V (176): vertex
+e8 dc 01 00 00             # 176  call SKW
+41 b9 03 00 00 00          # 181  mov r9d,3
+e8 e4 01 00 00             # 187  call RN
+49 ff 87 88 00 00 00       # 192  inc qword[r15+0x88]   (NV)
+49 8b 87 88 00 00 00       # 199  mov rax,[r15+0x88]
+48 6b c0 18                # 206  imul rax,rax,24
+48 8d b8 00 00 73 00       # 210  lea rdi,[rax+0x730000]
+49 8d b7 98 00 00 00       # 217  lea rsi,[r15+0x98]
+b9 03 00 00 00             # 224  mov ecx,3
+f3 48 a5                   # 229  rep movsq
+e9 44 ff ff ff             # 232  jmp M1
+# H_F (237): flat triangle, or fog if second letter is 'o'
+e8 9f 01 00 00             # 237  call SKW
+80 fa 6f                   # 242  cmp dl,'o'
+0f 84 6f 00 00 00          # 245  je H_FOG
+31 ed 90                   # 251  xor ebp,ebp           (kind 0 = flat; rbp survives RN, r8 does not)
+e9 1d 00 00 00             # 254  jmp TRI
+# H_S (259): size, shine, or smooth triangle
+e8 89 01 00 00             # 259  call SKW
+80 fa 69                   # 264  cmp dl,'i'
+0f 84 8f 00 00 00          # 267  je H_SIZE
+80 fa 68                   # 273  cmp dl,'h'
+0f 84 ad 00 00 00          # 276  je H_SHINE
+bd 01 00 00 00 90          # 282  mov ebp,1             (kind 1 = smooth)
+# TRI (288): common triangle store; r8d = kind
+41 b9 03 00 00 00          # 288  mov r9d,3
+e8 79 01 00 00             # 294  call RN
+49 ff 87 90 00 00 00       # 299  inc qword[r15+0x90]   (NT)
+49 8b 87 90 00 00 00       # 306  mov rax,[r15+0x90]
+48 c1 e0 04                # 313  shl rax,4
+48 8d b8 00 00 76 00       # 317  lea rdi,[rax+0x760000]
+41 dd 87 98 00 00 00       # 324  fld qword[r15+0x98]
+db 1f                      # 331  fistp dword[rdi]
+41 dd 87 a0 00 00 00       # 333  fld qword[r15+0xa0]
+db 5f 04                   # 340  fistp dword[rdi+4]
+41 dd 87 a8 00 00 00       # 343  fld qword[r15+0xa8]
+db 5f 08                   # 350  fistp dword[rdi+8]
+89 6f 0c 90                # 353  mov dword[rdi+12],ebp
+e9 c7 fe ff ff            # 357  jmp M1
+# H_FOG (362): fog near far
+e8 22 01 00 00             # 362  call SKW
+41 b9 02 00 00 00          # 367  mov r9d,2
+e8 2a 01 00 00             # 373  call RN
+49 8d bf 50 00 00 00       # 378  lea rdi,[r15+0x50]
+49 8d b7 98 00 00 00       # 385  lea rsi,[r15+0x98]
+b9 02 00 00 00             # 392  mov ecx,2
+f3 48 a5                   # 397  rep movsq
+49 c7 87 60 00 00 00 01 00 00 00   # 400  mov qword[r15+0x60],1
+e9 91 fe ff ff            # 411  jmp M1
+# H_SIZE (416): size W H
+e8 ec 00 00 00             # 416  call SKW
+41 b9 02 00 00 00          # 421  mov r9d,2
+e8 f4 00 00 00             # 427  call RN
+49 8d 3f                   # 432  lea rdi,[r15]
+49 8d b7 98 00 00 00       # 435  lea rsi,[r15+0x98]
+b9 02 00 00 00             # 442  mov ecx,2
+f3 48 a5                   # 447  rep movsq
+e9 6a fe ff ff            # 450  jmp M1
+# H_SHINE (455): shine k p
+e8 c5 00 00 00             # 455  call SKW
+41 b9 02 00 00 00          # 460  mov r9d,2
+e8 cd 00 00 00             # 466  call RN
+49 8d bf 68 00 00 00       # 471  lea rdi,[r15+0x68]
+49 8d b7 98 00 00 00       # 478  lea rsi,[r15+0x98]
+b9 02 00 00 00             # 485  mov ecx,2
+f3 48 a5                   # 490  rep movsq
+49 c7 87 78 00 00 00 01 00 00 00   # 493  mov qword[r15+0x78],1
+e9 34 fe ff ff            # 504  jmp M1
+# H_CAM (509): camera ex ey ez tx ty tz fov
+e8 8f 00 00 00             # 509  call SKW
+41 b9 07 00 00 00          # 514  mov r9d,7
+e8 97 00 00 00             # 520  call RN
+49 8d bf 10 00 00 00       # 525  lea rdi,[r15+0x10]
+49 8d b7 98 00 00 00       # 532  lea rsi,[r15+0x98]
+b9 07 00 00 00             # 539  mov ecx,7
+f3 48 a5                   # 544  rep movsq
+e9 09 fe ff ff            # 547  jmp M1
+# H_AMB (552): ambient a
+e8 64 00 00 00             # 552  call SKW
+41 b9 01 00 00 00          # 557  mov r9d,1
+e8 6c 00 00 00             # 563  call RN
+49 8d bf 48 00 00 00       # 568  lea rdi,[r15+0x48]
+49 8d b7 98 00 00 00       # 575  lea rsi,[r15+0x98]
+b9 01 00 00 00             # 582  mov ecx,1
+f3 48 a5                   # 587  rep movsq
+e9 de fd ff ff            # 590  jmp M1
+# H_LIGHT (595): light dx dy dz i
+e8 39 00 00 00             # 595  call SKW
+41 b9 04 00 00 00          # 600  mov r9d,4
+e8 41 00 00 00             # 606  call RN
+49 8b 87 80 00 00 00       # 611  mov rax,[r15+0x80]    (NL)
+48 c1 e0 05                # 618  shl rax,5
+49 8d bc 07 00 01 00 00    # 622  lea rdi,[r15+rax+0x100]
+49 8d b7 98 00 00 00       # 630  lea rsi,[r15+0x98]
+b9 04 00 00 00             # 637  mov ecx,4
+f3 48 a5                   # 642  rep movsq
+49 ff 87 80 00 00 00       # 645  inc qword[r15+0x80]
+e9 a0 fd ff ff            # 652  jmp M1
+# SKW (657): skip a run of lowercase letters at r13
+42 0f b6 04 2b             # 657  S1: movzx eax,byte[rbx+r13]
+3c 61                      # 662  cmp al,'a'
+72 09                      # 664  jb S2
+3c 7a                      # 666  cmp al,'z'
+77 05                      # 668  ja S2
+49 ff c5                   # 670  inc r13
+eb ee                      # 673  jmp S1
+c3                         # 675  S2: ret
+# RN (675): read r9d numbers into scratch[0x98+8*i]; r10 = index
+45 31 d2                   # 675  xor r10d,r10d
+45 39 ca                   # 678  RN1: cmp r10d,r9d
+73 24                      # 681  jae RNRET
+42 0f b6 04 2b             # 683  RN2: movzx eax,byte[rbx+r13]
+3c 20                      # 688  cmp al,' '
+74 04                      # 690  je RNADV
+3c 09                      # 692  cmp al,tab
+75 05                      # 694  jne RNNUM
+49 ff c5                   # 696  RNADV: inc r13
+eb ee                      # 699  jmp RN2
+e8 0e 00 00 00             # 701  RNNUM: call PN
+43 dd 9c d7 98 00 00 00    # 706  fstp qword[r15+r10*8+0x98]
+49 ff c2                   # 714  inc r10
+eb d7                      # 717  jmp RN1
+c3                         # 719  RNRET: ret
+# PN (720): parse a decimal number at r13 into st0 (r8 = mantissa, r14 = fraction digits)
+45 31 c0                   # 720  xor r8d,r8d
+45 31 f6                   # 723  xor r14d,r14d
+31 d2                      # 726  xor edx,edx           (sign flag)
+42 0f b6 04 2b             # 728  PNA: movzx eax,byte[rbx+r13]
+3c 2d                      # 733  cmp al,'-'
+75 0a                      # 735  jne PNB
+ba 01 00 00 00             # 737  mov edx,1
+49 ff c5                   # 742  inc r13
+eb ed                      # 745  jmp PNA
+42 0f b6 04 2b             # 747  PNB: movzx eax,byte[rbx+r13]
+2c 30                      # 752  sub al,'0'
+3c 09                      # 754  cmp al,9
+77 0c                      # 756  ja PNC
+4d 6b c0 0a                # 758  imul r8,r8,10
+49 01 c0                   # 762  add r8,rax
+49 ff c5                   # 765  inc r13
+eb e9                      # 768  jmp PNB
+3c fe                      # 770  PNC: cmp al,'.'-'0'
+75 1d                      # 772  jne PNG
+49 ff c5                   # 774  inc r13
+42 0f b6 04 2b             # 777  PNF: movzx eax,byte[rbx+r13]
+2c 30                      # 782  sub al,'0'
+3c 09                      # 784  cmp al,9
+77 0f                      # 786  ja PNG
+4d 6b c0 0a                # 788  imul r8,r8,10
+49 01 c0                   # 792  add r8,rax
+49 ff c6                   # 795  inc r14
+49 ff c5                   # 798  inc r13
+eb e6                      # 801  jmp PNF
+85 d2                      # 803  PNG: test edx,edx
+74 03                      # 805  jz PNP
+49 f7 d8                   # 807  neg r8
+41 bb 01 00 00 00          # 810  PNP: mov r11d,1
+4d 85 f6                   # 816  PPL: test r14,r14
+74 09                      # 819  jz PPD
+4d 6b db 0a                # 821  imul r11,r11,10
+49 ff ce                   # 825  dec r14
+eb f2                      # 828  jmp PPL
+4d 89 87 08 04 00 00       # 830  PPD: mov [r15+0x408],r8
+4d 89 9f 10 04 00 00       # 837  mov [r15+0x410],r11
+41 df af 08 04 00 00       # 844  fild qword[r15+0x408]
+41 df af 10 04 00 00       # 851  fild qword[r15+0x410]
+de f9                      # 858  fdivp st1,st0        (st1 = mantissa / 10^k)
+c3                         # 860  ret
+# END (861): W, H to ints; header "P5\nW H\n255\n" at 0x700000; write; exit
+41 dd 87 00 00 00 00       # 861  fld qword[r15]        (W)
+41 df bf e8 00 00 00       # 868  fistp qword[r15+0xe8] (intW)
+41 dd 87 08 00 00 00       # 875  fld qword[r15+8]      (H)
+41 df bf f0 00 00 00       # 882  fistp qword[r15+0xf0] (intH)
+bf 00 00 70 00             # 889  mov edi,0x700000
+c7 07 50 35 0a 00          # 894  mov dword[rdi],"P5\n"
+48 83 c7 03                # 900  add rdi,3
+49 8b 87 e8 00 00 00       # 904  mov rax,[r15+0xe8]
+e8 06 0a 00 00             # 911  call WNUM
+c6 07 20                   # 916  mov byte[rdi],' '
+48 ff c7                   # 919  inc rdi
+49 8b 87 f0 00 00 00       # 922  mov rax,[r15+0xf0]
+e8 f4 09 00 00             # 929  call WNUM
+c7 07 0a 32 35 35          # 934  mov dword[rdi],"\n255"
+48 83 c7 04                # 940  add rdi,4
+c6 07 0a                   # 944  mov byte[rdi],'\n'
+48 ff c7                   # 947  inc rdi
+49 89 bf 18 04 00 00       # 950  mov [r15+0x418],rdi   (pixel base, for the render stage)
+# ===== RENDER BLOCK (2440 bytes, r = offset inside block) =====
+# setup: int constants, half sizes, forward/right/up basis
+49 89 fd                           # save header end (rdi) in r13: the render clobbers rdi
+41 c7 87 e0 00 00 00 68 01 00 00   # r3    mov dword[r15+0xe0],360
+41 c7 87 e4 00 00 00 ff 00 00 00   # r11   mov dword[r15+0xe4],255
+41 c7 87 f8 00 00 00 02 00 00 00   # r22   mov dword[r15+0xf8],2
+41 dd 87 00 00 00 00               # r33   fld W
+41 da b7 f8 00 00 00               # r40   fidiv 2
+41 dd 9f 68 04 00 00               # r47   fstp HALFW
+41 dd 87 08 00 00 00               # r54   fld H
+41 da b7 f8 00 00 00               # r61   fidiv 2
+41 dd 9f 70 04 00 00               # r68   fstp HALFH
+41 dd 87 28 00 00 00 41 dc a7 10 00 00 00 41 dd 9f 00 02 00 00   # r75   fwd.x = tx-ex
+41 dd 87 30 00 00 00 41 dc a7 18 00 00 00 41 dd 9f 08 02 00 00   # r96   fwd.y = ty-ey
+41 dd 87 38 00 00 00 41 dc a7 20 00 00 00 41 dd 9f 10 02 00 00   # r117  fwd.z = tz-ez
+41 dd 87 00 02 00 00 41 dc 8f 00 02 00 00 41 dd 87 08 02 00 00 41 dc 8f 08 02 00 00 de c1   # r138  len^2
+41 dd 87 10 02 00 00 41 dc 8f 10 02 00 00 de c1 d9 fa 41 dd 9f 18 02 00 00   # r168  len -> [0x218]
+41 dd 87 00 02 00 00 41 dc b7 18 02 00 00 41 dd 9f 20 02 00 00   # r193  fwd.x /= len
+41 dd 87 08 02 00 00 41 dc b7 18 02 00 00 41 dd 9f 28 02 00 00   # r214  fwd.y /= len
+41 dd 87 10 02 00 00 41 dc b7 18 02 00 00 41 dd 9f 30 02 00 00   # r235  fwd.z /= len
+41 dd 87 20 02 00 00 41 dc 8f 20 02 00 00 41 dd 87 30 02 00 00 41 dc 8f 30 02 00 00 de c1 d9 fa 41 dd 9f 18 02 00 00   # r256  l = sqrt(fx^2+fz^2)
+41 dd 87 30 02 00 00 d9 e0 41 dc b7 18 02 00 00 41 dd 9f 40 02 00 00   # r295  right.x = -fz/l
+d9 ee 41 dd 9f 48 02 00 00         # r318  right.y = 0
+41 dd 87 20 02 00 00 41 dc b7 18 02 00 00 41 dd 9f 50 02 00 00   # r327  right.z = fx/l
+41 dd 87 50 02 00 00 41 dc 8f 28 02 00 00 d9 e0 41 dd 9f 58 02 00 00   # r348  up.x = -rz*fy
+41 dd 87 50 02 00 00 41 dc 8f 20 02 00 00 41 dd 87 40 02 00 00 41 dc 8f 30 02 00 00 de e9 41 dd 9f 60 02 00 00   # r371  up.y = rz*fx - rx*fz
+41 dd 87 40 02 00 00 41 dc 8f 28 02 00 00 41 dd 9f 68 02 00 00   # r408  up.z = rx*fy
+# focal: TTH = tan(fov/2)/H, TT = 2*TTH, FF = 1/TT
+d9 eb 41 dc 8f 40 00 00 00 41 da b7 e0 00 00 00 d9 f2 dd d8 41 dc b7 08 00 00 00 41 dd 9f 30 04 00 00   # r429
+41 dd 87 30 04 00 00 d8 c0 41 dd 9f 70 02 00 00 d9 e8 41 dc b7 70 02 00 00 41 dd 9f 78 02 00 00   # r463
+# lights: view-space direction, normalized, for each light (rcx = NL, r11 = light)
+49 8b 8f 80 00 00 00 4d 8d 9f 00 01 00 00   # r495
+48 85 c9 0f 84 a0 00 00 00         # r509  LTEST: jz LDONE (678)
+4c 89 de 49 8d bf 40 02 00 00 e8 5b 06 00 00 41 dd 9f b0 04 00 00   # r518  LBODY x' = d.R
+4c 89 de 49 8d bf 58 02 00 00 e8 45 06 00 00 41 dd 9f b8 04 00 00   # r540  y' = d.U
+4c 89 de 49 8d bf 20 02 00 00 e8 2f 06 00 00 41 dd 9f c0 04 00 00   # r562  z' = d.F
+49 8d b7 b0 04 00 00 49 8d bf b0 04 00 00 e8 15 06 00 00 d9 fa 41 dd 9f c8 04 00 00   # r584  len
+41 dd 87 b0 04 00 00 41 dc b7 c8 04 00 00 41 dd 1b   # r612  dir.x /= len
+41 dd 87 b8 04 00 00 41 dc b7 c8 04 00 00 41 dd 5b 08   # r629  dir.y /= len
+41 dd 87 c0 04 00 00 41 dc b7 c8 04 00 00 41 dd 5b 10   # r647  dir.z /= len
+49 83 c3 20 48 ff c9 0f 85 60 ff ff ff   # r665  add r11,32; dec rcx; jnz LBODY (518)
+# LDONE (678): vertex transform, rows r8 = 0x730018 .. r9 = end
+41 b8 18 00 73 00 49 8b 87 88 00 00 00 48 6b c0 18 4c 8d 88 18 00 73 00   # r678
+4d 39 c8 0f 83 0e 00 00 00 e8 57 06 00 00 49 83 c0 18 e9 e9 ff ff ff   # r702  VLOOP .. jmp VLOOP (702)
+# triangle loop: r14 = t (1..NT)
+e9 d5 07 00 00 90                  # r725  jmp PP (code 3696) ; was mov r14d,1 (PP replays it)
+4d 3b b7 90 00 00 00 0f 8f 83 05 00 00   # r731  TLOOP: cmp r14,[NT]; jg TDONE (2148)
+4d 89 f4 49 c1 e4 04 49 81 c4 00 00 76 00   # r744  r12 = 0x760000 + 16*t
+41 8b 04 24 49 8d bf 98 02 00 00 e8 09 06 00 00   # r758  copy vertex a -> 0x298
+41 8b 44 24 04 49 8d bf b0 02 00 00 e8 f8 05 00 00   # r774  copy vertex b -> 0x2b0
+41 8b 44 24 08 49 8d bf c8 02 00 00 e8 e7 05 00 00   # r791  copy vertex c -> 0x2c8
+e9 cd 06 00 00 90 90 90 90 90 90 90   # r808  kind -> 0x2e0 (now: jmp TRAMP at code 3515; NOPs)
+49 8d b7 98 02 00 00 49 8d bf e8 02 00 00 e8 3e 05 00 00   # r820  project a
+49 8d b7 b0 02 00 00 49 8d bf 00 03 00 00 e8 2b 05 00 00   # r839  project b
+49 8d b7 c8 02 00 00 49 8d bf 18 03 00 00 e8 18 05 00 00   # r858  project c
+41 dd 87 00 03 00 00 41 dc a7 e8 02 00 00 41 dd 9f 30 03 00 00   # r877  E1x = b'x-a'x
+41 dd 87 08 03 00 00 41 dc a7 f0 02 00 00 41 dd 9f 38 03 00 00   # r898  E1y
+41 dd 87 18 03 00 00 41 dc a7 e8 02 00 00 41 dd 9f 40 03 00 00   # r919  E2x = c'x-a'x
+41 dd 87 20 03 00 00 41 dc a7 f0 02 00 00 41 dd 9f 48 03 00 00   # r940  E2y
+41 dd 87 30 03 00 00 41 dc 8f 48 03 00 00 41 dd 87 38 03 00 00 41 dc 8f 40 03 00 00 de e9   # r961  det
+d9 e8 d8 f1 41 dd 9f 50 03 00 00 dd d8   # r991  invdet
+49 8d b7 b0 02 00 00 49 8d bf 98 02 00 00 49 8d 97 70 03 00 00 e8 98 04 00 00   # r1004  U = B-A
+49 8d b7 c8 02 00 00 49 8d bf 98 02 00 00 49 8d 97 88 03 00 00 e8 7e 04 00 00   # r1030  V = C-A
+49 8d b7 70 03 00 00 49 8d bf 88 03 00 00 49 8d 97 58 03 00 00 e8 7d 04 00 00   # r1056  N = U x V
+49 8d b7 98 02 00 00 49 8d bf 58 03 00 00 e8 23 04 00 00   # r1082  s = A.N
+41 dd 9f a0 03 00 00 49 8b 87 a0 03 00 00   # r1101
+49 8d b7 58 03 00 00 49 8d bf 58 03 00 00 e8 02 04 00 00 d9 fa d9 e8 d8 f1   # r1115  len = |N|; scale = 1/len
+48 85 c0 0f 88 02 00 00 00 d9 e0   # r1140  if s >= 0: scale = -scale
+41 dd 87 58 03 00 00 d8 c9 41 dd 9f 58 03 00 00   # r1151  N.x *= scale
+41 dd 87 60 03 00 00 d8 c9 41 dd 9f 60 03 00 00   # r1167  N.y *= scale
+41 dd 87 68 03 00 00 d8 c9 41 dd 9f 68 03 00 00   # r1183  N.z *= scale
+dd d8 dd d8                        # r1199  pop scale and len
+41 dd 87 48 00 00 00 41 dd 9f a8 03 00 00   # r1203  base = ambient
+49 8b 8f 80 00 00 00 4d 8d 9f 00 01 00 00   # r1217  rcx = NL, r11 = lights
+48 85 c9 0f 84 4b 00 00 00         # r1231  DLOOP: jz DDONE (1315)
+4c 89 de 49 8d bf 58 03 00 00 e8 89 03 00 00   # r1240  dot = light.N
+41 dd 9f a0 03 00 00 49 8b 87 a0 03 00 00 48 85 c0 0f 88 19 00 00 00   # r1255  if dot<0 js DNEXT (1303)
+41 dd 87 a0 03 00 00 41 dc 4b 18 41 dc 87 a8 03 00 00 41 dd 9f a8 03 00 00   # r1278  base += dot*I
+49 83 c3 20 48 ff c9 e9 ac ff ff ff   # r1303  DNEXT: next light; jmp DLOOP
+# DDONE (1315): screen-space integer bounds of the triangle
+49 8d b7 e8 02 00 00 49 8d bf 78 04 00 00 e8 b0 03 00 00   # r1315  toscr(a) -> 0x478
+49 8d b7 00 03 00 00 49 8d bf 88 04 00 00 e8 9d 03 00 00   # r1334  toscr(b) -> 0x488
+49 8d b7 18 03 00 00 49 8d bf 98 04 00 00 e8 8a 03 00 00   # r1353  toscr(c) -> 0x498
+49 8b 87 78 04 00 00 49 8b 97 88 04 00 00 48 39 c2 48 0f 4c c2 49 8b 97 98 04 00 00 48 39 c2 48 0f 4c c2 48 83 e8 01 31 c9 48 85 c0 48 0f 4c c1 49 89 87 b0 03 00 00   # r1372  xmin -> 0x3b0
+49 8b 87 78 04 00 00 49 8b 97 88 04 00 00 48 39 c2 48 0f 4f c2 49 8b 97 98 04 00 00 48 39 c2 48 0f 4f c2 48 83 c0 01 49 8b 97 e8 00 00 00 48 ff ca 48 39 d0 48 0f 4f c2 49 89 87 b8 03 00 00   # r1427  xmax -> 0x3b8
+49 8b 87 80 04 00 00 49 8b 97 90 04 00 00 48 39 c2 48 0f 4c c2 49 8b 97 a0 04 00 00 48 39 c2 48 0f 4c c2 48 83 e8 01 31 c9 48 85 c0 48 0f 4c c1 49 89 87 c0 03 00 00   # r1490  ymin -> 0x3c0
+49 8b 87 80 04 00 00 49 8b 97 90 04 00 00 48 39 c2 48 0f 4f c2 49 8b 97 a0 04 00 00 48 39 c2 48 0f 4f c2 48 83 c0 01 49 8b 97 f0 00 00 00 48 ff ca 48 39 d0 48 0f 4f c2 49 89 87 c8 03 00 00   # r1553  ymax -> 0x3c8
+# pixel loops: r9 = y, r8 = x
+4d 8b 8f c0 03 00 00               # r1616  mov r9,[ymin]
+4d 3b 8f c8 03 00 00 0f 8f 07 02 00 00   # r1623  PYL: jg TNEXT (2140)
+4d 8b 87 b0 03 00 00               # r1636  mov r8,[xmin]
+4d 3b 87 b8 03 00 00 0f 8f eb 01 00 00   # r1643  PXL: jg PYNEXT (2132)
+4c 89 c0 48 01 c0 48 83 c0 01 49 2b 87 e8 00 00 00 49 89 87 00 04 00 00 41 df af 00 04 00 00 41 dc 8f 30 04 00 00 41 dd 9f 20 04 00 00   # qx = (2x+1-W)*TTH
+49 8b 87 f0 00 00 00 4c 29 c8 4c 29 c8 48 83 e8 01 49 89 87 00 04 00 00 41 df af 00 04 00 00 41 dc 8f 30 04 00 00 41 dd 9f 28 04 00 00   # qy = (H-1-2y)*TTH
+41 dd 87 20 04 00 00 41 dc a7 e8 02 00 00 41 dd 9f 38 04 00 00   # rx = qx - a'x
+41 dd 87 28 04 00 00 41 dc a7 f0 02 00 00 41 dd 9f 40 04 00 00   # ry = qy - a'y
+41 dd 87 38 04 00 00 41 dc 8f 48 03 00 00 41 dd 87 40 04 00 00 41 dc 8f 40 03 00 00 de e9 41 dc 8f 50 03 00 00 41 dd 9f e8 03 00 00   # lamB
+41 dd 87 30 03 00 00 41 dc 8f 40 04 00 00 41 dd 87 38 03 00 00 41 dc 8f 38 04 00 00 de e9 41 dc 8f 50 03 00 00 41 dd 9f f0 03 00 00   # lamC
+d9 e8 41 dc a7 e8 03 00 00 41 dc a7 f0 03 00 00 41 dd 9f f8 03 00 00   # lamA = 1-B-C
+49 8b 87 e8 03 00 00 48 85 c0 0f 88 e0 00 00 00   # inside: lamB >= 0 (js NEXT 2124)
+49 8b 87 f0 03 00 00 48 85 c0 0f 88 d0 00 00 00   # lamC >= 0
+49 8b 87 f8 03 00 00 48 85 c0 0f 88 c0 00 00 00   # lamA >= 0
+41 dd 87 f8 03 00 00 41 dc 8f f8 02 00 00 41 dd 87 e8 03 00 00 41 dc 8f 10 03 00 00 de c1 41 dd 87 f0 03 00 00 41 dc 8f 28 03 00 00 de c1   # sum = lamA/ia + lamB/ib + lamC/ic  (weights of 1/z)
+d9 e8 d8 f1 41 dd 9f e0 03 00 00 dd d8   # zP = 1/sum
+49 8b 87 e8 00 00 00 49 0f af c1 4c 01 c0 49 89 c2   # idx = y*W + x  (r10)
+48 8d 14 c5 00 00 79 00            # rdx = depth + 8*idx
+48 8b 0a 48 85 c9 0f 84 17 00 00 00   # empty depth -> WRITE (2051)
+41 dd 87 e0 03 00 00 dc 1a df e0 9e 0f 82 05 00 00 00 e9 49 00 00 00   # zP < depth -> WRITE, else NEXT (2124)
+# WRITE (2051): depth and flat-shaded value max(1, round(255*min(1,b)))
+41 dd 87 e0 03 00 00 dd 1a         # depth = zP
+e9 3d 02 00 00 90 90 41 da 8f e4 00 00 00 41 df bf 00 04 00 00 49 8b 87 00 04 00 00   # value (base load replaced by jmp FOG at code 3606; fog-scaled base)
+48 3d ff 00 00 00 7e 05 b8 ff 00 00 00 48 83 f8 01 7d 05 b8 01 00 00 00   # clamp to [1,255]
+49 8b bf 18 04 00 00 4c 01 d7 88 07   # pix[idx] = value
+# NEXT (2124): next x, next y, next triangle
+49 ff c0 e9 08 fe ff ff            # inc r8; jmp PXL (1628)
+49 ff c1 e9 ec fd ff ff            # PYNEXT: inc r9; jmp PYL (1608)
+49 ff c6 e9 70 fa ff ff            # TNEXT: inc r14; jmp TLOOP (731)
+e9 1f 01 00 00                     # TDONE (2148): jmp RB_END (2440)
+# subroutines (2153)
+# DOT3(rsi, rdi) -> st0 = dot of two 3-vectors                 (2153)
+dd 06 dc 0f dd 46 08 dc 4f 08 de c1 dd 46 10 dc 4f 10 de c1 c3
+# PROJ(rsi = view xyz, rdi = out): out = (x/z, y/z, 1/z)        (2174)
+dd 06 dc 76 10 dd 1f dd 46 08 dc 76 10 dd 5f 08 d9 e8 dc 76 10 dd 5f 10 c3
+# SUB3(rsi, rdi, rdx): rdx = rsi - rdi                          (2199)
+dd 06 dc 27 dd 1a dd 46 08 dc 67 08 dd 5a 08 dd 46 10 dc 67 10 dd 5a 10 c3
+# CROSS(rsi, rdi, rdx): rdx = rsi x rdi                         (2224)
+dd 46 08 dc 4f 10 dd 46 10 dc 4f 08 de e9 dd 1a dd 46 10 dc 0f dd 06 dc 4f 10 de e9 dd 5a 08 dd 06 dc 4f 08 dd 46 08 dc 0f de e9 dd 5a 10 c3
+# TOSCR(rsi = a' ptr, rdi = int x,y out)                        (2271)
+dd 06 41 dc 8f 78 02 00 00 41 dc 87 68 04 00 00 df 3f 41 dd 87 70 04 00 00 dd 46 08 41 dc 8f 78 02 00 00 de e9 df 7f 08 c3
+# CPV(rax = vertex index, rdi = dst): copy 3 doubles            (2312)
+48 6b f0 18 48 81 c6 00 00 73 00 b9 03 00 00 00 f3 48 a5 c3
+# XFORM(r8 = vertex ptr): world -> view coords in place         (2332)
+41 dd 00 41 dc a7 10 00 00 00 41 dd 9f 80 02 00 00 41 dd 40 08 41 dc a7 18 00 00 00 41 dd 9f 88 02 00 00 41 dd 40 10 41 dc a7 20 00 00 00 41 dd 9f 90 02 00 00 49 8d b7 80 02 00 00 49 8d bf 40 02 00 00 e8 05 ff ff ff 41 dd 18 49 8d bf 58 02 00 00 e8 f6 fe ff ff 41 dd 58 08 49 8d bf 20 02 00 00 e8 e6 fe ff ff 41 dd 58 10 c3
+# ===== END RENDER BLOCK =====
+4c 89 ea                   # mov rdx,r13  (header end)
+be 00 00 70 00             # 960  mov esi,0x700000
+48 29 f2                   # 965  sub rdx,rsi          (header length)
+49 8b 87 e8 00 00 00       # 968  mov rax,[r15+0xe8]
+49 0f af 87 f0 00 00 00    # 975  imul rax,[r15+0xf0]  (W*H)
+48 01 c2                   # 983  add rdx,rax          (total bytes)
+bf 01 00 00 00             # 986  WL: mov edi,1
+b8 01 00 00 00             # 991  mov eax,1
+0f 05                      # 996  syscall
+48 85 c0                   # 998  test rax,rax
+7e 11                      # 1001 jle FAIL
+48 01 c6                   # 1003 add rsi,rax
+48 29 c2                   # 1006 sub rdx,rax
+75 e7                      # 1009 jnz WL
+31 ff                      # 1011 xor edi,edi
+b8 3c 00 00 00             # 1013 mov eax,60
+0f 05                      # 1018 syscall
+bf 01 00 00 00             # 1020 FAIL: mov edi,1
+b8 3c 00 00 00             # 1025 mov eax,60
+0f 05                      # 1030 syscall
+# WNUM (1032): write eax in decimal at rdi, advance rdi
+b9 0a 00 00 00             # 1032 mov ecx,10
+31 f6                      # 1037 xor esi,esi          (digit count)
+31 d2                      # 1039 W3: xor edx,edx
+f7 f1                      # 1041 div ecx
+80 c2 30                   # 1043 add dl,'0'
+52                         # 1046 push rdx
+ff c6                      # 1047 inc esi
+85 c0                      # 1049 test eax,eax
+75 f2                      # 1051 jnz W3
+5a                         # 1053 W10: pop rdx
+88 17                      # 1054 mov [rdi],dl
+48 ff c7                   # 1056 inc rdi
+ff ce                      # 1059 dec esi
+75 f6                      # 1061 jnz W10 (back to the pop)
+c3                         # 1063 ret
+# TRAMP (3515): near-plane test. Skip triangle if any view z < 0.1 (fcomp with const at 3598)
+41 dd 87 a8 02 00 00 dc 1d 46 00 00 00 df e0 9e 0f 82 53 fe ff ff   # z_a < 0.1 -> TNEXT (3108)
+41 dd 87 c0 02 00 00 dc 1d 30 00 00 00 df e0 9e 0f 82 3d fe ff ff   # z_b < 0.1 -> TNEXT
+41 dd 87 d8 02 00 00 dc 1d 1a 00 00 00 df e0 9e 0f 82 27 fe ff ff   # z_c < 0.1 -> TNEXT
+41 8b 44 24 0c 49 89 87 e0 02 00 00   # replayed kind store
+e9 e7 f8 ff ff                       # jmp back to project a (1781)
+9a 99 99 99 99 99 b9 3f              # const 0.1 (double)
+# FOG (3606): base *= clamp((far - z)/(far - near), 0, 1) when fog flag [0x60] != 0; then jmp back (3035)
+49 8b 87 60 00 00 00 48 85 c0 0f 84 3e 00 00 00   # mov rax,[fogflag]; test; jz NOFOG (3684)
+41 dd 87 58 00 00 00 41 dc a7 50 00 00 00   # fld far; fsub near -> D = far-near
+41 dd 87 58 00 00 00 41 dc a7 e0 03 00 00   # fld far; fsub zP -> far-z, D
+d8 f1 d9 ee db f1 da c1 dd d9   # f = (far-z)/D; max(0,f): fldz; fcomi; fcmovb; fstp st1
+d9 e8 db f1 db c1 dd d9         # min(f,1): fld1; fcomi; fcmovnb; fstp st1
+41 dd 87 a8 03 00 00 d8 c9 dd d9   # st0 = base*f (base loaded, fmul, pop f)
+e9 77 fd ff ff                  # jmp back to 3035
+41 dd 87 a8 03 00 00            # NOFOG: fld base
+e9 6b fd ff ff                  # jmp back to 3035
+# PP (3696): smooth-normal pre-pass. For each triangle with kind 1: N = (B-A)x(C-A), flipped if dot(A,N) >= 0,
+# then N added to the normal slot of A, B, C (slot = 0x1000000 + 24*idx). Replays mov r14d,1 and jumps to TLOOP (1692).
+41 be 01 00 00 00 4d 3b b7 90 00 00 00 0f 8f 8c 01 00 00   # t=1; PL: cmp r14,[NT]; jg PDONE (415)
+4d 89 f4 49 c1 e4 04 49 81 c4 00 00 76 00   # r12 = 0x760000 + 16*t
+41 83 7c 24 0c 01 0f 85 6a 01 00 00         # kind==1 else jne PNEXT (407)
+41 8b 04 24 49 8d bf 98 02 00 00 e8 23 fe ff ff   # copy vertex a
+41 8b 44 24 04 49 8d bf b0 02 00 00 e8 12 fe ff ff   # copy vertex b
+41 8b 44 24 08 49 8d bf c8 02 00 00 e8 01 fe ff ff   # copy vertex c
+49 8d b7 b0 02 00 00 49 8d bf 98 02 00 00 49 8d 97 70 03 00 00 e8 76 fd ff ff   # U = B-A
+49 8d b7 c8 02 00 00 49 8d bf 98 02 00 00 49 8d 97 88 03 00 00 e8 5c fd ff ff   # V = C-A
+49 8d b7 70 03 00 00 49 8d bf 88 03 00 00 49 8d 97 58 03 00 00 e8 5b fd ff ff   # N = U x V
+49 8d b7 98 02 00 00 49 8d bf 58 03 00 00 e8 01 fd ff ff   # s = A.N
+41 dd 9f a0 03 00 00 49 8b 87 a0 03 00 00 48 85 c0 0f 88 1f 00 00 00   # if s >= 0: flip N
+48 b9 00 00 00 00 00 00 00 80 49 31 8f 58 03 00 00 49 31 8f 60 03 00 00 49 31 8f 68 03 00 00   # (sign-bit xor)
+41 8b 04 24 48 6b c0 18 48 05 00 00 00 01 41 dd 87 58 03 00 00 dc 40 00 dd 58 00 41 dd 87 60 03 00 00 dc 40 08 dd 58 08 41 dd 87 68 03 00 00 dc 40 10 dd 58 10   # acc A
+41 8b 44 24 04 48 6b c0 18 48 05 00 00 00 01 41 dd 87 58 03 00 00 dc 40 00 dd 58 00 41 dd 87 60 03 00 00 dc 40 08 dd 58 08 41 dd 87 68 03 00 00 dc 40 10 dd 58 10   # acc B
+41 8b 44 24 08 48 6b c0 18 48 05 00 00 00 01 41 dd 87 58 03 00 00 dc 40 00 dd 58 00 41 dd 87 60 03 00 00 dc 40 08 dd 58 08 41 dd 87 68 03 00 00 dc 40 10 dd 58 10   # acc C
+49 ff c6 e9 67 fe ff ff   # PNEXT: inc r14; jmp PL
+41 be 01 00 00 00 e9 82 f6 ff ff   # PDONE: r14 = 1; jmp TLOOP (1692)
+# PX (4122): per-pixel smooth shading, entered from code 2959 (replaces idx's first mov). Kind 1 only.
+# Nq = sum_i lam_i * inv_i * n_i (slots 0x1000000+24*idx), normalized into N (0x358), then LIGHT -> base (0x3a8).
+49 83 bf e0 02 00 00 01 0f 85 58 01 00 00   # kind==1 else jne NOSM (358)
+4c 89 f2 48 c1 e2 04 48 81 c2 00 00 76 00   # rdx = 0x760000 + 16*t
+8b 02 48 6b c0 18 48 05 00 00 00 01         # rax = slotA
+8b 4a 04 48 6b c9 18 48 81 c1 00 00 00 01   # rcx = slotB
+8b 7a 08 48 6b ff 18 48 81 c7 00 00 00 01   # rdi = slotC
+dd 40 00 41 dc 8f f8 03 00 00 41 dc 8f f8 02 00 00 dd 41 00 41 dc 8f e8 03 00 00 41 dc 8f 10 03 00 00 de c1 dd 47 00 41 dc 8f f0 03 00 00 41 dc 8f 28 03 00 00 de c1 41 dd 9f 58 03 00 00   # N.x
+dd 40 08 41 dc 8f f8 03 00 00 41 dc 8f f8 02 00 00 dd 41 08 41 dc 8f e8 03 00 00 41 dc 8f 10 03 00 00 de c1 dd 47 08 41 dc 8f f0 03 00 00 41 dc 8f 28 03 00 00 de c1 41 dd 9f 60 03 00 00   # N.y
+dd 40 10 41 dc 8f f8 03 00 00 41 dc 8f f8 02 00 00 dd 41 10 41 dc 8f e8 03 00 00 41 dc 8f 10 03 00 00 de c1 dd 47 10 41 dc 8f f0 03 00 00 41 dc 8f 28 03 00 00 de c1 41 dd 9f 68 03 00 00   # N.z
+41 dd 87 58 03 00 00 d8 c8 41 dd 87 60 03 00 00 d8 c8 de c1 41 dd 87 68 03 00 00 d8 c8 de c1 d9 fa d9 e8 d8 f1   # len; r = 1/len
+41 dd 87 58 03 00 00 d8 c9 41 dd 9f 58 03 00 00 41 dd 87 60 03 00 00 d8 c9 41 dd 9f 60 03 00 00 41 dd 87 68 03 00 00 d8 c9 41 dd 9f 68 03 00 00 dd d8   # N *= r; pop r
+e8 18 00 00 00                              # call LIGHT (372)
+49 8b 87 e8 00 00 00 e9 16 fa ff ff          # replay mov rax,[W]; jmp back to 2966
+49 8b 87 e8 00 00 00 e9 0a fa ff ff          # NOSM: replay; jmp back to 2966
+# LIGHT (372): base = ambient + sum_i max(0, dot(L_i, N)) * I_i   (same as per-triangle loop)
+41 dd 87 48 00 00 00 41 dd 9f a8 03 00 00 49 8b 8f 80 00 00 00 4d 8d 9f 00 01 00 00
+48 85 c9 0f 84 4b 00 00 00 4c 89 de 49 8d bf 58 03 00 00 e8 71 fa ff ff
+41 dd 9f a0 03 00 00 49 8b 87 a0 03 00 00 48 85 c0 0f 88 19 00 00 00
+41 dd 87 a0 03 00 00 41 dc 4b 18 41 dc 87 a8 03 00 00 41 dd 9f a8 03 00 00
+49 83 c3 20 48 ff c9 e9 ac ff ff ff
+c3

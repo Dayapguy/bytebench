@@ -1,0 +1,284 @@
+# Step 3: parse all records (size, camera, ambient, light, fog, shine, v, f, s), then
+# write the PGM header. Displacements are filled in from the bytebench listing.
+# Memory (bss, zero-filled, segment is RWX):
+#   0x600000 eye(3) 0x600018 target(3) 0x600030 fov     0x600038 ambient
+#   0x600040 fog near, far   0x600050 fog flag           0x600058 shine k, p   0x600068 shine flag
+#   0x600070 W  0x600078 H   0x600080 nv  0x600088 nt   0x600090 nl
+#   0x600100 lights (4 x 32: dir(3), intensity)          0x600300 scratch (3 doubles)
+#   0x610000 input buffer    0x6a0000 vertices (24 B each)
+#   0x710000 triangle records (256 B each)               0x700000 output buffer
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type = EXEC
+3e 00                      # e_machine = x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry = 0x400078
+40 00 00 00 00 00 00 00    # e_phoff = 64
+00 00 00 00 00 00 00 00    # e_shoff = 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum = 1
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # flags R+W+X
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+24 04 00 00 00 00 00 00    # p_filesz 0x424 (whole file, 1060 bytes)
+00 00 00 01 00 00 00 00    # p_memsz 0x1000000
+00 10 00 00 00 00 00 00    # p_align 0x1000
+
+# ---- read all stdin into 0x610000; rbx = end ----
+bb 00 00 61 00             # 0x400078 mov ebx, 0x610000
+31 c0                      # 0x40007d read_loop: xor eax, eax
+31 ff                      # xor edi, edi
+48 89 de                   # mov rsi, rbx
+ba 00 00 01 00             # mov edx, 0x10000
+0f 05                      # syscall
+48 85 c0                   # test rax, rax
+7e 05                      # jle read_done
+48 01 c3                   # add rbx, rax
+eb e8                      # jmp read_loop
+# read_done: 0x400095
+41 bc 00 00 61 00          # mov r12d, 0x610000  (cursor)
+
+# ---- main record loop ----
+# ploop: 0x40009b
+41 0f b6 0c 24             # movzx ecx, byte [r12]
+85 c9                      # test ecx, ecx
+0f 84 1c 02 00 00          # je pdone
+83 f9 20                   # cmp ecx, ' '
+0f 84 a6 00 00 00          # je ws
+83 f9 09                   # cmp ecx, '\t'
+0f 84 9d 00 00 00          # je ws
+83 f9 0a                   # cmp ecx, '\n'
+0f 84 94 00 00 00          # je ws
+83 f9 23                   # cmp ecx, '#'
+0f 84 93 00 00 00          # je eol
+# letter:
+45 0f b6 7c 24 01          # movzx r15d, byte [r12+1]   ; second char
+41 89 ce                   # mov r14d, ecx              ; first char
+# kw:
+41 0f b6 0c 24             # movzx ecx, byte [r12]
+83 e9 61                   # sub ecx, 'a'
+83 f9 19                   # cmp ecx, 25
+0f 87 08 00 00 00          # ja kwdone
+49 ff c4                   # inc r12
+e9 e7 ff ff ff             # jmp kw
+# kwdone: 0x4000ee
+41 83 fe 76                # cmp r14d, 'v'
+0f 84 2b 01 00 00          # je h_vertex
+41 83 fe 66                # cmp r14d, 'f'
+0f 85 0f 00 00 00          # jne notf
+41 83 ff 6f                # cmp r15d, 'o'
+0f 84 99 00 00 00          # je h_fog
+e9 40 01 00 00             # jmp h_flat
+# notf: 0x400111
+41 83 fe 73                # cmp r14d, 's'
+0f 85 19 00 00 00          # jne nots
+41 83 ff 69                # cmp r15d, 'i'
+0f 84 c0 00 00 00          # je h_size
+41 83 ff 68                # cmp r15d, 'h'
+0f 84 96 00 00 00          # je h_shine
+e9 25 01 00 00             # jmp h_smooth
+# nots: 0x400134
+41 83 fe 63                # cmp r14d, 'c'
+0f 84 3f 00 00 00          # je h_camera
+41 83 fe 61                # cmp r14d, 'a'
+0f 84 49 00 00 00          # je h_ambient
+41 83 fe 6c                # cmp r14d, 'l'
+0f 84 a7 00 00 00          # je h_light
+e9 08 00 00 00             # jmp eol
+# ws: 0x400157
+49 ff c4                   # inc r12
+e9 3c ff ff ff             # jmp ploop
+# eol: 0x40015f  skip the rest of the line (stops before '\n')
+41 0f b6 0c 24             # movzx ecx, byte [r12]
+85 c9                      # test ecx, ecx
+0f 84 58 01 00 00          # je pdone
+83 f9 0a                   # cmp ecx, '\n'
+0f 84 26 ff ff ff          # je ploop
+49 ff c4                   # inc r12
+e9 e2 ff ff ff             # jmp eol
+
+# ---- handlers ----
+# h_camera: 0x40017d  eye, target, fov -> 0x600000..0x600037
+be 00 00 60 00             # mov esi, 0x600000
+bb 07 00 00 00             # mov ebx, 7
+e8 da 01 00 00             # call parse_n
+e9 ce ff ff ff             # jmp eol
+# h_ambient: 0x400191
+be 38 00 60 00             # mov esi, 0x600038
+bb 01 00 00 00             # mov ebx, 1
+e8 c6 01 00 00             # call parse_n
+e9 ba ff ff ff             # jmp eol
+# h_fog: 0x4001a5  near, far; flag = 1
+be 40 00 60 00             # mov esi, 0x600040
+bb 02 00 00 00             # mov ebx, 2
+e8 b2 01 00 00             # call parse_n
+48 c7 04 25 50 00 60 00 01 00 00 00   # mov qword [0x600050], 1
+e9 9a ff ff ff             # jmp eol
+# h_shine: 0x4001c5  k, p; flag = 1
+be 58 00 60 00             # mov esi, 0x600058
+bb 02 00 00 00             # mov ebx, 2
+e8 92 01 00 00             # call parse_n
+48 c7 04 25 68 00 60 00 01 00 00 00   # mov qword [0x600068], 1
+e9 7a ff ff ff             # jmp eol
+# h_size: 0x4001e5  W, H (doubles)
+be 70 00 60 00             # mov esi, 0x600070
+bb 02 00 00 00             # mov ebx, 2
+e8 72 01 00 00             # call parse_n
+e9 66 ff ff ff             # jmp eol
+# h_light: 0x4001f9  dir(3), intensity at 0x600100 + 32*nl; nl++
+48 8b 04 25 90 00 60 00    # mov rax, [0x600090]
+48 c1 e0 05                # shl rax, 5
+48 8d b0 00 01 60 00       # lea rsi, [rax+0x600100]
+bb 04 00 00 00             # mov ebx, 4
+e8 50 01 00 00             # call parse_n
+48 ff 04 25 90 00 60 00    # inc qword [0x600090]
+e9 3c ff ff ff             # jmp eol
+# h_vertex: 0x400223  x,y,z at 0x6a0000 + 24*nv; nv++
+48 8b 04 25 80 00 60 00    # mov rax, [0x600080]
+48 8d 04 40                # lea rax, [rax+rax*2]
+48 c1 e0 03                # shl rax, 3
+48 8d b0 00 00 6a 00       # lea rsi, [rax+0x6a0000]
+bb 03 00 00 00             # mov ebx, 3
+e8 22 01 00 00             # call parse_n
+48 ff 04 25 80 00 60 00    # inc qword [0x600080]
+e9 0e ff ff ff             # jmp eol
+# h_flat: 0x400251  smooth flag 0
+45 31 ed                   # xor r13d, r13d
+e9 06 00 00 00             # jmp h_tri
+# h_smooth: 0x400259  smooth flag 1
+41 bd 01 00 00 00          # mov r13d, 1
+# h_tri: 0x40025f  parse a b c, store indices-1 into record 0x710000 + 256*nt
+# (falls through from h_smooth)
+be 00 03 60 00             # mov esi, 0x600300
+bb 03 00 00 00             # mov ebx, 3
+e8 f8 00 00 00             # call parse_n
+48 8b 04 25 88 00 60 00    # mov rax, [0x600088]   ; nt
+48 c1 e0 08                # shl rax, 8
+48 8d b8 00 00 71 00       # lea rdi, [rax+0x710000]
+f2 48 0f 2c 04 25 00 03 60 00   # cvttsd2si rax, [0x600300]
+48 ff c8                   # dec rax
+48 89 07                   # mov [rdi], rax
+f2 48 0f 2c 04 25 08 03 60 00   # cvttsd2si rax, [0x600308]
+48 ff c8                   # dec rax
+48 89 47 08                # mov [rdi+8], rax
+f2 48 0f 2c 04 25 10 03 60 00   # cvttsd2si rax, [0x600310]
+48 ff c8                   # dec rax
+48 89 47 10                # mov [rdi+16], rax
+4c 89 6f 18                # mov [rdi+24], r13   ; smooth flag
+48 ff 04 25 88 00 60 00    # inc qword [0x600088]
+e9 9b fe ff ff             # jmp eol
+
+# ---- pdone: 0x4002c4  header "P5\n" W " " H "\n255\n" into 0x700000, then write ----
+# pdone:
+f2 4c 0f 2c 34 25 70 00 60 00   # cvttsd2si r14, [0x600070]   (W)
+f2 4c 0f 2c 3c 25 78 00 60 00   # cvttsd2si r15, [0x600078]   (H)
+bf 00 00 70 00             # mov edi, 0x700000
+c6 07 50 48 ff c7          # 'P'
+c6 07 35 48 ff c7          # '5'
+c6 07 0a 48 ff c7          # '\n'
+4c 89 f0                   # mov rax, r14
+e8 50 00 00 00             # call dec
+c6 07 20 48 ff c7          # ' '
+4c 89 f8                   # mov rax, r15
+e8 42 00 00 00             # call dec
+c6 07 0a 48 ff c7          # '\n'
+c6 07 32 48 ff c7          # '2'
+c6 07 35 48 ff c7          # '5'
+c6 07 35 48 ff c7          # '5'
+c6 07 0a 48 ff c7          # '\n'
+48 89 fa                   # mov rdx, rdi
+48 81 ea 00 00 70 00       # sub rdx, 0x700000
+bf 01 00 00 00             # mov edi, 1
+be 00 00 70 00             # mov esi, 0x700000
+b8 01 00 00 00             # mov eax, 1
+0f 05                      # syscall
+31 ff                      # xor edi, edi
+b8 3c 00 00 00             # mov eax, 60
+0f 05                      # syscall
+
+# ---- dec: 0x400347  write unsigned rax in decimal at rdi, advance rdi ----
+# dec:
+31 d2                      # xor edx, edx
+b9 0a 00 00 00             # mov ecx, 10
+48 f7 f1                   # div rcx
+52                         # push rdx
+48 85 c0                   # test rax, rax
+74 05                      # jz skip
+e8 eb ff ff ff             # call dec
+# skip:
+5a                         # pop rdx
+80 c2 30                   # add dl, '0'
+88 17                      # mov [rdi], dl
+48 ff c7                   # inc rdi
+c3                         # ret
+
+# ---- parse_n: 0x400366  rbx numbers into [rsi + 8*k] (uses rdx as k) ----
+# parse_n:
+31 d2                      # xor edx, edx
+# pl:
+48 39 da                   # cmp rdx, rbx
+0f 8d 12 00 00 00          # jge pn_done
+e8 0e 00 00 00             # call pn
+f2 0f 11 04 d6             # movsd [rsi+rdx*8], xmm0
+48 ff c2                   # inc rdx
+e9 e5 ff ff ff             # jmp pl
+# pn_done:
+c3                         # ret
+
+# ---- pn: 0x400384  parse a number at r12 (skips spaces/tabs) -> xmm0, advances r12 ----
+# pn:
+41 0f b6 0c 24             # skip_ws: movzx ecx, byte [r12]
+83 f9 20                   # cmp ecx, ' '
+74 05                      # je adv
+83 f9 09                   # cmp ecx, '\t'
+75 05                      # jne notws
+49 ff c4                   # adv: inc r12
+eb ec                      # jmp skip_ws
+31 c0                      # notws: xor eax, eax
+45 31 c0                   # xor r8d, r8d
+45 31 c9                   # xor r9d, r9d
+45 31 d2                   # xor r10d, r10d
+41 0f b6 0c 24             # movzx ecx, byte [r12]
+83 f9 2d                   # cmp ecx, '-'
+75 09                      # jne nosign
+41 b8 01 00 00 00          # mov r8d, 1
+49 ff c4                   # inc r12
+41 0f b6 0c 24             # nosign: dloop: movzx ecx, byte [r12]
+83 f9 2e                   # cmp ecx, '.'
+75 0b                      # jne notdot
+41 ba 01 00 00 00          # mov r10d, 1
+49 ff c4                   # inc r12
+eb eb                      # jmp dloop
+83 e9 30                   # notdot: sub ecx, '0'
+83 f9 09                   # cmp ecx, 9
+77 14                      # ja enddig
+48 6b c0 0a                # imul rax, rax, 10
+48 01 c8                   # add rax, rcx
+45 85 d2                   # test r10d, r10d
+74 03                      # jz skipinc
+49 ff c1                   # inc r9
+49 ff c4                   # skipinc: inc r12
+eb cf                      # jmp dloop
+f2 48 0f 2a c0             # enddig: cvtsi2sd xmm0, rax
+b8 01 00 00 00             # mov eax, 1
+f2 48 0f 2a c8             # cvtsi2sd xmm1, rax
+b8 0a 00 00 00             # mov eax, 10
+f2 48 0f 2a d0             # cvtsi2sd xmm2, rax
+4d 85 c9                   # sloop: test r9, r9
+74 09                      # jz sdone
+f2 0f 59 ca                # mulsd xmm1, xmm2
+49 ff c9                   # dec r9
+eb f2                      # jmp sloop
+f2 0f 5e c1                # sdone: divsd xmm0, xmm1
+4d 85 c0                   # test r8, r8
+74 0c                      # jz pos
+66 0f 57 db                # xorpd xmm3, xmm3
+f2 0f 5c d8                # subsd xmm3, xmm0
+f2 0f 10 c3                # movsd xmm0, xmm3
+c3                         # pos: ret

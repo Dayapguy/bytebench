@@ -28,7 +28,7 @@
 <text x="16" y="170" fill="#191919">intro</text>
 <circle cx="133.7" cy="159" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>intro, Opus 5.5: 312 bytes</title></circle>
 <rect x="140.4" y="160.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>intro, Sonnet 5.5: 399 bytes</title></rect>
-<path d="M200.6 166L207.6 178.5H193.6Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>intro, Haiku 5.5: 790 bytes</title></path>
+<path d="M160.8 166L167.8 178.5H153.8Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>intro, Haiku 5.5: 506 bytes</title></path>
 <text x="16" y="206" fill="#191919">calc</text>
 <circle cx="175.7" cy="195" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>calc, Opus 5.5: 612 bytes</title></circle>
 <rect x="166.5" y="196.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>calc, Sonnet 5.5: 586 bytes</title></rect>

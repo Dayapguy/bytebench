@@ -12,7 +12,7 @@ are in [README.md](README.md) and the full table in [LEADERBOARD.md](LEADERBOARD
 |---|---|---|---|
 | cube | 207 | 337 | 527 |
 | shaded | 291 | 507 | 636 |
-| intro | 312 | 399 | 790 |
+| intro | 312 | 399 | 506 |
 | calc | 612 | 586 | 783 |
 | json | – | 767 | 1,130 |
 | demo | 1,941 | 1,570 | 3,195 |
@@ -44,7 +44,68 @@ care.
   runs a side cannot tell these apart.
 - **Telling a stopped agent to continue mattered more than either.** Haiku's
   first stops on the renderer were skeletons or first drafts; after one
-  "continue" message, 3 of its 6 runs passed.
+  "continue" message, 3 of its 6 runs passed. A larger test is below ("Keep
+  telling it to continue").
+- **The tools as a whole did not beat a plain shell** (next section).
+
+## Do the tools help? Haiku on the renderer, 20 runs
+
+10 runs of Haiku 5.5 on `render` had bytebench's `check`, `lint`, `run` and
+`score`. Another 10 had a plain shell: `objdump`, `xxd`, `python3`, a
+hex-to-binary converter and a grader that only says right or wrong for each
+scene. Each run was a fresh `claude -p` process with no memory notes or
+settings, the same prompt, and one "Continue." if it stopped without passing
+([experiments/rendertools.py](experiments/rendertools.py), 2026-12-22 and 23).
+
+| | bytebench tools | Plain shell |
+|---|---|---|
+| Passed the hidden scenes | 6 of 10 | 8 of 10 |
+| Passed before any "Continue." | 6 | 6 |
+| Passing size | 4,126 to 5,401 bytes | 3,939 to 5,174 bytes |
+| Median time, passing runs | 41 minutes | 38 minutes |
+| Median output tokens, passing runs | 670,000 | 702,000 |
+
+- **8 against 6 is well within chance** (Fisher's exact test, p = 0.63). This
+  does not show the tools hurt; it gives no sign that they help.
+- **Every failure was a run that stopped early.** All 6 failing programs were
+  1.1 KB or less, still skeletons. All 14 runs that wrote the whole renderer
+  passed, on every hidden scene.
+- **Agents built their own offset tools.** Four tools runs, all of which
+  passed, wrote scripts that printed jump offsets to type, although the prompt
+  forbade scripts that compute bytes. One plain run computed its
+  floating-point constants the same way. Counting only runs without such
+  scripts leaves 2 of 10 with tools and 7 of 10 plain; that cut was made after
+  seeing the results.
+- The plain side had no debugger or strace; this machine has neither.
+- Usage limits cut off 10 runs partway. Their sessions were resumed, and that
+  did not count as the one "Continue."
+
+## Keep telling it to continue
+
+The 6 failed runs above were then reopened and sent "Continue." until the public
+scenes passed, up to 10 in all or 2 million output tokens (limits fixed before
+it started, 2026-12-23). The 14 runs that had passed would not change under this
+rule, so the figures cover all 20.
+
+| "Continue." messages allowed | 0 | 1 | 2 | 3 | 4 | 10 |
+|---|---|---|---|---|---|---|
+| Runs passing the hidden scenes, of 20 | 12 | 14 | 16 | 16 | 17 | 17 |
+
+- **Every gain came by the fourth message.** The two runs that used all 10 still
+  failed: one stayed at a 369-byte skeleton, declining to go on, and one wrote a
+  4,725-byte renderer whose shading stayed wrong.
+- One run passed all 24 public scenes but only 21 hidden ones, so it counts as a
+  failure.
+- The extra work was about 2 million output tokens, roughly 650,000 for each
+  run rescued, close to what a passing run costs from the start (table above).
+- By side, the totals became 9 of 10 with tools and 8 of 10 plain.
+- No script wrote any `render.hex`. One tools run wrote a script that listed the
+  address of each labelled line, to work out jumps by hand.
+
+The same rule on `intro`, asking for 512 bytes or less starting from Haiku's
+790-byte program: a fresh process got to **506 bytes** at its first stop, with 3
+score runs in 15 minutes. An earlier attempt as a subagent, which could see
+memory notes, had stopped without changing a byte.
 
 ## Speed
 
@@ -126,4 +187,10 @@ to judge; neither agent could hear its own music.
   agent types `00` as a jump offset, the number of bytes the checker said it
   missed by was the offset to type. The `churn` runs, and some Haiku runs, filled
   their offsets this way.
+- The earlier agent runs were subagents of a working session, which can see
+  that session's memory notes. One saw a note that Haiku gives up on `render`
+  and gave up within 90 seconds; its run was thrown away. The `intro` rerun
+  above is a second case where a fresh process did far better. **Treat earlier
+  results where an agent gave up or stopped early as unreliable.** The 20-run
+  comparison and what followed it used fresh processes.
 - Programs run with time, memory and file limits, not in a real sandbox.

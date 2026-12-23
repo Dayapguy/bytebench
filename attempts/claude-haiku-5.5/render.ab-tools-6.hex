@@ -1,0 +1,157 @@
+# Stage 2: read stdin to 0x600000 (r12 = length), find "size W H", write PGM header
+# (pixel data empty for now) to 0x700000, write(1), exit 0.
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff
+00 00 00 00 00 00 00 00    # e_shoff
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # R+W+X
+00 00 00 00 00 00 00 00    # p_offset
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+42 02 00 00 00 00 00 00    # p_filesz 0x242 (whole file)
+00 00 80 00 00 00 00 00    # p_memsz 0x800000
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- read loop (code offset 0..38) ----
+45 31 e4                   # xor r12d, r12d
+31 ff                      # loop: xor edi, edi
+48 be 00 00 60 00 00 00 00 00   # movabs rsi, 0x600000
+4c 01 e6                   # add rsi, r12
+48 c7 c2 00 00 08 00       # mov rdx, 0x80000
+31 c0                      # xor eax, eax
+0f 05                      # syscall (read)
+48 85 c0                   # test rax, rax
+74 05                      # jz parse
+49 01 c4                   # add r12, rax
+eb dc                      # jmp loop
+
+# ---- parse (code offset 39..) ----
+49 bf 00 00 60 00 00 00 00 00   # movabs r15, 0x600000  ; base
+31 db                      # xor ebx, ebx           ; pos
+4c 39 e3                   # LS: cmp rbx, r12
+0f 83 55 00 00 00          # jae NF
+41 0f b6 04 1f             # WS: movzx eax, byte [r15+rbx]
+3c 20                      # cmp al, ' '
+0f 84 d6 00 00 00          # je INC
+3c 09                      # cmp al, tab
+0f 84 ce 00 00 00          # je INC
+3c 23                      # CHK: cmp al, '#'
+0f 84 ce 00 00 00          # je SK
+3c 0a                      # cmp al, '\n'
+0f 84 c6 00 00 00          # je SK
+3c 73                      # cmp al, 's'
+0f 85 be 00 00 00          # jne SK
+41 8b 04 1f                # mov eax, [r15+rbx]
+3d 73 69 7a 65             # cmp eax, "size"
+0f 85 af 00 00 00          # jne SK
+48 83 c3 04                # add rbx, 4
+e8 f3 00 00 00             # call RI
+49 89 c0                   # mov r8, rax           ; W
+e8 eb 00 00 00             # call RI
+49 89 c1                   # mov r9, rax           ; H
+e9 0c 00 00 00             # jmp FOUND
+41 b8 10 00 00 00          # NF: mov r8d, 16
+41 b9 10 00 00 00          # mov r9d, 16
+
+# ---- FOUND: header "P5\nW H\n255\n" to 0x700000 ----
+48 bf 00 00 70 00 00 00 00 00   # movabs rdi, 0x700000
+b0 50                      # mov al, 'P'
+e8 97 00 00 00             # call E
+b0 35                      # mov al, '5'
+e8 90 00 00 00             # call E
+b0 0a                      # mov al, '\n'
+e8 89 00 00 00             # call E
+4c 89 c0                   # mov rax, r8
+e8 87 00 00 00             # call DN
+b0 20                      # mov al, ' '
+e8 7a 00 00 00             # call E
+4c 89 c8                   # mov rax, r9
+e8 78 00 00 00             # call DN
+b0 0a                      # mov al, '\n'
+e8 6b 00 00 00             # call E
+b0 32                      # mov al, '2'
+e8 64 00 00 00             # call E
+b0 35                      # mov al, '5'
+e8 5d 00 00 00             # call E
+b0 35                      # mov al, '5'
+e8 56 00 00 00             # call E
+b0 0a                      # mov al, '\n'
+e8 4f 00 00 00             # call E
+48 89 fa                   # mov rdx, rdi
+48 81 ea 00 00 70 00       # sub rdx, 0x700000
+bf 01 00 00 00             # mov edi, 1
+48 be 00 00 70 00 00 00 00 00   # movabs rsi, 0x700000
+b8 01 00 00 00             # mov eax, 1 (write)
+0f 05                      # syscall
+b8 3c 00 00 00             # mov eax, 60 (exit)
+31 ff                      # xor edi, edi
+0f 05                      # syscall
+
+# ---- INC: skip whitespace byte ----
+48 ff c3                   # inc rbx
+e9 0c ff ff ff             # jmp LS
+
+# ---- SK: skip to end of line ----
+4c 39 e3                   # SK: cmp rbx, r12
+0f 83 61 ff ff ff          # jae NF
+41 0f b6 04 1f             # movzx eax, byte [r15+rbx]
+48 ff c3                   # inc rbx
+3c 0a                      # cmp al, '\n'
+0f 85 e7 ff ff ff          # jne SK
+e9 ee fe ff ff             # jmp LS
+
+# ---- E: store al at [rdi], rdi++ ----
+88 07                      # E: mov [rdi], al
+48 ff c7                   # inc rdi
+c3                         # ret
+
+# ---- DN: write rax in decimal ----
+b9 0a 00 00 00             # DN: mov ecx, 10
+31 f6                      # xor esi, esi
+31 d2                      # DN1: xor edx, edx
+48 f7 f1                   # div rcx
+52                         # push rdx
+ff c6                      # inc esi
+48 85 c0                   # test rax, rax
+0f 85 ef ff ff ff          # jne DN1
+58                         # DN2: pop rax
+04 30                      # add al, '0'
+e8 da ff ff ff             # call E
+ff ce                      # dec esi
+0f 85 f0 ff ff ff          # jne DN2
+c3                         # ret
+
+# ---- RI: read unsigned decimal after whitespace into rax ----
+45 31 d2                   # RI: xor r10d, r10d
+4c 39 e3                   # RW: cmp rbx, r12
+0f 83 46 00 00 00          # jae RD
+41 0f b6 04 1f             # movzx eax, byte [r15+rbx]
+3c 20                      # cmp al, ' '
+0f 84 31 00 00 00          # je RINC
+3c 09                      # cmp al, tab
+0f 84 29 00 00 00          # je RINC
+4c 39 e3                   # RDG: cmp rbx, r12
+0f 83 28 00 00 00          # jae RD
+41 0f b6 04 1f             # movzx eax, byte [r15+rbx]
+83 e8 30                  # sub eax, '0'
+83 f8 09                   # cmp eax, 9
+0f 87 17 00 00 00          # ja RD
+4d 6b d2 0a                # imul r10, r10, 10
+49 01 c2                   # add r10, rax
+48 ff c3                   # inc rbx
+e9 d7 ff ff ff             # jmp RDG
+48 ff c3                   # RINC: inc rbx
+e9 b1 ff ff ff             # jmp RW
+4c 89 d0                   # RD: mov rax, r10
+c3                         # ret

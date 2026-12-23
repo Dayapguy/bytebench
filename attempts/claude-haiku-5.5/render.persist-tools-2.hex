@@ -1,0 +1,112 @@
+# Stage 1 of the renderer: read stdin, parse "size W H", write the PGM header
+# and a black W*H picture. Code starts at file offset 0x78 (vaddr 0x400078).
+
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+
+# ---- program header (56 bytes) at 0x40 ----
+01 00 00 00                # PT_LOAD
+05 00 00 00                # R+X
+00 00 00 00 00 00 00 00    # p_offset 0
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+71 01 00 00 00 00 00 00    # p_filesz 0x171
+71 01 00 00 00 00 00 00    # p_memsz 0x171
+00 10 00 00 00 00 00 00    # p_align
+
+# ---- main at 0x78 ----
+48 81 ec 00 00 10 00       # sub rsp, 0x100000     ; 1 MB scratch area
+49 89 e4                   # mov r12, rsp          ; r12 = base
+4d 31 ed                   # xor r13, r13          ; input length
+# read loop
+4c 89 e6                   # mov rsi, r12
+4c 01 ee                   # add rsi, r13
+31 ff                      # xor edi, edi          ; fd 0
+ba 00 00 08 00             # mov edx, 0x80000
+31 c0                      # xor eax, eax          ; sys_read
+0f 05                      # syscall
+48 85 c0                   # test rax, rax
+7e 05                      # jle done
+49 01 c5                   # add r13, rax
+eb e5                      # jmp read loop
+# done: parse "size W H"
+4d 8d 74 24 04             # lea r14, [r12+4]
+e8 a0 00 00 00             # call parse            ; W
+41 89 c7                   # mov r15d, eax
+e8 98 00 00 00             # call parse            ; H
+89 c3                      # mov ebx, eax
+# header
+49 8d ac 24 00 00 09 00    # lea rbp, [r12+0x90000]
+48 89 ef                   # mov rdi, rbp
+b0 50 aa b0 35 aa b0 0a aa # "P5\n"
+44 89 f8                   # mov eax, r15d
+e8 53 00 00 00             # call emit
+b0 20 aa                   # ' '
+89 d8                      # mov eax, ebx
+e8 49 00 00 00             # call emit
+b0 0a aa                   # '\n'
+b0 32 aa b0 35 aa b0 35 aa b0 0a aa   # "255\n"
+48 89 ee                   # mov rsi, rbp
+48 89 fa                   # mov rdx, rdi
+48 29 ea                   # sub rdx, rbp
+bf 01 00 00 00             # mov edi, 1
+b8 01 00 00 00             # mov eax, 1            ; sys_write
+0f 05                      # syscall
+# body: W*H zero bytes from r12+0x80000
+44 89 f8                   # mov eax, r15d
+0f af c3                   # imul eax, ebx
+89 c2                      # mov edx, eax
+49 8d b4 24 00 00 08 00    # lea rsi, [r12+0x80000]
+bf 01 00 00 00             # mov edi, 1
+b8 01 00 00 00             # mov eax, 1
+0f 05                      # syscall
+# exit 0
+31 ff                      # xor edi, edi
+b8 3c 00 00 00             # mov eax, 60
+0f 05                      # syscall
+
+# ---- emit: write eax (16..999) as decimal at rdi, advance rdi ----
+3d 64 00 00 00             # cmp eax, 100
+72 0e                      # jb tens
+31 d2                      # xor edx, edx
+b9 64 00 00 00             # mov ecx, 100
+f7 f1                      # div ecx
+04 30                      # add al, '0'
+aa                         # stosb
+89 d0                      # mov eax, edx
+# tens:
+31 d2                      # xor edx, edx
+b9 0a 00 00 00             # mov ecx, 10
+f7 f1                      # div ecx
+04 30                      # add al, '0'
+aa                         # stosb
+89 d0                      # mov eax, edx
+04 30                      # add al, '0'
+aa                         # stosb
+c3                         # ret
+
+# ---- parse: skip non-digits from r14, read decimal into eax, advance r14 ----
+41 0f b6 0e                # p_skip: movzx ecx, byte [r14]
+83 f9 30                   # cmp ecx, '0'
+73 05                      # jae p_num
+49 ff c6                   # inc r14
+eb f2                      # jmp p_skip
+31 c0                      # p_num: xor eax, eax
+41 0f b6 0e                # p_loop: movzx ecx, byte [r14]
+83 f9 30                   # cmp ecx, '0'
+72 0d                      # jb p_end
+83 e9 30                   # sub ecx, '0'
+6b c0 0a                   # imul eax, eax, 10
+01 c8                      # add eax, ecx
+49 ff c6                   # inc r14
+eb ea                      # jmp p_loop
+c3                         # p_end: ret

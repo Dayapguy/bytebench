@@ -1,0 +1,123 @@
+# Step 1 renderer: read stdin, find "size W H", write PGM header + zero picture.
+# Single RWX PT_LOAD at 0x400000, filesz 0x181, memsz 0x300000 (bss for buffers:
+# input at 0x500000, output at 0x600000).
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff
+00 00 00 00 00 00 00 00    # e_shoff
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+
+# ---- program header ----
+01 00 00 00
+07 00 00 00                # RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+81 01 00 00 00 00 00 00    # p_filesz 0x181
+00 00 30 00 00 00 00 00    # p_memsz 0x300000
+00 10 00 00 00 00 00 00
+
+# ---- code at 0x78 (offset 0 below) ----
+# read loop
+45 31 e4                   # 0  xor r12d,r12d
+31 ff                      # 3  xor edi,edi         L_read
+be 00 00 50 00             # 5  mov esi,0x500000
+4c 01 e6                   # 10 add rsi,r12
+ba 00 00 08 00             # 13 mov edx,0x80000
+4c 29 e2                   # 18 sub rdx,r12
+31 c0                      # 21 xor eax,eax
+0f 05                      # 23 syscall
+48 85 c0                   # 25 test rax,rax
+7e 05                      # 28 jle +5 -> done
+49 01 c4                   # 30 add r12,rax
+eb e0                      # 33 jmp L_read
+# find "size"
+31 c9                      # 35 xor ecx,ecx
+bb 00 00 50 00             # 37 mov ebx,0x500000
+81 3c 0b 73 69 7a 65       # 42 L_scan: cmp dword [rbx+rcx],"size"
+74 04                      # 49 je C1
+ff c1                      # 51 inc ecx
+eb f3                      # 53 jmp L_scan
+# parse W and H
+83 c1 04                   # 55 C1: add ecx,4
+e8 83 00 00 00             # 58 call parse
+41 89 c5                   # 63 mov r13d,eax
+e8 7b 00 00 00             # 66 call parse
+41 89 c6                   # 71 mov r14d,eax
+# header: "P5\n" W " " H "\n255\n"
+bf 00 00 60 00             # 74 mov edi,0x600000
+c7 07 50 35 0a 00          # 79 mov dword [rdi],"P5\n"
+48 83 c7 03                # 85 add rdi,3
+44 89 e8                   # 89 mov eax,r13d
+e8 88 00 00 00             # 92 call wnum
+c6 07 20                   # 97 mov byte [rdi],' '
+48 ff c7                   # 100 inc rdi
+44 89 f0                   # 103 mov eax,r14d
+e8 7a 00 00 00             # 106 call wnum
+c7 07 0a 32 35 35          # 111 mov dword [rdi],"\n255"
+48 83 c7 04                # 117 add rdi,4
+c6 07 0a                   # 121 mov byte [rdi],'\n'
+48 ff c7                   # 124 inc rdi
+# length = (rdi - 0x600000) + W*H
+48 89 fa                   # 127 mov rdx,rdi
+be 00 00 60 00             # 130 mov esi,0x600000
+48 29 f2                   # 135 sub rdx,rsi
+44 89 e8                   # 138 mov eax,r13d
+41 0f af c6                # 141 imul eax,r14d
+48 01 c2                   # 145 add rdx,rax
+# write loop
+bf 01 00 00 00             # 148 L_w: mov edi,1
+b8 01 00 00 00             # 153 mov eax,1
+0f 05                      # 158 syscall
+48 85 c0                   # 160 test rax,rax
+7e 11                      # 163 jle FAIL
+48 01 c6                   # 165 add rsi,rax
+48 29 c2                   # 168 sub rdx,rax
+75 e7                      # 171 jnz L_w
+# exit 0
+31 ff                      # 173 xor edi,edi
+b8 3c 00 00 00             # 175 mov eax,60
+0f 05                      # 180 syscall
+# FAIL: exit 1
+bf 01 00 00 00             # 182 mov edi,1
+b8 3c 00 00 00             # 187 mov eax,60
+0f 05                      # 192 syscall
+# parse: skip non-digits, read unsigned decimal at [rbx+rcx] into eax
+0f b6 04 0b                # 194 P1: movzx eax,byte [rbx+rcx]
+2c 30                      # 198 sub al,'0'
+3c 09                      # 200 cmp al,9
+76 04                      # 202 jbe P7
+ff c1                      # 204 inc ecx
+eb f2                      # 206 jmp P1
+31 d2                      # 208 P7: xor edx,edx
+0f b6 04 0b                # 210 P8: movzx eax,byte [rbx+rcx]
+2c 30                      # 214 sub al,'0'
+3c 09                      # 216 cmp al,9
+77 0a                      # 218 ja P16
+8d 14 92                   # 220 lea edx,[rdx+rdx*4]
+8d 14 50                   # 223 lea edx,[rax+rdx*2]
+ff c1                      # 226 inc ecx
+eb ec                      # 228 jmp P8
+89 d0                      # 230 P16: mov eax,edx
+c3                         # 232 ret
+# wnum: write eax in decimal at rdi, advance rdi
+b9 0a 00 00 00             # 233 W1: mov ecx,10
+31 f6                      # 238 xor esi,esi
+31 d2                      # 240 W3: xor edx,edx
+f7 f1                      # 242 div ecx
+80 c2 30                   # 244 add dl,'0'
+52                         # 247 push rdx
+ff c6                      # 248 inc esi
+85 c0                      # 250 test eax,eax
+75 f2                      # 252 jnz W3
+5a                         # 254 W10: pop rdx
+88 17                      # 255 mov byte [rdi],dl
+48 ff c7                   # 257 inc rdi
+ff ce                      # 260 dec esi
+75 f6                      # 262 jnz W10
+c3                         # 264 ret

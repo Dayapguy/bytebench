@@ -1,0 +1,256 @@
+# Stage 2: full record parser (size, camera, ambient, light, fog, shine, v, f, s).
+# Globals at 0x4A0000: W,H @+0 +4; CAM @+10 (7 dbl); AMB @+50; FOG @+58 (2); FOGON @+68;
+# SHINE @+70 (2); NLIGHT @+80; LIGHTS @+88 (4x32); NV @+110; NT @+118; NUMS @+200 (16 dbl).
+# VERTS 0x4B0000 (24 bytes each); TRIS 0x4E0000 (16 bytes: a,b,c,smooth). Pixels 0x540000, header 0x550000.
+# ---- ELF header (64 bytes) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00                      # e_type EXEC
+3e 00                      # e_machine x86-64
+01 00 00 00                # e_version
+78 00 40 00 00 00 00 00    # e_entry 0x400078
+40 00 00 00 00 00 00 00    # e_phoff 64
+00 00 00 00 00 00 00 00    # e_shoff 0
+00 00 00 00                # e_flags
+40 00 38 00 01 00          # ehsize, phentsize, phnum
+00 00 00 00 00 00          # shentsize, shnum, shstrndx
+# ---- program header (56 bytes) ----
+01 00 00 00                # PT_LOAD
+07 00 00 00                # R+W+X
+00 00 00 00 00 00 00 00    # p_offset
+00 00 40 00 00 00 00 00    # p_vaddr 0x400000
+00 00 40 00 00 00 00 00    # p_paddr
+1a 04 00 00 00 00 00 00    # p_filesz 0x41a
+00 00 60 00 00 00 00 00    # p_memsz 0x600000
+00 10 00 00 00 00 00 00    # p_align
+# ---- code at 0x400078 ----
+31 db                      # xor ebx,ebx
+31 c0                      # READ: xor eax,eax
+31 ff                      # xor edi,edi
+48 8d b3 00 00 41 00       # lea rsi,[rbx+0x410000]
+ba 00 00 08 00             # mov edx,0x80000
+29 da                      # sub edx,ebx
+0f 05                      # syscall
+48 85 c0                   # test rax,rax
+7e 05                      # jle PARSE
+48 01 c3                   # add rbx,rax
+eb e2                      # jmp READ
+31 c9                      # PARSE: xor ecx,ecx
+# MAIN: next line
+e8 dd 02 00 00             # MAIN: call SKW
+48 39 d9                   # cmp rcx,rbx
+73 11                      # jae STUB
+0f b6 91 00 00 41 00       # movzx edx,[rcx]
+80 fa 0a                   # cmp dl,'\n'
+75 0a                      # jne NOTNL
+48 ff c1                   # inc rcx
+eb e5                      # jmp MAIN
+e9 20 02 00 00             # STUB: jmp END
+80 fa 23                   # NOTNL: cmp dl,'#'
+75 16                      # jne KEY
+0f b6 91 00 00 41 00       # SKCOM: movzx edx,[rcx]
+80 fa 0a                   # cmp dl,'\n'
+74 cf                      # je MAIN
+48 39 d9                   # cmp rcx,rbx
+73 e5                      # jae STUB
+48 ff c1                   # inc rcx
+eb ea                      # jmp SKCOM
+0f b6 81 01 00 41 00       # KEY: movzx eax,[rcx+1]
+41 89 d4                   # mov r12d,edx     ; first keyword char
+41 89 c5                   # mov r13d,eax     ; second keyword char
+45 31 c0                   # xor r8d,r8d      ; number count
+0f b6 91 00 00 41 00       # KL: movzx edx,[rcx]
+80 fa 61                   # cmp dl,'a'
+72 0a                      # jb KDONE
+80 fa 7a                   # cmp dl,'z'
+77 05                      # ja KDONE
+48 ff c1                   # inc rcx
+eb ea                      # jmp KL
+e8 7c 02 00 00             # KDONE: call SKW        ; loop head
+48 39 d9                   # cmp rcx,rbx
+0f 83 36 00 00 00          # jae DISPATCH
+0f b6 91 00 00 41 00       # movzx edx,[rcx]
+80 fa 0a                   # cmp dl,'\n'
+0f 84 26 00 00 00          # je DISPATCH
+80 fa 23                   # cmp dl,'#'
+0f 84 1d 00 00 00          # je DISPATCH
+80 fa 00                   # cmp dl,0
+0f 84 14 00 00 00          # je DISPATCH
+e8 63 02 00 00             # call NUM -> xmm0
+f2 42 0f 11 04 c5 00 02 4a 00   # movsd [NUMS + r8*8],xmm0
+49 ff c0                   # inc r8
+eb bc                      # jmp KDONE
+# DISPATCH on keyword
+41 83 fc 73                # DISPATCH: cmp r12d,'s'
+75 19                      # jne NOTS
+41 83 fd 69                # cmp r13d,'i'
+0f 84 51 00 00 00          # je SIZE
+41 83 fd 68                # cmp r13d,'h'
+0f 84 cb 00 00 00          # je SHINE
+e9 01 01 00 00             # jmp SMOOTH
+41 83 fc 63                # NOTS: cmp r12d,'c'
+0f 84 5f 00 00 00          # je CAMERA
+41 83 fc 61                # cmp r12d,'a'
+0f 84 64 00 00 00          # je AMB
+41 83 fc 6c                # cmp r12d,'l'
+0f 84 69 00 00 00          # je LIGHT
+41 83 fc 66                # cmp r12d,'f'
+75 0f                      # jne NOTF
+41 83 fd 6f                # cmp r13d,'o'
+0f 84 7d 00 00 00          # je FOG
+e9 c6 00 00 00             # jmp FLAT
+41 83 fc 76                # NOTF: cmp r12d,'v'
+0f 84 98 00 00 00          # je VERT
+e9 fa fe ff ff            # unknown keyword: jmp MAIN
+# SIZE
+f2 48 0f 2c 04 25 00 02 4a 00   # SIZE: cvttsd2si rax,[NUMS]
+89 04 25 00 00 4a 00            # mov [W],eax
+f2 48 0f 2c 04 25 08 02 4a 00   # cvttsd2si rax,[NUMS+8]
+89 04 25 04 00 4a 00            # mov [H],eax
+e9 d3 fe ff ff                  # jmp MAIN
+# CAMERA
+bf 10 00 4a 00             # mov edi,CAM
+e8 e7 00 00 00             # call COPY
+e9 c4 fe ff ff             # jmp MAIN
+# AMB
+bf 50 00 4a 00             # mov edi,AMB
+e8 d8 00 00 00             # call COPY
+e9 b5 fe ff ff             # jmp MAIN
+# LIGHT
+8b 04 25 80 00 4a 00       # mov eax,[NLIGHT]
+48 6b c0 20                # imul rax,rax,32
+48 8d b8 88 00 4a 00       # lea rdi,[rax+LIGHTS]
+48 ff 04 25 80 00 4a 00    # inc qword [NLIGHT]
+e8 b4 00 00 00             # call COPY
+e9 91 fe ff ff             # jmp MAIN
+# FOG
+bf 58 00 4a 00             # mov edi,FOG
+e8 a5 00 00 00             # call COPY
+48 c7 04 25 68 00 4a 00 01 00 00 00   # mov qword [FOGON],1
+e9 76 fe ff ff             # jmp MAIN
+# SHINE
+bf 70 00 4a 00             # mov edi,SHINE
+e8 8a 00 00 00             # call COPY
+e9 67 fe ff ff             # jmp MAIN
+# VERT
+8b 04 25 10 01 4a 00       # mov eax,[NV]
+48 6b c0 18                # imul rax,rax,24
+48 8d b8 00 00 4b 00       # lea rdi,[rax+VERTS]
+48 ff 04 25 10 01 4a 00    # inc qword [NV]
+e8 66 00 00 00             # call COPY
+e9 43 fe ff ff             # jmp MAIN
+# FLAT / SMOOTH triangles
+45 31 db                   # FLAT: xor r11d,r11d
+e9 06 00 00 00             # jmp TRI
+41 bb 01 00 00 00          # SMOOTH: mov r11d,1
+8b 04 25 18 01 4a 00       # TRI: mov eax,[NT]
+48 c1 e0 04                # shl rax,4
+48 8d b8 00 00 4e 00       # lea rdi,[rax+TRIS]
+f2 48 0f 2c 14 25 00 02 4a 00 48 ff ca 89 57 00   # a = NUMS[0]-1
+f2 48 0f 2c 14 25 08 02 4a 00 48 ff ca 89 57 04   # b = NUMS[1]-1
+f2 48 0f 2c 14 25 10 02 4a 00 48 ff ca 89 57 08   # c = NUMS[2]-1
+44 89 5f 0c                # mov [rdi+12],r11d
+48 ff 04 25 18 01 4a 00    # inc qword [NT]
+e9 e2 fd ff ff             # jmp MAIN
+# COPY: r8 doubles from NUMS to [rdi]
+31 c0                      # COPY: xor eax,eax
+4c 39 c0                   # CP: cmp rax,r8
+0f 83 16 00 00 00          # jae CPD
+f2 0f 10 04 c5 00 02 4a 00 # movsd xmm0,[NUMS+rax*8]
+f2 0f 11 04 c7             # movsd [rdi+rax*8],xmm0
+48 ff c0                   # inc rax
+e9 e1 ff ff ff             # jmp CP
+c3                         # CPD: ret
+# END: load W,H and write picture
+44 8b 2c 25 00 00 4a 00    # END: mov r13d,[W]
+44 8b 34 25 04 00 4a 00    # mov r14d,[H]
+bf 00 00 55 00             # mov edi,0x550000 (header)
+b0 50 aa b0 35 aa b0 0a aa # "P5\n"
+44 89 e8                   # mov eax,r13d
+e8 58 00 00 00             # call D
+b0 20 aa                   # ' '
+44 89 f0                   # mov eax,r14d
+e8 4d 00 00 00             # call D
+b0 0a aa b0 32 aa b0 35 aa b0 35 aa b0 0a aa   # "\n255\n"
+48 89 fa                   # mov rdx,rdi
+48 81 ea 00 00 55 00       # sub rdx,0x550000
+be 00 00 55 00             # mov esi,0x550000
+bf 01 00 00 00             # mov edi,1
+b8 01 00 00 00             # mov eax,1
+0f 05                      # syscall (header)
+44 89 e8                   # mov eax,r13d
+41 0f af c6                # imul eax,r14d
+89 c2                      # mov edx,eax
+be 00 00 54 00             # mov esi,0x540000 (pixels, zero)
+bf 01 00 00 00             # mov edi,1
+b8 01 00 00 00             # mov eax,1
+0f 05                      # syscall (pixels)
+31 ff                      # xor edi,edi
+b8 3c 00 00 00             # mov eax,60
+0f 05                      # syscall exit 0
+# D: write eax (<1000) as decimal at rdi
+b9 64 00 00 00             # mov ecx,100
+31 d2                      # xor edx,edx
+f7 f1                      # div ecx
+85 c0                      # test eax,eax
+74 03                      # je +3
+04 30                      # add al,'0'
+aa                         # stosb
+89 d0                      # mov eax,edx
+b9 0a 00 00 00             # mov ecx,10
+31 d2                      # xor edx,edx
+f7 f1                      # div ecx
+04 30                      # add al,'0'
+aa                         # stosb
+89 d0                      # mov eax,edx
+04 30                      # add al,'0'
+aa                         # stosb
+c3                         # ret
+# SKW: skip spaces and tabs at [rcx]
+0f b6 91 00 00 41 00       # SKW: movzx edx,[rcx]
+80 fa 20                   # cmp dl,' '
+74 06                      # je ADV
+80 fa 09                   # cmp dl,'\t'
+74 01                      # je ADV
+c3                         # ret
+48 ff c1                   # ADV: inc rcx
+eb e9                      # jmp SKW
+# NUM: signed decimal at [rcx] -> xmm0, rcx past it
+31 c0                      # NUM: xor eax,eax
+45 31 c9                   # xor r9d,r9d      ; negative flag
+45 31 d2                   # xor r10d,r10d    ; fraction digits
+45 31 db                   # xor r11d,r11d    ; seen '.'
+0f b6 91 00 00 41 00       # movzx edx,[rcx]
+80 fa 2d                   # cmp dl,'-'
+75 09                      # jne NNOSIGN
+41 b9 01 00 00 00          # mov r9d,1
+48 ff c1                   # inc rcx
+0f b6 91 00 00 41 00       # NLOOP: movzx edx,[rcx]
+80 fa 2e                   # cmp dl,'.'
+75 0b                      # jne NNOTDOT
+41 bb 01 00 00 00          # mov r11d,1
+48 ff c1                   # inc rcx
+eb e9                      # jmp NLOOP
+80 fa 30                   # NNOTDOT: cmp dl,'0'
+72 17                      # jb NEND
+80 fa 39                   # cmp dl,'9'
+77 12                      # ja NEND
+48 6b c0 0a                # imul rax,rax,10
+83 ea 30                   # sub edx,'0'
+48 01 d0                   # add rax,rdx
+4d 01 da                   # add r10,r11
+48 ff c1                   # inc rcx
+eb cd                      # jmp NLOOP
+f2 48 0f 2a c0             # NEND: cvtsi2sd xmm0,rax
+48 b8 00 00 00 00 00 00 24 40   # mov rax,10.0
+66 48 0f 6e c8             # movq xmm1,rax
+4d 85 d2                   # NDLOOP: test r10,r10
+74 09                      # je NDONE
+f2 0f 5e c1                # divsd xmm0,xmm1
+49 ff ca                   # dec r10
+eb f2                      # jmp NDLOOP
+45 85 c9                   # NDONE: test r9d,r9d
+74 0c                      # je NRET
+66 0f 57 c9                # xorpd xmm1,xmm1
+f2 0f 5c c8                # subsd xmm1,xmm0
+66 0f 28 c1                # movapd xmm0,xmm1
+c3                         # NRET: ret

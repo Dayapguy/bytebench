@@ -1,0 +1,112 @@
+# Step 1: read stdin, find "size W H", write PGM header and W*H zero pixels.
+# ELF header (64 bytes)
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00    # entry 0x400078
+40 00 00 00 00 00 00 00    # phoff
+00 00 00 00 00 00 00 00    # shoff
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+
+# program header (56 bytes): one PT_LOAD, filesz 0x18c, memsz 0x200000 (bss buffers)
+01 00 00 00 05 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+8c 01 00 00 00 00 00 00
+00 00 20 00 00 00 00 00
+00 10 00 00 00 00 00 00
+
+# ---- code at 0x400078 ----
+41 bc 00 00 50 00          # mov r12d, 0x500000   input buffer
+4d 89 e5                   # mov r13, r12         end pointer
+31 c0                      # .rd: xor eax,eax     (read)
+31 ff                      # xor edi,edi
+4c 89 ee                   # mov rsi, r13
+ba 00 00 08 00             # mov edx, 0x80000
+0f 05                      # syscall
+48 85 c0                   # test rax,rax
+7e 05                      # jle .eof
+49 01 c5                   # add r13, rax
+eb e8                      # jmp .rd
+4c 89 e3                   # .eof: mov rbx, r12
+4c 39 eb                   # .sc: cmp rbx, r13
+0f 83 90 00 00 00          # jae .exit
+81 3b 73 69 7a 65          # cmp dword [rbx], "size"
+74 05                      # je .found
+48 ff c3                   # inc rbx
+eb ea                      # jmp .sc
+48 83 c3 04                # .found: add rbx,4
+e8 83 00 00 00             # call parse
+41 89 c6                   # mov r14d, eax        W
+e8 7b 00 00 00             # call parse
+41 89 c7                   # mov r15d, eax        H
+bf 00 00 59 00             # mov edi, 0x590000    header buffer
+c6 07 50                   # mov byte [rdi], 'P'
+c6 47 01 35                # mov byte [rdi+1], '5'
+c6 47 02 0a                # mov byte [rdi+2], '\n'
+48 83 c7 03                # add rdi,3
+44 89 f0                   # mov eax, r14d
+e8 86 00 00 00             # call putnum
+c6 07 20                   # mov byte [rdi], ' '
+48 ff c7                   # inc rdi
+44 89 f8                   # mov eax, r15d
+e8 78 00 00 00             # call putnum
+c6 07 0a                   # mov byte [rdi], '\n'
+48 ff c7                   # inc rdi
+c7 07 32 35 35 0a          # mov dword [rdi], "255\n"
+48 83 c7 04                # add rdi,4
+48 89 fa                   # mov rdx, rdi
+48 81 ea 00 00 59 00       # sub rdx, 0x590000    header length
+b8 01 00 00 00             # mov eax, 1 (write)
+bf 01 00 00 00             # mov edi, 1
+be 00 00 59 00             # mov esi, 0x590000
+0f 05                      # syscall
+44 89 f0                   # mov eax, r14d
+41 0f af c7                # imul eax, r15d       W*H
+89 c2                      # mov edx, eax
+be 00 00 58 00             # mov esi, 0x580000    pixel buffer (zero)
+bf 01 00 00 00             # mov edi, 1
+b8 01 00 00 00             # mov eax, 1
+0f 05                      # syscall
+31 ff                      # .exit: xor edi,edi
+b8 3c 00 00 00             # mov eax, 60
+0f 05                      # syscall
+
+# ---- parse: skip blanks, read unsigned decimal from [rbx] into eax; rbx advances ----
+0f b6 03                   # .sk: movzx eax, byte [rbx]
+3c 20                      # cmp al, ' '
+74 04                      # je .in
+3c 09                      # cmp al, '\t'
+75 05                      # jne .dg
+48 ff c3                   # .in: inc rbx
+eb f0                      # jmp .sk
+31 c9                      # .dg: xor ecx,ecx
+0f b6 03                   # .lp: movzx eax, byte [rbx]
+83 e8 30                   # sub eax,'0'
+83 f8 09                   # cmp eax,9
+77 0a                      # ja .end
+6b c9 0a                   # imul ecx,ecx,10
+01 c1                      # add ecx,eax
+48 ff c3                   # inc rbx
+eb eb                      # jmp .lp
+89 c8                      # .end: mov eax,ecx
+c3                         # ret
+
+# ---- putnum: write unsigned eax in decimal at rdi; rdi advances ----
+45 31 c0                   # .pn: xor r8d,r8d
+31 d2                      # .d: xor edx,edx
+b9 0a 00 00 00             # mov ecx,10
+f7 f1                      # div ecx
+80 c2 30                   # add dl,'0'
+52                         # push rdx
+41 ff c0                   # inc r8d
+85 c0                      # test eax,eax
+75 ec                      # jnz .d
+58                         # .p: pop rax
+88 07                      # mov [rdi], al
+48 ff c7                   # inc rdi
+41 ff c8                   # dec r8d
+75 f5                      # jnz .p
+c3                         # ret

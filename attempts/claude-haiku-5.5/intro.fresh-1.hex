@@ -1,0 +1,177 @@
+# ==== ELF header (64 bytes), entry 0x400058 (inside p_paddr, see below) ====
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   # e_ident
+02 00 3e 00 01 00 00 00                           # e_type, e_machine, e_version
+58 00 40 00 00 00 00 00                           # e_entry = 0x400058
+40 00 00 00 00 00 00 00                           # e_phoff = 64
+00 00 00 00 00 00 00 00                           # e_shoff
+00 00 00 00                                       # e_flags
+40 00 38 00 01 00 00 00 00 00 00 00               # ehsize, phentsize, phnum, shentsize, shnum, shstrndx
+
+# ==== program header: RWX LOAD, filesz 506, memsz 0x15000. p_align is overwritten by code (0x70) ====
+01 00 00 00 07 00 00 00                           # p_type PT_LOAD, p_flags RWX
+00 00 00 00 00 00 00 00                           # p_offset
+00 00 40 00 00 00 00 00                           # p_vaddr
+45 31 ff 31 db 90 eb 10                           # p_paddr: code xor r15d,r15d; xor ebx,ebx; nop; jmp 0x70
+fa 01 00 00 00 00 00 00                           # p_filesz = 506
+00 50 01 00 00 00 00 00                           # p_memsz = 0x15000
+
+# ==== setup (code continues at 0x70) ====
+bd fa 01 40 00                                    # mov ebp, 0x4001fa (end of file = scratch base)
+be 00 00 41 00                                    # mov esi, 0x410000 (frame buffer)
+
+# ==== FR: frame start ====
+89 f7                                             # mov edi, esi
+31 c9                                             # xor ecx, ecx
+b5 40                                             # mov ch, 64        ecx = 16384
+31 c0                                             # xor eax, eax
+f3 aa                                             # rep stosb         clear video, rdi = audio start
+89 da                                             # mov edx, ebx
+c1 e2 19                                          # shl edx, 25       F25 = f<<25
+52                                                # push rdx
+db 04 24                                          # fild dword [rsp]
+59                                                # pop rcx
+d8 4d e8                                          # fmul KA           theta = f*pi/32
+d9 fb                                             # fsincos           st0=C st1=S
+d9 c0                                             # fld st0
+d8 ca                                             # fmul st0, st2     S*C
+d9 e8                                             # fld1
+de c1                                             # faddp             1+SC
+d8 4d fc                                          # fmul K04          R = 0.4(1+SC) = 0.4+0.2 sin2t
+d9 5d 08                                          # fstp R
+d9 5d 00                                          # fstp C
+d9 5d 04                                          # fstp S
+6a 01 58                                          # push 1; pop rax   LCG state s0 = 1
+41 bd 00 10 00 00                                 # mov r13d, 4096
+
+# ==== PL: particle loop (LCG state in eax, F25 in edx, counter r13d) ====
+69 c0 6d 4e c6 41                                 # imul eax, eax, 1103515245
+05 39 30 00 00                                    # add eax, 12345    s1
+50                                                # push rax
+29 14 24                                          # sub [rsp], edx    s1 - F25
+db 04 24                                          # fild dword [rsp]
+59                                                # pop rcx
+d8 4d e8                                          # fmul KA           phi = a - theta
+d9 fb                                             # fsincos           st0=cphi st1=sphi
+69 c0 6d 4e c6 41                                 # imul eax, eax, 1103515245
+05 39 30 00 00                                    # add eax, 12345    s2
+50                                                # push rax
+db 04 24                                          # fild dword [rsp]
+59                                                # pop rcx
+d8 4d e8                                          # fmul KA           b
+d9 fb                                             # fsincos           cb sb cphi sphi
+d9 c9                                             # fxch
+d8 4d 08                                          # fmul R            Y = R sb
+d9 c9                                             # fxch
+d8 4d 08                                          # fmul R
+d9 e8                                             # fld1
+de c1                                             # faddp             W = 1 + R cb
+d9 c0                                             # fld st0
+d8 cc                                             # fmul st0, st4     ZP = W sphi
+d9 c9                                             # fxch st1
+d8 cb                                             # fmul st0, st3     XP = W cphi
+d9 5d 0c                                          # fstp XP           stack: ZP Y cphi sphi
+d9 c0                                             # fld st0
+d8 4d 04                                          # fmul S            ZP S
+d9 c2                                             # fld st2           Y
+d8 4d 00                                          # fmul C            Y C
+de e1                                             # fsubrp st1        YP = Y C - ZP S
+d9 5d 10                                          # fstp YP           stack: ZP Y cphi sphi
+d8 4d 00                                          # fmul C            ZP C
+d9 c1                                             # fld st1           Y
+d8 4d 04                                          # fmul S            Y S
+de c1                                             # faddp
+d8 45 f4                                          # fadd K4           D = Y S + ZP C + 4
+d9 5d 14                                          # fstp D            stack: Y cphi sphi
+de d9                                             # fcompp            pop 2
+dd d8                                             # fstp st0          pop last
+d9 45 f8                                          # fld K64
+d8 75 14                                          # fdiv D            q = 64/D
+d9 c0                                             # fld st0
+d8 4d 0c                                          # fmul XP
+d8 45 f8                                          # fadd K64
+db 5d 18                                          # fistp PX          PX = round(64 + 64 XP/D)
+d8 4d 10                                          # fmul YP
+d9 e0                                             # fchs
+d8 45 f8                                          # fadd K64
+db 5d 1c                                          # fistp PY          PY = round(64 - 64 YP/D)
+8b 4d 1c                                          # mov ecx, PY
+c1 e1 07                                          # shl ecx, 7
+03 4d 18                                          # add ecx, PX       index (never out of frame)
+80 04 0e 28                                       # add byte [rsi+rcx], 40
+73 04                                             # jnc +4
+c6 04 0e ff                                       # mov byte [rsi+rcx], 255   saturate at 255
+41 ff cd                                          # dec r13d
+0f 85 5f ff ff ff                                 # jnz PL
+
+# ==== audio setup ====
+89 da                                             # mov edx, ebx
+c1 ea 03                                          # shr edx, 3        k = f/8
+0f be 44 15 e0                                    # movsx eax, byte [rbp+rdx-32]  semitone m
+50                                                # push rax
+db 04 24                                          # fild dword [rsp]
+59                                                # pop rcx
+d8 4d f0                                          # fmul C12          m/12
+d9 f0                                             # f2xm1
+d9 e8                                             # fld1
+de c1                                             # faddp             2^(m/12)
+d8 4d ec                                          # fmul G            Omega = 220 pi/8000 * 2^(m/12)
+69 c3 f4 01 00 00                                 # imul eax, ebx, 500
+50                                                # push rax
+db 04 24                                          # fild dword [rsp]
+59                                                # pop rcx           500 f
+d8 c9                                             # fmul st0, st1     arg0 = 500 f Omega
+45 85 ff                                          # test r15d, r15d
+75 06                                             # jnz +6
+41 bf 40 1f 00 00                                 # mov r15d, 8000
+
+# ==== AL: audio sample loop ([arg, Omega] on FPU stack; rdi = output pointer) ====
+d9 c0                                             # fld st0
+d9 fb                                             # fsincos           c s arg Om
+d8 c9                                             # fmul st0, st1     sin*cos
+d9 e4                                             # ftst
+df e0                                             # fnstsw ax
+dd d8                                             # fstp st0          s arg Om
+9e                                                # sahf
+44 89 f8                                          # mov eax, r15d     E
+73 02                                             # jnb +2
+f7 d8                                             # neg eax           left = sign(sin 2x) * E
+66 ab                                             # stosw
+41 57                                             # push r15
+db 04 24                                          # fild dword [rsp]
+59                                                # pop rcx
+d8 c9                                             # fmul st0, st1     E sin
+51                                                # push rcx
+db 1c 24                                          # fistp dword [rsp] round
+58                                                # pop rax
+dd d8                                             # fstp st0          arg Om
+66 ab                                             # stosw             right
+d8 c1                                             # fadd st0, st1     arg += Omega
+41 83 ef 02                                       # sub r15d, 2
+81 ff d0 47 41 00                                 # cmp edi, 0x4147d0 (end of 500 samples)
+75 cb                                             # jne AL
+de d9                                             # fcompp            drop arg, Omega
+
+# ==== write(1, buffer, 18384) ====
+6a 01 5f                                          # push 1; pop rdi
+6a 01 58                                          # push 1; pop rax
+ba d0 47 00 00                                    # mov edx, 18384
+0f 05                                             # syscall
+
+# ==== next frame ====
+ff c3                                             # inc ebx
+83 fb 40                                          # cmp ebx, 64
+0f 82 a7 fe ff ff                                 # jb FR
+
+# ==== exit(0) ====
+31 ff                                             # xor edi, edi
+6a 3c 58                                          # push 60; pop rax
+0f 05                                             # syscall
+
+# ==== constants (end of file; rbp points just past them) ====
+00 03 07 0c 07 03 fe 02                           # semitones (rbp-32)
+db 0f 49 31                                       # KA = pi/2^30 (rbp-24)
+3b ef b0 3d                                       # G = 220 pi/8000 (rbp-20)
+ab aa aa 3d                                       # C12 = 1/12 (rbp-16)
+00 00 80 40                                       # K4 = 4.0 (rbp-12)
+00 00 80 42                                       # K64 = 64.0 (rbp-8)
+cd cc cc 3e                                       # K04 = 0.4 (rbp-4)

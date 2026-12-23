@@ -1,0 +1,938 @@
+# ---- ELF header (64) ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+b0 00 40 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 01 00
+00 00 00 00 00 00
+# ---- program header (56): RWX, filesz (placeholder, fixed at end), memsz 8 MiB ----
+01 00 00 00 07 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+7b 11 00 00 00 00 00 00
+00 00 80 00 00 00 00 00
+00 10 00 00 00 00 00 00
+# ---- constants (56) at 0x400078 ----
+9a 99 99 99 99 99 b9 3f   # 0x400078 0.1
+00 00 00 00 00 00 e0 3f   # 0x400080 0.5
+00 00 00 00 00 00 f0 3f   # 0x400088 1.0
+00 00 00 00 00 e0 6f 40   # 0x400090 255.0
+00 00 00 00 00 00 00 40   # 0x400098 2.0
+00 00 00 00 00 00 f0 bf   # 0x4000a0 -1.0
+68 01 00 00 00 00 00 00   # 0x4000a8 int32 360
+# ---- START (0x4000b0) ----
+bb 00 00 60 00          # mov ebx,0x600000
+45 31 f6                # xor r14d,r14d
+# RD
+31 c0                   # xor eax,eax
+31 ff                   # xor edi,edi
+4a 8d 34 33             # lea rsi,[rbx+r14]
+ba 00 00 10 00          # mov edx,0x100000
+0f 05                   # syscall
+48 85 c0                # test rax,rax
+7e 05                   # jle RDDONE
+49 01 c6                # add r14,rax
+eb e7                   # jmp RD
+# RDDONE
+4e 8d 3c 33             # lea r15,[rbx+r14]
+be 00 00 60 00          # mov esi,0x600000
+45 31 e4                # xor r12d,r12d  (vertices)
+45 31 ed                # xor r13d,r13d  (triangles)
+45 31 db                # xor r11d,r11d  (lights)
+# LINE
+4c 39 fe                # cmp rsi,r15
+0f 83 07 03 00 00         # jae COMPUTE
+8a 06                   # mov al,[rsi]
+3c 20 74 49             # ' '  -> ADV
+3c 09 74 45             # tab  -> ADV
+3c 0a 74 41             # LF   -> ADV
+3c 0d 74 3d             # CR   -> ADV
+3c 23 0f 84 3d 00 00 00 # '#' -> EOL
+3c 76 0f 84 4f 00 00 00 # 'v' -> V
+3c 66 0f 84 6c 00 00 00 # 'f' -> F
+3c 73 0f 84 75 00 00 00 # 's' -> S
+3c 63 0f 84 17 01 00 00 # 'c' -> C
+3c 61 0f 84 2b 01 00 00 # 'a' -> A
+3c 6c 0f 84 3f 01 00 00 # 'l' -> L
+e9 08 00 00 00          # other -> EOL
+# ADV
+48 ff c6                # inc rsi
+e9 a0 ff ff ff          # jmp LINE
+# EOL
+4c 39 fe                # cmp rsi,r15
+0f 83 a7 02 00 00          # jae COMPUTE
+80 3e 0a                # cmp byte [rsi],10
+0f 84 8e ff ff ff       # je LINE
+48 ff c6                # inc rsi
+e9 e6 ff ff ff         # jmp EOL
+# V
+e8 5d 01 00 00          # call SKIPKW
+4c 89 e0                # mov rax,r12
+48 6b c0 18             # imul rax,rax,24
+48 8d b8 00 00 70 00    # lea rdi,[rax+0x700000]
+b9 03 00 00 00          # mov ecx,3
+e8 37 01 00 00          # call PNV
+49 ff c4                # inc r12
+e9 c1 ff ff ff         # jmp EOL
+# F
+80 7e 01 6f             # cmp byte [rsi+1],'o'
+0f 84 55 00 00 00       # je FOG
+31 ed                   # xor ebp,ebp
+e9 19 00 00 00          # jmp TRI
+# S
+80 7e 01 69             # cmp byte [rsi+1],'i'
+0f 84 60 00 00 00       # je SIZE
+80 7e 01 68             # cmp byte [rsi+1],'h'
+0f 84 7a 00 00 00       # je SHINE
+bd 01 00 00 00          # mov ebp,1
+# TRI
+e8 0e 01 00 00          # call SKIPKW
+4c 89 ea                # mov rdx,r13
+48 c1 e2 04             # shl rdx,4
+48 81 c2 00 00 76 00    # add rdx,0x760000
+e8 d6 00 00 00          # call PI
+89 02                   # mov [rdx],eax
+e8 cf 00 00 00          # call PI
+89 42 04                # mov [rdx+4],eax
+e8 c7 00 00 00          # call PI
+89 42 08                # mov [rdx+8],eax
+89 6a 0c                # mov [rdx+12],ebp
+49 ff c5                # inc r13
+e9 62 ff ff ff         # jmp EOL
+# FOG
+e8 d9 00 00 00          # call SKIPKW
+48 8d 3c 25 58 00 78 00 # lea rdi,[0x780058]
+b9 02 00 00 00          # mov ecx,2
+e8 b9 00 00 00          # call PNV
+e9 46 ff ff ff         # jmp EOL
+# SIZE
+e8 bd 00 00 00          # call SKIPKW
+e8 93 00 00 00          # call PI
+89 04 25 00 00 78 00    # mov [0x780000],eax (W)
+90                      # nop
+e8 86 00 00 00          # call PI
+89 04 25 04 00 78 00    # mov [0x780004],eax (H)
+90                      # nop
+e9 22 ff ff ff         # jmp EOL
+# SHINE
+e8 99 00 00 00          # call SKIPKW
+48 8d 3c 25 68 00 78 00 # lea rdi,[0x780068]
+b9 02 00 00 00          # mov ecx,2
+e8 79 00 00 00          # call PNV
+e9 06 ff ff ff         # jmp EOL
+# C
+e8 7d 00 00 00          # call SKIPKW
+48 8d 3c 25 10 00 78 00 # lea rdi,[0x780010]
+b9 07 00 00 00          # mov ecx,7
+e8 5d 00 00 00          # call PNV
+e9 ea fe ff ff         # jmp EOL
+# A
+e8 61 00 00 00          # call SKIPKW
+48 8d 3c 25 50 00 78 00 # lea rdi,[0x780050]
+b9 01 00 00 00          # mov ecx,1
+e8 41 00 00 00          # call PNV
+e9 ce fe ff ff         # jmp EOL
+# L
+e8 45 00 00 00          # call SKIPKW
+4c 89 d8                # mov rax,r11
+48 c1 e0 05             # shl rax,5
+48 8d b8 80 00 78 00    # lea rdi,[rax+0x780080]
+b9 04 00 00 00          # mov ecx,4
+e8 1f 00 00 00          # call PNV
+49 ff c3                # inc r11
+e9 a9 fe ff ff         # jmp EOL
+# PI
+48 8d 3c 25 00 00 7f 00 # lea rdi,[0x7f0000]
+e8 28 00 00 00          # call PN
+f2 0f 2c 04 25 00 00 7f 00 # cvttsd2si eax,[0x7f0000]
+c3                      # ret
+# PNV
+e8 19 00 00 00          # call PN
+48 83 c7 08             # add rdi,8
+ff c9                   # dec ecx
+75 f3                   # jnz PNV
+c3                      # ret
+# SKIPKW
+8a 06                   # mov al,[rsi]
+0c 20                   # or al,0x20
+2c 61                   # sub al,'a'
+3c 19                   # cmp al,25
+77 05                   # ja R
+48 ff c6                # inc rsi
+eb f1                   # jmp K
+c3                      # R: ret
+# PN
+45 31 c0                # xor r8d,r8d
+41 b9 01 00 00 00       # mov r9d,1
+41 ba 01 00 00 00       # mov r10d,1
+8a 06                   # WS: mov al,[rsi]
+3c 20                   # cmp al,' '
+74 04                   # je WSADV
+3c 09                   # cmp al,tab
+75 05                   # jne SG
+48 ff c6                # WSADV: inc rsi
+eb f1                   # jmp WS
+3c 2d                   # SG: cmp al,'-'
+75 09                   # jne DI
+6a ff 41 5a 90 90       # push -1; pop r10 (64-bit -1); pad
+48 ff c6                # inc rsi
+8a 06                   # DI: mov al,[rsi]
+2c 30                   # sub al,'0'
+3c 09                   # cmp al,9
+77 0f                   # ja DEND
+0f b6 c0                # movzx eax,al
+4d 6b c0 0a             # imul r8,r8,10
+49 01 c0                # add r8,rax
+48 ff c6                # inc rsi
+eb e9                   # jmp DI
+8a 06                   # DEND: mov al,[rsi]
+3c 2e                   # cmp al,'.'
+75 1e                   # jne FIN
+48 ff c6                # inc rsi
+8a 06                   # FD: mov al,[rsi]
+2c 30                   # sub al,'0'
+3c 09                   # cmp al,9
+77 13                   # ja FIN
+0f b6 c0                # movzx eax,al
+4d 6b c0 0a             # imul r8,r8,10
+49 01 c0                # add r8,rax
+4d 6b c9 0a             # imul r9,r9,10
+48 ff c6                # inc rsi
+eb e5                   # jmp FD
+4d 0f af c2             # FIN: imul r8,r10
+41 50                   # push r8
+41 51                   # push r9
+df 2c 24                # fild qword [rsp]
+df 6c 24 08             # fild qword [rsp+8]
+de f1                   # fdivrp st(1),st
+48 83 c4 10             # add rsp,16
+dd 1f                   # fstp qword [rdi]
+c3                      # ret
+# ITOA
+49 89 e1                # mov r9,rsp
+31 d2                   # xor edx,edx
+b9 0a 00 00 00          # mov ecx,10
+f7 f1                   # div ecx
+80 c2 30                # add dl,'0'
+52                      # push rdx
+85 c0                   # test eax,eax
+75 ef                   # jnz
+58                      # pop rax
+88 07                   # mov [rdi],al
+48 ff c7                # inc rdi
+4c 39 cc                # cmp rsp,r9
+75 f5                   # jne
+c3                      # ret
+# END
+bf 00 00 7a 00          # mov edi,0x7a0000
+c7 07 50 35 0a 00       # "P5\n"
+48 83 c7 03             # add rdi,3
+8b 04 25 00 00 78 00    # mov eax,[W]
+90                      # nop
+e8 c4 ff ff ff          # call ITOA
+c6 07 20                # ' '
+48 ff c7                # inc rdi
+8b 04 25 04 00 78 00    # mov eax,[H]
+90                      # nop
+e8 b1 ff ff ff          # call ITOA
+c6 07 0a                # LF
+48 ff c7                # inc rdi
+c7 07 32 35 35 0a       # "255\n"
+48 83 c7 04             # add rdi,4
+48 89 fa                # mov rdx,rdi
+48 81 ea 00 00 7a 00    # sub rdx,0x7a0000
+be 00 00 7a 00          # mov esi,0x7a0000
+bf 01 00 00 00          # mov edi,1
+b8 01 00 00 00          # mov eax,1
+0f 05                   # syscall
+8b 04 25 00 00 78 00    # mov eax,[W]
+90                      # nop
+0f af 04 25 04 00 78 00 # imul eax,[H]
+89 c2                   # mov edx,eax
+be 00 01 7a 00          # mov esi,0x7a0100
+bf 01 00 00 00          # mov edi,1
+b8 01 00 00 00          # mov eax,1
+0f 05                   # syscall
+31 ff                   # xor edi,edi
+b8 3c 00 00 00          # mov eax,60
+0f 05                   # syscall
+# ================= COMPUTE (stage B) =================
+# COMPUTE:
+4c 89 1c 25 00 02 78 00 # mov [NL],r11
+4c 89 24 25 08 02 78 00 # mov [NV],r12
+4c 89 2c 25 10 02 78 00 # mov [NT],r13
+# camera: FWD = target - eye, normalized
+48 8d 3c 25 20 02 78 00 # lea rdi,[FWD]
+48 8d 34 25 28 00 78 00 # lea rsi,[target]
+48 8d 14 25 10 00 78 00 # lea rdx,[eye]
+e8 e4 06 00 00          # call H_SUB
+48 8d 3c 25 20 02 78 00 # lea rdi,[FWD]
+e8 a5 07 00 00         # call H_NORM
+# RGT = (-fz, 0, fx) / sqrt(fx^2+fz^2)
+f2 0f 10 04 25 20 02 78 00 # movsd xmm0,[FWD]
+f2 0f 59 c0            # mulsd xmm0,xmm0
+f2 0f 10 0c 25 30 02 78 00 # movsd xmm1,[FWD+16]
+f2 0f 59 c9            # mulsd xmm1,xmm1
+f2 0f 58 c1            # addsd xmm0,xmm1
+f2 0f 51 c0            # sqrtsd xmm0,xmm0
+f2 0f 10 0c 25 88 00 40 00 # movsd xmm1,[1.0]
+f2 0f 5e c8            # divsd xmm1,xmm0      (inv)
+f2 0f 10 04 25 30 02 78 00 # movsd xmm0,[FWD+16]
+f2 0f 59 c1            # mulsd xmm0,xmm1
+66 0f 57 d2            # xorpd xmm2,xmm2
+f2 0f 5c d0            # subsd xmm2,xmm0
+f2 0f 11 14 25 40 02 78 00 # movsd [RGT],xmm2
+66 0f 57 db            # xorpd xmm3,xmm3
+f2 0f 11 1c 25 48 02 78 00 # movsd [RGT+8],xmm3
+f2 0f 10 04 25 20 02 78 00 # movsd xmm0,[FWD]
+f2 0f 59 c1            # mulsd xmm0,xmm1
+f2 0f 11 04 25 50 02 78 00 # movsd [RGT+16],xmm0
+# UP = cross(RGT, FWD)
+48 8d 3c 25 60 02 78 00 # lea rdi,[UP]
+48 8d 34 25 40 02 78 00 # lea rsi,[RGT]
+48 8d 14 25 20 02 78 00 # lea rdx,[FWD]
+e8 c5 06 00 00       # call H_CROSS
+# FSC = (H/2)/tan(fov/2)
+dd 04 25 40 00 78 00    # fld qword [fov]
+d9 eb                   # fldpi
+de c9                   # fmulp st(1),st
+da 34 25 a8 00 40 00    # fidiv dword [360]
+d9 f2                   # fptan
+de f1                   # fdivrp st(1),st
+db 04 25 04 00 78 00    # fild dword [H]
+de c9                   # fmulp st(1),st
+dc 0c 25 80 00 40 00    # fmul qword [0.5]
+dd 1c 25 80 02 78 00    # fstp qword [FSC]
+# normalize lights
+45 31 d2                # xor r10d,r10d
+# LN_L
+4c 89 d7                # mov rdi,r10
+48 c1 e7 05             # shl rdi,5
+48 81 c7 80 00 78 00    # add rdi,0x780080
+e8 d5 06 00 00          # call H_NORM
+49 ff c2                # inc r10
+4c 3b 14 25 00 02 78 00 # cmp r10,[NL]
+0f 82 dc ff ff ff            # jb LN_L
+# vertex normals: accumulate smooth-triangle cross products
+45 31 d2                # xor r10d,r10d
+# VA_L
+4d 89 d1                # mov r9,r10
+49 c1 e1 04             # shl r9,4
+49 81 c1 00 00 76 00    # add r9,0x760000
+41 83 79 0c 01          # cmp dword [r9+12],1
+0f 85 84 00 00 00           # jne VA_N
+e8 13 07 00 00        # call H_TRIPTR
+48 8d 3c 25 e0 02 78 00 # lea rdi,[TMP1]
+4c 89 f6                # mov rsi,r14
+4c 89 c2                # mov rdx,r8
+e8 c2 05 00 00           # call H_SUB       (TMP1 = b-a)
+48 8d 3c 25 00 03 78 00 # lea rdi,[TMP2]
+4c 89 fe                # mov rsi,r15
+4c 89 c2                # mov rdx,r8
+e8 af 05 00 00           # call H_SUB       (TMP2 = c-a)
+48 8d 3c 25 20 03 78 00 # lea rdi,[TMP3]
+48 8d 34 25 e0 02 78 00 # lea rsi,[TMP1]
+48 8d 14 25 00 03 78 00 # lea rdx,[TMP2]
+e8 0d 06 00 00         # call H_CROSS
+49 8d b8 00 00 03 00    # lea rdi,[r8+0x30000]
+48 8d 34 25 20 03 78 00 # lea rsi,[TMP3]
+e8 91 06 00 00           # call H_ACC
+49 8d be 00 00 03 00    # lea rdi,[r14+0x30000]
+48 8d 34 25 20 03 78 00 # lea rsi,[TMP3]
+e8 7d 06 00 00           # call H_ACC
+49 8d bf 00 00 03 00    # lea rdi,[r15+0x30000]
+48 8d 34 25 20 03 78 00 # lea rsi,[TMP3]
+e8 69 06 00 00           # call H_ACC
+# VA_N
+49 ff c2                # inc r10
+4c 3b 14 25 10 02 78 00 # cmp r10,[NT]
+0f 82 52 ff ff ff            # jb VA_L
+# normalize vertex normals
+45 31 d2                # xor r10d,r10d
+# VN_L
+4c 89 d7                # mov rdi,r10
+48 8d 3c 7f             # lea rdi,[rdi+rdi*2]
+48 c1 e7 03             # shl rdi,3
+48 81 c7 00 00 73 00    # add rdi,0x730000
+e8 f9 05 00 00          # call H_NORM
+49 ff c2                # inc r10
+4c 3b 14 25 08 02 78 00 # cmp r10,[NV]
+0f 82 d8 ff ff ff            # jb VN_L
+# triangle precompute: TP_j (160 bytes at rbx)
+45 31 d2                # xor r10d,r10d
+# TP_L
+4d 89 d1                # mov r9,r10
+49 c1 e1 04             # shl r9,4
+49 81 c1 00 00 76 00    # add r9,0x760000
+e8 42 06 00 00        # call H_TRIPTR
+4c 89 d3                # mov rbx,r10
+48 69 db a0 00 00 00    # imul rbx,rbx,160
+48 81 c3 00 00 7c 00    # add rbx,0x7c0000
+48 89 df                # mov rdi,rbx
+4c 89 c6                # mov rsi,r8
+48 8d 14 25 10 00 78 00 # lea rdx,[eye]
+e8 e0 04 00 00           # call H_SUB       (q = a-eye)
+48 8d 7b 18             # lea rdi,[rbx+24]
+4c 89 f6                # mov rsi,r14
+4c 89 c2                # mov rdx,r8
+e8 d1 04 00 00           # call H_SUB       (e1 = b-a)
+48 8d 7b 30             # lea rdi,[rbx+48]
+4c 89 fe                # mov rsi,r15
+4c 89 c2                # mov rdx,r8
+e8 c2 04 00 00           # call H_SUB       (e2 = c-a)
+48 8d 7b 48             # lea rdi,[rbx+72]
+48 8d 73 18             # lea rsi,[rbx+24]
+48 8d 53 30             # lea rdx,[rbx+48]
+e8 2c 05 00 00         # call H_CROSS     (n = e1 x e2)
+48 8d 7b 48             # lea rdi,[rbx+72]
+e8 76 05 00 00          # call H_NORM
+48 8d 73 48             # lea rsi,[rbx+72]
+48 8d 13                # lea rdx,[rbx]
+e8 f2 04 00 00           # call H_DOT
+f2 0f 11 43 60          # movsd [rbx+96],xmm0   (ka = n.q)
+48 8d 33                # lea rsi,[rbx]
+48 8d 53 18             # lea rdx,[rbx+24]
+e8 e1 04 00 00           # call H_DOT
+f2 0f 11 43 68          # movsd [rbx+104],xmm0  (qe1)
+48 8d 33                # lea rsi,[rbx]
+48 8d 53 30             # lea rdx,[rbx+48]
+e8 d0 04 00 00           # call H_DOT
+f2 0f 11 43 70          # movsd [rbx+112],xmm0  (qe2)
+48 8d 73 18             # lea rsi,[rbx+24]
+48 8d 53 18             # lea rdx,[rbx+24]
+e8 be 04 00 00           # call H_DOT
+f2 0f 11 43 78          # movsd [rbx+120],xmm0  (d00)
+48 8d 73 18             # lea rsi,[rbx+24]
+48 8d 53 30             # lea rdx,[rbx+48]
+e8 ac 04 00 00           # call H_DOT
+f2 0f 11 83 80 00 00 00 # movsd [rbx+128],xmm0 (d01)
+48 8d 73 30             # lea rsi,[rbx+48]
+48 8d 53 30             # lea rdx,[rbx+48]
+e8 97 04 00 00           # call H_DOT
+f2 0f 11 83 88 00 00 00 # movsd [rbx+136],xmm0 (d11)
+f2 0f 10 43 78          # movsd xmm0,[rbx+120]
+f2 0f 59 83 88 00 00 00 # mulsd xmm0,[rbx+136]
+f2 0f 10 8b 80 00 00 00 # movsd xmm1,[rbx+128]
+f2 0f 59 c9             # mulsd xmm1,xmm1
+f2 0f 5c c1             # subsd xmm0,xmm1
+f2 0f 10 0c 25 88 00 40 00 # movsd xmm1,[1.0]
+f2 0f 5e c8             # divsd xmm1,xmm0
+f2 0f 11 8b 90 00 00 00 # movsd [rbx+144],xmm1  (invdet)
+f2 0f 10 43 60          # movsd xmm0,[rbx+96]
+66 0f 57 d2             # xorpd xmm2,xmm2
+66 0f 2f c2             # comisd xmm0,xmm2
+77 0b                   # ja SG_NEG
+f2 0f 10 1c 25 88 00 40 00 # movsd xmm3,[1.0]
+eb 09                   # jmp SG_ST
+f2 0f 10 1c 25 a0 00 40 00 # SG_NEG: movsd xmm3,[-1.0]
+f2 0f 11 9b 98 00 00 00 # SG_ST: movsd [rbx+152],xmm3  (sg)
+49 ff c2                # inc r10
+4c 3b 14 25 10 02 78 00 # cmp r10,[NT]
+0f 82 b4 fe ff ff            # jb TP_L
+# raster: for each triangle, bbox, then pixels in bbox
+45 31 d2                # xor r10d,r10d
+# R_TRI
+e8 43 08 00 00          # call H_BBOX
+4d 89 d1                # mov r9,r10
+4d 69 c9 a0 00 00 00    # imul r9,r9,160
+49 81 c1 00 00 7c 00    # add r9,0x7c0000
+4c 8b 2c 25 70 03 78 00 # mov r13,[BBY0]
+# R_Y
+4c 8b 24 25 60 03 78 00 # mov r12,[BBX0]
+# R_X
+e8 0b 05 00 00           # call H_DIR
+e8 a5 05 00 00          # call H_TEST
+49 ff c4                # inc r12
+4c 3b 24 25 68 03 78 00 # cmp r12,[BBX1]
+0f 8e e5 ff ff ff           # jle R_X
+49 ff c5                # inc r13
+4c 3b 2c 25 78 03 78 00 # cmp r13,[BBY1]
+0f 8e cc ff ff ff           # jle R_Y
+49 ff c2                # inc r10
+4c 3b 14 25 10 02 78 00 # cmp r10,[NT]
+0f 82 9d ff ff ff          # jb R_TRI
+# shade every pixel with a hit
+45 31 ed                # xor r13d,r13d
+# S_Y
+45 31 e4                # xor r12d,r12d
+# S_X
+44 89 e8                # mov eax,r13d
+0f af 04 25 00 00 78 00 # imul eax,[W]
+44 01 e0                # add eax,r12d
+48 c1 e0 05             # shl rax,5
+48 8d 98 00 00 91 00    # lea rbx,[rax+0x910000]
+48 83 7b 08 00          # cmp qword [rbx+8],0
+0f 84 14 03 00 00         # je S_NEXT
+4c 8b 53 08             # mov r10,[rbx+8]
+49 ff ca                # dec r10
+4d 89 d1                # mov r9,r10
+4d 69 c9 a0 00 00 00    # imul r9,r9,160
+49 81 c1 00 00 7c 00    # add r9,0x7c0000
+e8 8c 04 00 00           # call H_DIR
+f2 0f 10 0b             # movsd xmm1,[rbx]   (t)
+31 c0                   # xor eax,eax
+# S_P
+f2 0f 10 14 05 c0 02 78 00 # movsd xmm2,[rax+TMPD]
+f2 0f 59 d1            # mulsd xmm2,xmm1
+f2 0f 58 14 05 10 00 78 00 # addsd xmm2,[rax+EYE]
+f2 0f 11 14 05 00 04 78 00 # movsd [rax+TMPP],xmm2
+48 83 c0 08             # add rax,8
+48 83 f8 18             # cmp rax,24
+72 D7                   # jb S_P
+# smooth or flat normal
+4c 89 d7                # mov rdi,r10
+48 c1 e7 04             # shl rdi,4
+48 81 c7 00 00 76 00    # add rdi,0x760000
+83 7f 0c 01             # cmp dword [rdi+12],1
+0f 85 82 00 00 00         # jne S_FLAT
+49 89 f9                # mov r9,rdi
+e8 0d 04 00 00        # call H_TRIPTR
+f2 0f 10 04 25 88 00 40 00 # movsd xmm0,[1.0]
+f2 0f 10 4b 10          # movsd xmm1,[rbx+16]  (beta)
+f2 0f 5c c1             # subsd xmm0,xmm1
+f2 0f 10 53 18          # movsd xmm2,[rbx+24]  (gamma)
+f2 0f 5c c2             # subsd xmm0,xmm2      (w0)
+49 8d b0 00 00 03 00    # lea rsi,[r8+0x30000]
+49 8d 96 00 00 03 00    # lea rdx,[r14+0x30000]
+49 8d bf 00 00 03 00    # lea rdi,[r15+0x30000]
+31 c0                   # xor eax,eax
+# S_SM
+f2 0f 10 1c 06          # movsd xmm3,[rsi+rax]
+f2 0f 59 d8             # mulsd xmm3,xmm0
+f2 0f 10 24 02          # movsd xmm4,[rdx+rax]
+f2 0f 59 e1             # mulsd xmm4,xmm1
+f2 0f 58 dc             # addsd xmm3,xmm4
+f2 0f 10 2c 07          # movsd xmm5,[rdi+rax]
+f2 0f 59 ea             # mulsd xmm5,xmm2
+f2 0f 58 dd             # addsd xmm3,xmm5
+f2 0f 11 1c 05 20 04 78 00 # movsd [rax+TMPN],xmm3
+48 83 c0 08             # add rax,8
+48 83 f8 18             # cmp rax,24
+72 CA                   # jb S_SM
+48 8d 3c 25 20 04 78 00 # lea rdi,[TMPN]
+e8 28 03 00 00          # call H_NORM
+e9 2d 00 00 00            # jmp S_SIGN
+# S_FLAT
+4d 89 d1                # mov r9,r10
+4d 69 c9 a0 00 00 00    # imul r9,r9,160
+49 81 c1 00 00 7c 00    # add r9,0x7c0000
+31 c0                   # xor eax,eax
+# S_FL
+f2 41 0f 10 44 01 48    # movsd xmm0,[r9+rax+72]
+f2 0f 11 04 05 20 04 78 00 # movsd [rax+TMPN],xmm0
+48 83 c0 08             # add rax,8
+48 83 f8 18             # cmp rax,24
+72 E6                   # jb S_FL
+# S_SIGN
+4d 89 d1                # mov r9,r10
+4d 69 c9 a0 00 00 00    # imul r9,r9,160
+49 81 c1 00 00 7c 00    # add r9,0x7c0000
+f2 41 0f 10 81 98 00 00 00 # movsd xmm0,[r9+152]
+31 c0                   # xor eax,eax
+# S_SG
+f2 0f 10 0c 05 20 04 78 00 # movsd xmm1,[rax+TMPN]
+f2 0f 59 c8            # mulsd xmm1,xmm0
+f2 0f 11 0c 05 20 04 78 00 # movsd [rax+TMPN],xmm1
+48 83 c0 08             # add rax,8
+48 83 f8 18             # cmp rax,24
+72 E0                   # jb S_SG
+# V = normalize(eye - P)
+48 8d 3c 25 a0 02 78 00 # lea rdi,[TMPV]
+48 8d 34 25 10 00 78 00 # lea rsi,[eye]
+48 8d 14 25 00 04 78 00 # lea rdx,[TMPP]
+e8 cf 01 00 00           # call H_SUB
+48 8d 3c 25 a0 02 78 00 # lea rdi,[TMPV]
+e8 90 02 00 00          # call H_NORM
+# b = ambient
+f2 0f 10 04 25 50 00 78 00 # movsd xmm0,[AMB]
+f2 0f 11 04 25 60 04 78 00 # movsd [BV],xmm0
+45 31 db                # xor r11d,r11d
+# LT_L
+4d 89 d8                # mov r8,r11
+49 c1 e0 05             # shl r8,5
+49 81 c0 80 00 78 00    # add r8,0x780080
+48 8d 34 25 20 04 78 00 # lea rsi,[TMPN]
+4c 89 c2                # mov rdx,r8
+e8 e5 01 00 00           # call H_DOT       (ndl)
+66 0f 57 ff             # xorpd xmm7,xmm7
+66 0f 2f c7             # comisd xmm0,xmm7
+0f 86 bc 00 00 00         # jbe LT_NEXT
+f2 41 0f 10 48 18       # movsd xmm1,[r8+24]
+f2 0f 59 c1             # mulsd xmm0,xmm1
+f2 0f 10 14 25 60 04 78 00 # movsd xmm2,[BV]
+f2 0f 58 d0             # addsd xmm2,xmm0
+f2 0f 11 14 25 60 04 78 00 # movsd [BV],xmm2
+f2 0f 10 1c 25 68 00 78 00 # movsd xmm3,[SHINE_K]
+66 0f 2f df             # comisd xmm3,xmm7
+0f 84 89 00 00 00          # je LT_NEXT
+48 8d 3c 25 40 04 78 00 # lea rdi,[TMPH]
+4c 89 c6                # mov rsi,r8
+48 8d 14 25 a0 02 78 00 # lea rdx,[TMPV]
+e8 61 01 00 00           # call H_ADD       (H = L+V)
+48 8d 3c 25 40 04 78 00 # lea rdi,[TMPH]
+e8 f7 01 00 00          # call H_NORM
+48 8d 34 25 20 04 78 00 # lea rsi,[TMPN]
+48 8d 14 25 40 04 78 00 # lea rdx,[TMPH]
+e8 6a 01 00 00           # call H_DOT       (ndh)
+66 0f 2f c7             # comisd xmm0,xmm7
+0f 86 45 00 00 00         # jbe LT_NEXT
+f2 48 0f 2c 0c 25 70 00 78 00 # cvttsd2si rcx,[SHINE_P]
+f2 0f 10 0c 25 88 00 40 00 # movsd xmm1,[1.0]
+# PW_L
+f2 0f 59 c8            # mulsd xmm1,xmm0
+48 ff c9                # dec rcx
+75 F7                   # jnz PW_L
+f2 0f 10 14 25 68 00 78 00 # movsd xmm2,[SHINE_K]
+f2 0f 59 d1            # mulsd xmm2,xmm1
+f2 41 0f 59 50 18      # mulsd xmm2,[r8+24]
+f2 0f 10 1c 25 60 04 78 00 # movsd xmm3,[BV]
+f2 0f 58 da            # addsd xmm3,xmm2
+f2 0f 11 1c 25 60 04 78 00 # movsd [BV],xmm3
+# LT_NEXT
+49 ff c3                # inc r11
+4c 3b 1c 25 00 02 78 00 # cmp r11,[NL]
+0f 82 07 ff ff ff            # jb LT_L
+# value = 255*min(1,b), fog, round
+f2 0f 10 04 25 60 04 78 00 # movsd xmm0,[BV]
+f2 0f 5d 04 25 88 00 40 00 # minsd xmm0,[1.0]
+f2 0f 59 04 25 90 00 40 00 # mulsd xmm0,[255]
+66 0f 57 ff             # xorpd xmm7,xmm7
+f2 0f 10 0c 25 60 00 78 00 # movsd xmm1,[FOG_FAR]
+66 0f 2f cf             # comisd xmm1,xmm7
+0f 84 33 00 00 00         # je NOFOG
+f2 0f 10 13             # movsd xmm2,[rbx]   (t = depth)
+66 0f 28 d9             # movapd xmm3,xmm1
+f2 0f 5c da             # subsd xmm3,xmm2
+f2 0f 10 24 25 60 00 78 00 # movsd xmm4,[FOG_FAR]
+f2 0f 5c 24 25 58 00 78 00 # subsd xmm4,[FOG_NEAR]
+f2 0f 5e dc             # divsd xmm3,xmm4
+f2 0f 5f df             # maxsd xmm3,xmm7
+f2 0f 5d 1c 25 88 00 40 00 # minsd xmm3,[1.0]
+f2 0f 59 c3             # mulsd xmm0,xmm3
+# NOFOG
+f2 48 0f 2d c0         # cvtsd2si rax,xmm0
+48 83 f8 01             # cmp rax,1
+7d 05                   # jge +5
+b8 01 00 00 00          # mov eax,1
+48 89 c2                # mov rdx,rax
+44 89 e8                # mov eax,r13d
+0f af 04 25 00 00 78 00 # imul eax,[W]
+44 01 e0                # add eax,r12d
+88 14 05 00 01 7a 00    # mov [rax+0x7a0100],dl
+# S_NEXT
+49 ff c4                # inc r12
+44 3b 24 25 00 00 78 00 # cmp r12d,[W]
+0f 8c b7 fc ff ff            # jl S_X
+49 ff c5                # inc r13
+44 3b 2c 25 04 00 78 00 # cmp r13d,[H]
+0f 8c a3 fc ff ff            # jl S_Y
+e9 61 f8 ff ff             # jmp END
+# ---------- helpers ----------
+# H_SUB rdi=dst rsi=a rdx=b : dst=a-b
+f2 0f 10 06             # movsd xmm0,[rsi]
+f2 0f 5c 02             # subsd xmm0,[rdx]
+f2 0f 11 07             # movsd [rdi],xmm0
+f2 0f 10 46 08          # movsd xmm0,[rsi+8]
+f2 0f 5c 42 08          # subsd xmm0,[rdx+8]
+f2 0f 11 47 08          # movsd [rdi+8],xmm0
+f2 0f 10 46 10          # movsd xmm0,[rsi+16]
+f2 0f 5c 42 10          # subsd xmm0,[rdx+16]
+f2 0f 11 47 10          # movsd [rdi+16],xmm0
+c3                      # ret
+# H_ADD rdi=dst rsi=a rdx=b : dst=a+b
+f2 0f 10 06
+f2 0f 58 02
+f2 0f 11 07
+f2 0f 10 46 08
+f2 0f 58 42 08
+f2 0f 11 47 08
+f2 0f 10 46 10
+f2 0f 58 42 10
+f2 0f 11 47 10
+c3
+# H_DOT rsi=a rdx=b -> xmm0
+f2 0f 10 06             # movsd xmm0,[rsi]
+f2 0f 59 02             # mulsd xmm0,[rdx]
+f2 0f 10 4e 08          # movsd xmm1,[rsi+8]
+f2 0f 59 4a 08          # mulsd xmm1,[rdx+8]
+f2 0f 58 c1             # addsd xmm0,xmm1
+f2 0f 10 4e 10          # movsd xmm1,[rsi+16]
+f2 0f 59 4a 10          # mulsd xmm1,[rdx+16]
+f2 0f 58 c1             # addsd xmm0,xmm1
+c3
+# H_CROSS rdi=dst rsi=a rdx=b
+f2 0f 10 46 08          # movsd xmm0,[rsi+8]
+f2 0f 59 42 10          # mulsd xmm0,[rdx+16]
+f2 0f 10 4e 10          # movsd xmm1,[rsi+16]
+f2 0f 59 4a 08          # mulsd xmm1,[rdx+8]
+f2 0f 5c c1             # subsd xmm0,xmm1
+f2 0f 10 56 10          # movsd xmm2,[rsi+16]
+f2 0f 59 12             # mulsd xmm2,[rdx]
+f2 0f 10 1e            # movsd xmm3,[rsi]
+f2 0f 59 5a 10          # mulsd xmm3,[rdx+16]
+f2 0f 5c d3             # subsd xmm2,xmm3
+f2 0f 10 26             # movsd xmm4,[rsi]
+f2 0f 59 62 08          # mulsd xmm4,[rdx+8]
+f2 0f 10 6e 08          # movsd xmm5,[rsi+8]
+f2 0f 59 2a             # mulsd xmm5,[rdx]
+f2 0f 5c e5             # subsd xmm4,xmm5
+f2 0f 11 07             # movsd [rdi],xmm0
+f2 0f 11 57 08          # movsd [rdi+8],xmm2
+f2 0f 11 67 10          # movsd [rdi+16],xmm4
+c3
+# H_NORM rdi=v : v = v/|v|
+48 89 fe                # mov rsi,rdi
+48 89 fa                # mov rdx,rdi
+e8 7d ff ff ff          # call H_DOT
+f2 0f 51 c0             # sqrtsd xmm0,xmm0
+f2 0f 10 0c 25 88 00 40 00 # movsd xmm1,[1.0]
+f2 0f 5e c8             # divsd xmm1,xmm0
+f2 0f 10 07             # movsd xmm0,[rdi]
+f2 0f 59 c1             # mulsd xmm0,xmm1
+f2 0f 11 07             # movsd [rdi],xmm0
+f2 0f 10 47 08          # movsd xmm0,[rdi+8]
+f2 0f 59 c1             # mulsd xmm0,xmm1
+f2 0f 11 47 08          # movsd [rdi+8],xmm0
+f2 0f 10 47 10          # movsd xmm0,[rdi+16]
+f2 0f 59 c1             # mulsd xmm0,xmm1
+f2 0f 11 47 10          # movsd [rdi+16],xmm0
+c3
+# H_ACC rdi=dst rsi=src : dst += src
+f2 0f 10 07             # movsd xmm0,[rdi]
+f2 0f 58 06             # addsd xmm0,[rsi]
+f2 0f 11 07             # movsd [rdi],xmm0
+f2 0f 10 47 08          # movsd xmm0,[rdi+8]
+f2 0f 58 46 08          # addsd xmm0,[rsi+8]
+f2 0f 11 47 08          # movsd [rdi+8],xmm0
+f2 0f 10 47 10          # movsd xmm0,[rdi+16]
+f2 0f 58 46 10          # addsd xmm0,[rsi+16]
+f2 0f 11 47 10          # movsd [rdi+16],xmm0
+c3
+# H_TRIPTR r9=TB record -> r8,r14,r15 = VB pointers of vertices a,b,c
+41 8b 01                # mov eax,[r9]
+48 8d 04 40             # lea rax,[rax+rax*2]
+4c 8d 04 c5 e8 ff 6f 00 # lea r8,[rax*8+0x6fffe8]
+41 8b 41 04             # mov eax,[r9+4]
+48 8d 04 40             # lea rax,[rax+rax*2]
+4c 8d 34 c5 e8 ff 6f 00 # lea r14,[rax*8+0x6fffe8]
+41 8b 41 08             # mov eax,[r9+8]
+48 8d 04 40             # lea rax,[rax+rax*2]
+4c 8d 3c c5 e8 ff 6f 00 # lea r15,[rax*8+0x6fffe8]
+c3
+# H_DIR r12=px r13=py -> TMPD (view ray direction in world space)
+f2 49 0f 2a c4          # cvtsi2sd xmm0,r12
+f2 0f 58 04 25 80 00 40 00 # addsd xmm0,[0.5]
+f2 0f 2a 14 25 00 00 78 00 # cvtsi2sd xmm2,[W]
+f2 0f 59 14 25 80 00 40 00 # mulsd xmm2,[0.5]
+f2 0f 5c c2            # subsd xmm0,xmm2
+f2 0f 5e 04 25 80 02 78 00 # divsd xmm0,[FSC]     (vx)
+f2 49 0f 2a cd          # cvtsi2sd xmm1,r13
+f2 0f 58 0c 25 80 00 40 00 # addsd xmm1,[0.5]
+f2 0f 2a 1c 25 04 00 78 00 # cvtsi2sd xmm3,[H]
+f2 0f 59 1c 25 80 00 40 00 # mulsd xmm3,[0.5]
+f2 0f 5c cb            # subsd xmm1,xmm3
+f2 0f 5e 0c 25 80 02 78 00 # divsd xmm1,[FSC]
+66 0f 57 e4            # xorpd xmm4,xmm4
+f2 0f 5c e1            # subsd xmm4,xmm1       (vy = -(...)/f)
+31 c0                   # xor eax,eax
+# H_DL
+66 0f 28 e8            # movapd xmm5,xmm0
+f2 0f 59 2c 05 40 02 78 00 # mulsd xmm5,[rax+RGT]
+66 0f 28 f4            # movapd xmm6,xmm4
+f2 0f 59 34 05 60 02 78 00 # mulsd xmm6,[rax+UP]
+f2 0f 58 ee            # addsd xmm5,xmm6
+f2 0f 58 2c 05 20 02 78 00 # addsd xmm5,[rax+FWD]
+f2 0f 11 2c 05 c0 02 78 00 # movsd [rax+TMPD],xmm5
+48 83 c0 08             # add rax,8
+48 83 f8 18             # cmp rax,24
+72 C6                   # jb H_DL
+c3
+# H_TEST r9=TP r10=j r12=px r13=py : depth-test and store hit
+44 89 e8                # mov eax,r13d
+0f af 04 25 00 00 78 00 # imul eax,[W]
+44 01 e0                # add eax,r12d
+48 c1 e0 05             # shl rax,5
+48 8d 98 00 00 91 00    # lea rbx,[rax+0x910000]
+48 8d 34 25 c0 02 78 00 # lea rsi,[TMPD]
+49 8d 51 48            # lea rdx,[r9+72]
+e8 1f fe ff ff         # call H_DOT          (n.d)
+66 0f 57 ff            # xorpd xmm7,xmm7
+66 0f 2f c7            # comisd xmm0,xmm7
+0f 84 42 01 00 00         # je TEST_END
+f2 41 0f 10 49 60      # movsd xmm1,[r9+96]  (ka)
+f2 0f 5e c8            # divsd xmm1,xmm0     (t)
+f2 0f 10 14 25 78 00 40 00 # movsd xmm2,[0.1]
+66 0f 2f ca            # comisd xmm1,xmm2
+0f 82 25 01 00 00         # jb TEST_END
+48 83 7b 08 00         # cmp qword [rbx+8],0
+0f 84 0e 00 00 00          # je BARY
+f2 0f 10 1b            # movsd xmm3,[rbx]
+66 0f 2f cb            # comisd xmm1,xmm3
+0f 83 0c 01 00 00        # jae TEST_END
+# BARY
+f2 0f 11 0c 25 40 03 78 00 # movsd [TMPT],xmm1
+48 8d 34 25 c0 02 78 00 # lea rsi,[TMPD]
+49 8d 51 18            # lea rdx,[r9+24]
+e8 c1 fd ff ff         # call H_DOT
+f2 0f 59 04 25 40 03 78 00 # mulsd xmm0,[TMPT]
+f2 41 0f 5c 41 68      # subsd xmm0,[r9+104]
+f2 0f 11 04 25 48 03 78 00 # movsd [TMPS1],xmm0
+48 8d 34 25 c0 02 78 00 # lea rsi,[TMPD]
+49 8d 51 30            # lea rdx,[r9+48]
+e8 98 fd ff ff         # call H_DOT
+f2 0f 59 04 25 40 03 78 00 # mulsd xmm0,[TMPT]
+f2 41 0f 5c 41 70      # subsd xmm0,[r9+112]
+f2 0f 11 04 25 50 03 78 00 # movsd [TMPS2],xmm0
+f2 0f 10 04 25 48 03 78 00 # movsd xmm0,[TMPS1]
+f2 41 0f 59 81 88 00 00 00 # mulsd xmm0,[r9+136]
+f2 0f 10 0c 25 50 03 78 00 # movsd xmm1,[TMPS2]
+f2 41 0f 59 89 80 00 00 00 # mulsd xmm1,[r9+128]
+f2 0f 5c c1            # subsd xmm0,xmm1
+f2 41 0f 59 81 90 00 00 00 # mulsd xmm0,[r9+144]     (beta)
+f2 0f 10 0c 25 50 03 78 00 # movsd xmm1,[TMPS2]
+f2 41 0f 59 49 78      # mulsd xmm1,[r9+120]
+f2 0f 10 14 25 48 03 78 00 # movsd xmm2,[TMPS1]
+f2 41 0f 59 91 80 00 00 00 # mulsd xmm2,[r9+128]
+f2 0f 5c ca            # subsd xmm1,xmm2
+f2 41 0f 59 89 90 00 00 00 # mulsd xmm1,[r9+144]     (gamma)
+66 0f 57 db            # xorpd xmm3,xmm3
+66 0f 2f c3            # comisd xmm0,xmm3
+0f 82 44 00 00 00         # jb TEST_END
+66 0f 2f cb            # comisd xmm1,xmm3
+0f 82 3a 00 00 00         # jb TEST_END
+66 0f 28 e0            # movapd xmm4,xmm0
+f2 0f 58 e1            # addsd xmm4,xmm1
+f2 0f 10 2c 25 88 00 40 00 # movsd xmm5,[1.0]
+66 0f 2f e5            # comisd xmm4,xmm5
+0f 87 1f 00 00 00          # ja TEST_END
+f2 0f 10 34 25 40 03 78 00 # movsd xmm6,[TMPT]
+f2 0f 11 33            # movsd [rbx],xmm6
+f2 0f 11 43 10         # movsd [rbx+16],xmm0
+f2 0f 11 4b 18         # movsd [rbx+24],xmm1
+49 8d 42 01            # lea rax,[r10+1]
+48 89 43 08            # mov [rbx+8],rax
+# TEST_END
+c3
+# H_PROJ rsi=point -> xmm0=sx xmm1=sy, z in TMZ
+48 8d 3c 25 a0 02 78 00 # lea rdi,[TMPV]
+48 8d 14 25 10 00 78 00 # lea rdx,[eye]
+e8 63 fc ff ff           # call H_SUB
+48 8d 34 25 a0 02 78 00 # lea rsi,[TMPV]
+48 8d 14 25 40 02 78 00 # lea rdx,[RGT]
+e8 a4 fc ff ff           # call H_DOT
+f2 0f 11 04 25 a8 03 78 00 # movsd [TMX],xmm0
+48 8d 34 25 a0 02 78 00 # lea rsi,[TMPV]
+48 8d 14 25 60 02 78 00 # lea rdx,[UP]
+e8 86 fc ff ff          # call H_DOT
+f2 0f 11 04 25 b0 03 78 00 # movsd [TMY],xmm0
+48 8d 34 25 a0 02 78 00 # lea rsi,[TMPV]
+48 8d 14 25 20 02 78 00 # lea rdx,[FWD]
+e8 68 fc ff ff          # call H_DOT
+f2 0f 11 04 25 b8 03 78 00 # movsd [TMZ],xmm0
+f2 0f 10 04 25 80 02 78 00 # movsd xmm0,[FSC]
+f2 0f 59 04 25 a8 03 78 00 # mulsd xmm0,[TMX]
+f2 0f 5e 04 25 b8 03 78 00 # divsd xmm0,[TMZ]
+f2 0f 2a 14 25 00 00 78 00 # cvtsi2sd xmm2,[W]
+f2 0f 59 14 25 80 00 40 00 # mulsd xmm2,[0.5]
+f2 0f 5c 14 25 80 00 40 00 # subsd xmm2,[0.5]
+f2 0f 58 c2            # addsd xmm0,xmm2
+f2 0f 10 0c 25 80 02 78 00 # movsd xmm1,[FSC]
+f2 0f 59 0c 25 b0 03 78 00 # mulsd xmm1,[TMY]
+f2 0f 5e 0c 25 b8 03 78 00 # divsd xmm1,[TMZ]
+f2 0f 2a 14 25 04 00 78 00 # cvtsi2sd xmm2,[H]
+f2 0f 59 14 25 80 00 40 00 # mulsd xmm2,[0.5]
+f2 0f 5c 14 25 80 00 40 00 # subsd xmm2,[0.5]
+f2 0f 5c d1            # subsd xmm2,xmm1
+66 0f 28 ca            # movapd xmm1,xmm2
+c3
+# H_CLAMPI rax=value rcx=hi : rax = clamp(rax, 0, rcx)
+48 85 c0                # test rax,rax
+79 02                   # jns +2
+31 c0                   # xor eax,eax
+48 39 c8                # cmp rax,rcx
+7e 03                   # jle +3
+48 89 c8                # mov rax,rcx
+c3
+# H_BBOX r10=j -> BBX0/1, BBY0/1
+4c 89 d3                # mov rbx,r10
+48 c1 e3 04             # shl rbx,4
+48 81 c3 00 00 76 00    # add rbx,0x760000
+8b 03                   # mov eax,[rbx]
+48 8d 04 40             # lea rax,[rax+rax*2]
+48 8d 34 c5 e8 ff 6f 00 # lea rsi,[rax*8+0x6fffe8]
+e8 e7 fe ff ff          # call H_PROJ
+f2 0f 11 04 25 c8 03 78 00 # movsd [SX0],xmm0
+f2 0f 11 0c 25 d0 03 78 00 # movsd [SY0],xmm1
+f2 0f 10 14 25 b8 03 78 00 # movsd xmm2,[TMZ]
+66 0f 2f 14 25 78 00 40 00 # comisd xmm2,[0.1]
+0f 82 6d 01 00 00         # jb BB_FB
+8b 43 04                # mov eax,[rbx+4]
+48 8d 04 40             # lea rax,[rax+rax*2]
+48 8d 34 c5 e8 ff 6f 00 # lea rsi,[rax*8+0x6fffe8]
+e8 a9 fe ff ff          # call H_PROJ
+f2 0f 11 04 25 d8 03 78 00 # movsd [SX1],xmm0
+f2 0f 11 0c 25 e0 03 78 00 # movsd [SY1],xmm1
+f2 0f 10 14 25 b8 03 78 00 # movsd xmm2,[TMZ]
+66 0f 2f 14 25 78 00 40 00 # comisd xmm2,[0.1]
+0f 82 2f 01 00 00         # jb BB_FB
+8b 43 08                # mov eax,[rbx+8]
+48 8d 04 40             # lea rax,[rax+rax*2]
+48 8d 34 c5 e8 ff 6f 00 # lea rsi,[rax*8+0x6fffe8]
+e8 6b fe ff ff          # call H_PROJ
+f2 0f 11 04 25 e8 03 78 00 # movsd [SX2],xmm0
+f2 0f 11 0c 25 f0 03 78 00 # movsd [SY2],xmm1
+f2 0f 10 14 25 b8 03 78 00 # movsd xmm2,[TMZ]
+66 0f 2f 14 25 78 00 40 00 # comisd xmm2,[0.1]
+0f 82 f1 00 00 00         # jb BB_FB
+f2 0f 10 24 25 c8 03 78 00 # movsd xmm4,[SX0]
+f2 0f 5d 24 25 d8 03 78 00 # minsd xmm4,[SX1]
+f2 0f 5d 24 25 e8 03 78 00 # minsd xmm4,[SX2]
+f2 0f 10 2c 25 c8 03 78 00 # movsd xmm5,[SX0]
+f2 0f 5f 2c 25 d8 03 78 00 # maxsd xmm5,[SX1]
+f2 0f 5f 2c 25 e8 03 78 00 # maxsd xmm5,[SX2]
+f2 0f 10 34 25 d0 03 78 00 # movsd xmm6,[SY0]
+f2 0f 5d 34 25 e0 03 78 00 # minsd xmm6,[SY1]
+f2 0f 5d 34 25 f0 03 78 00 # minsd xmm6,[SY2]
+f2 0f 10 3c 25 d0 03 78 00 # movsd xmm7,[SY0]
+f2 0f 5f 3c 25 e0 03 78 00 # maxsd xmm7,[SY1]
+f2 0f 5f 3c 25 f0 03 78 00 # maxsd xmm7,[SY2]
+f2 48 0f 2c c4         # cvttsd2si rax,xmm4
+48 83 e8 01            # sub rax,1
+8b 0c 25 00 00 78 00   # mov ecx,[W]
+83 e9 01               # sub ecx,1
+e8 a5 fe ff ff        # call H_CLAMPI
+48 89 04 25 60 03 78 00 # mov [BBX0],rax
+f2 48 0f 2c c5        # cvttsd2si rax,xmm5
+48 83 c0 01            # add rax,1
+8b 0c 25 00 00 78 00   # mov ecx,[W]
+83 e9 01               # sub ecx,1
+e8 85 fe ff ff        # call H_CLAMPI
+48 89 04 25 68 03 78 00 # mov [BBX1],rax
+f2 48 0f 2c c6        # cvttsd2si rax,xmm6
+48 83 e8 01            # sub rax,1
+8b 0c 25 04 00 78 00   # mov ecx,[H]
+83 e9 01               # sub ecx,1
+e8 65 fe ff ff        # call H_CLAMPI
+48 89 04 25 70 03 78 00 # mov [BBY0],rax
+f2 48 0f 2c c7        # cvttsd2si rax,xmm7
+48 83 c0 01            # add rax,1
+8b 0c 25 04 00 78 00   # mov ecx,[H]
+83 e9 01               # sub ecx,1
+e8 45 fe ff ff        # call H_CLAMPI
+48 89 04 25 78 03 78 00 # mov [BBY1],rax
+e9 36 00 00 00          # jmp BB_END
+# BB_FB
+31 c0                   # xor eax,eax
+48 89 04 25 60 03 78 00 # mov [BBX0],rax
+48 89 04 25 70 03 78 00 # mov [BBY0],rax
+8b 0c 25 00 00 78 00   # mov ecx,[W]
+83 e9 01               # sub ecx,1
+48 89 0c 25 68 03 78 00 # mov [BBX1],rcx
+8b 0c 25 04 00 78 00   # mov ecx,[H]
+83 e9 01               # sub ecx,1
+48 89 0c 25 78 03 78 00 # mov [BBY1],rcx
+# BB_END
+c3

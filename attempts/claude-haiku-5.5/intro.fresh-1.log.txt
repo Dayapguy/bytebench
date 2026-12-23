@@ -1,0 +1,3 @@
+run 1 | FAIL | 0.0398 | 530 | first full rewrite; bug: plot clobbered LCG state in eax
+run 2 | PASS | 0.9951 | 531 | fixed plot to use ecx (eax=LCG, edx=F25 preserved); saturate via jnc
+run 3 | PASS | 0.9951 | 506 | removed mov r14d/dec/jnz (loop ends on cmp edi); fcompp pops; clear via mov ch,64; header overlap: code in p_paddr (entry 0x400058, jmp 0x70) and p_align (code from 0x70)
