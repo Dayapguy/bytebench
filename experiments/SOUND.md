@@ -31,19 +31,21 @@ of `instrument.py`. To play a note:
 4. Fade in over 3 ms. From the note's end, damp it: gain `(1 - t/0.45)^2`.
 
 How far a rebuilt note is from its recording (`distance`, decibels, smaller is
-closer):
+closer; every row is the mean over the same 24 notes):
 
 | | dB |
 |---|---|
 | the recording itself | 0.0 |
-| **rebuilt from the tables** | **about 6.0** (0.3 of it is room rumble left out on purpose) |
-| the recording with hiss added at -50 dB | 2.1 |
-| my first hand-made piano synth | 10.5 |
-| the same piano key, other touch | 10.9 |
-| a plain sine | 13.6 |
+| the recording with hiss added at -50 dB | 2.0 |
+| **rebuilt from the tables** | **5.8** |
+| the same without the noise bands | 6.6 |
+| the same piano key, other touch | 7.2 |
+| my first hand-made piano synth | 10.0 |
+| a plain sine | 15.8 |
 
-Keeping the noise made the most difference (6.5 to 5.0 dB). Modelling the two
-or three strings behind each partial did not help.
+Measuring the partials from recordings did most of the work (10.0 to 6.6 dB);
+keeping the noise added 0.8. Modelling the two or three strings behind each
+partial did not help on the notes it was tried on.
 
 ## Synth: pad, bass and room
 

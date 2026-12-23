@@ -58,6 +58,19 @@ def band_edges(count: int) -> np.ndarray:
     return np.concatenate([[0], np.round(np.geomspace(100, 12_000, count - 1)), [24_000]])
 
 
+def onset_of(x: np.ndarray) -> int:
+    """The sample where the note starts. A soft take has several percent of its peak in
+    noise before the key is struck, so look for the first clearly loud 2 ms and walk back
+    to the last quiet ones before it."""
+    step = RATE // 500
+    loud = np.abs(x).max(0)
+    env = loud[: len(loud) // step * step].reshape(-1, step).max(1)
+    hit = int(np.argmax(env > 0.3 * env.max()))
+    quiet = np.flatnonzero(env[:hit] < 0.1 * env.max())
+    start = int(quiet[-1]) + 1 if len(quiet) else 0
+    return max(0, start * step - int(0.004 * RATE))
+
+
 def load(path: Path, seconds: float = 8.5) -> tuple[np.ndarray, np.ndarray]:
     """(the note from its first sound as (2, samples), the hiss level before it)."""
     with wave.open(str(path)) as handle:
@@ -67,8 +80,7 @@ def load(path: Path, seconds: float = 8.5) -> tuple[np.ndarray, np.ndarray]:
         x = data.reshape(-1, handle.getnchannels()).T / 32768.0
     if len(x) == 1:
         x = np.concatenate([x, x])
-    loud = np.abs(x).max(0)
-    onset = max(0, int(np.argmax(loud > 0.03 * loud.max())) - int(0.004 * RATE))
+    onset = onset_of(x)
     # hiss: the quietest tenth-second anywhere in the file
     step = RATE // 10
     blocks = x[:, : x.shape[1] // step * step].reshape(2, -1, step)
