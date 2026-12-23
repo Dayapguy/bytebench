@@ -1,0 +1,3648 @@
+# demo.hex - a short film, typed byte by byte.
+# Memory: file 0x400000; labels 0x420000; const pool 0x421000; translated code 0x430000;
+# shared vars 0x500000; threads 0x4000000 + i*16M; synth workspace 0xc000000, its sound 0xfb9b000
+# The picture is film.hex unchanged. Its music is gone: the sound is "Drift", from the synthesizer
+# at file offset 0x3640. The old score tables at e40..10df are no longer read.
+
+# ==== ELF header ====
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+80 00 40 00 00 00 00 00    # entry 0x400080
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 40 00 38 00 01 00 00 00 00 00 00 00
+# ==== program header ====
+01 00 00 00 07 00 00 00    # LOAD, RWX
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+8c 47 00 00 00 00 00 00    # filesz 18316
+00 40 35 10 00 00 00 00    # memsz: up to 0x10754000
+00 10 00 00 00 00 00 00
+00 00 00 00 00 00 00 00    # pad to 0x80
+
+# ==== 0x080 start: read 56 bytes to 0x500000 ====
+31 db                      # 80 xor ebx,ebx
+31 c0                      # 82 xor eax,eax
+31 ff                      # 84 xor edi,edi
+8d b3 00 00 50 00          # 86 lea esi,[rbx+0x500000]
+ba 38 00 00 00             # 8c mov edx,56
+29 da                      # 91 sub edx,ebx
+0f 05                      # 93 read
+85 c0                      # 95 test eax,eax
+7e 07                      # 97 jle a0
+01 c3                      # 99 add ebx,eax
+83 fb 38                   # 9b cmp ebx,56
+72 e2                      # 9e jb 82
+e8 5b 02 00 00             # a0 call translate (pass 1: labels)
+e8 56 02 00 00             # a5 call translate (pass 2: final)
+bb 07 00 00 00             # aa mov ebx,7
+89 d8                      # af mov eax,ebx
+c1 e0 18                   # b1 shl eax,24
+8d b0 00 00 04 04          # b4 lea esi,[rax+0x4040000] stack top
+b8 38 00 00 00             # ba clone
+bf 00 0f 05 00             # bf flags VM FS FILES SIGHAND THREAD SYSVSEM
+31 d2                      # c4
+4d 31 d2                   # c6
+4d 31 c0                   # c9
+0f 05                      # cc
+85 c0                      # ce
+74 04                      # d0 jz worker
+ff cb                      # d2 dec ebx
+75 d9                      # d4 jnz af
+# ---- worker d6, ebx = index ----
+41 89 de                   # d6 mov r14d,ebx
+c1 e3 18                   # d9 shl ebx,24
+81 c3 00 00 00 04          # dc add ebx,0x4000000
+4c 8d ab 00 00 08 00       # e2 lea r13,[rbx+0x80000] planes
+31 c9                      # e9
+89 8c 8b 20 01 00 00       # eb mov [rbx+rcx*4+0x120],ecx  slot 09 = lane number
+ff c1                      # f2
+83 f9 08                   # f4
+72 f2                      # f7 jb eb
+31 c9                      # f9
+c4 e2 7d 18 04 8d 00 00 50 00  # fb vbroadcastss ymm0,[rcx*4+0x500000]
+89 c8                      # 105
+c1 e0 05                   # 107
+c5 fc 29 84 03 00 1c 00 00 # 10a vmovaps [rbx+rax+0x1c00],ymm0  slots e0..eb = inputs
+ff c1                      # 113
+83 f9 0c                   # 115
+72 e1                      # 118 jb fb
+# ---- sound phase ----
+45 85 f6                   # 11a test r14d,r14d : thread 0 makes the sound, the others wait
+75 4b                      # 11d jnz 16a
+e8 8c 3f 00 00             # 11f call 40b0
+eb 3d                      # 124 jmp 163
+cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc    # 126 pad 30
+cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc # 144 pad 31
+fe 04 25 08 01 50 00       # 163 inc byte [0x500108]
+80 3c 25 08 01 50 00 00    # 16a cmp byte [0x500108],0
+75 07                      # 172 jnz 17b
+e8 e7 00 00 00             # 174 call sleep
+eb ef                      # 179 jmp 16a
+# ---- picture phase ----
+41 bf 01 00 00 00          # 17b mov r15d,1
+f0 44 0f c1 3c 25 0c 01 50 00  # 181 lock xadd [0x50010c],r15d
+8b 04 25 34 00 50 00       # 18b mov eax,[step]
+49 0f af c7                # 192 imul rax,r15
+8b 0c 25 30 00 50 00       # 196 mov ecx,[start]
+48 01 c8                   # 19d add rax,rcx
+48 3d 00 06 00 00          # 1a0 cmp rax,1536
+73 53                      # 1a6 jae 1fb
+50                         # 1a8 push rax
+e8 92 00 00 00             # 1a9 call setframe
+ff 14 25 08 00 42 00       # 1ae call label 1 (frame)
+e8 c6 00 00 00             # 1b5 call pack
+58                         # 1ba pop rax
+e8 f0 00 00 00             # 1bb call copy sound
+44 39 3c 25 10 01 50 00    # 1c0 cmp [0x500110],r15d   our turn?
+74 07                      # 1c8 je 1d1
+e8 91 00 00 00             # 1ca call sleep
+eb ef                      # 1cf jmp 1c0
+48 8d b3 00 20 00 00       # 1d1 lea rsi,[rbx+0x2000]
+ba 40 c2 02 00             # 1d8 mov edx,180800
+b8 01 00 00 00             # 1dd write
+89 c7                      # 1e2
+0f 05                      # 1e4
+48 85 c0                   # 1e6
+7e 40                      # 1e9 jle 22b
+48 01 c6                   # 1eb
+29 c2                      # 1ee
+75 eb                      # 1f0 jnz 1dd
+ff 04 25 10 01 50 00       # 1f2 inc dword [0x500110]
+eb 80                      # 1f9 jmp 17b
+f0 ff 04 25 14 01 50 00    # 1fb lock inc [0x500114]
+45 85 f6                   # 203
+75 1a                      # 206 jnz 222
+83 3c 25 14 01 50 00 08    # 208 cmp dword [0x500114],8
+73 07                      # 210 jae 219
+e8 49 00 00 00             # 212 call sleep
+eb ef                      # 217 jmp 208
+31 ff                      # 219
+b8 e7 00 00 00             # 21b exit_group(0)
+0f 05                      # 220
+b8 3c 00 00 00             # 222 exit(0) for the other threads
+31 ff                      # 227
+0f 05                      # 229
+bf 01 00 00 00             # 22b exit_group(1)
+b8 e7 00 00 00             # 230
+0f 05                      # 235
+00 00 00 00 00 00 00 00 00 # 237 pad
+# ---- 0x240 setframe(eax) ----
+c5 f9 6e c0                # 240 vmovd xmm0,eax
+c4 e2 7d 18 c0             # 244 vbroadcastss ymm0,xmm0
+c5 fc 29 83 40 01 00 00    # 249 slot 0a = frame int
+c5 fc 5b c0                # 251 vcvtdq2ps
+c5 fc 29 43 20             # 255 slot 01 = frame float
+e9 91 00 00 00             # 25a jmp 2f0
+00                         # 25f
+# ---- 0x260 sleep 0.5 ms ----
+b8 23 00 00 00             # 260 nanosleep
+bf 70 02 40 00             # 265
+31 f6                      # 26a
+0f 05                      # 26c
+c3 00                      # 26e
+00 00 00 00 00 00 00 00    # 270
+20 a1 07 00 00 00 00 00    # 278
+# ---- 0x280 pack planes 0,1,2 to bytes ----
+31 c9                      # 280
+48 8d bb 00 20 00 00       # 282 lea rdi,[rbx+0x2000]
+4c 89 ee                   # 289 mov rsi,r13
+ba 03 00 00 00             # 28c
+c5 fa 2d 04 8e             # 291 vcvtss2si eax,[rsi+rcx*4]
+aa                         # 296
+48 81 c6 00 00 04 00       # 297
+ff ca                      # 29e
+75 ef                      # 2a0 jnz 291
+ff c1                      # 2a2
+81 f9 00 e1 00 00          # 2a4
+72 dd                      # 2aa jb 289
+c3 00 00 00                # 2ac
+# ---- 0x2b0 copy sound of frame eax ----
+69 f0 40 1f 00 00          # 2b0 imul esi,eax,8000
+48 8d bb 00 c3 02 00       # 2b6 lea rdi,[rbx+0x2c300]
+81 c6 00 b0 b9 0f          # 2bd add esi,0xfb9b000
+b9 d0 07 00 00             # 2c3 mov ecx,2000
+f3 a5                      # 2c8 rep movsd
+c3                         # 2ca
+cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc  # 2cb pad
+cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc  # 2e0 pad
+0f ae 14 25 fc 02 40 00    # 2f0 ldmxcsr: tiny numbers become zero
+c3 00 00 00                # 2f8
+c0 9f 00 00                # 2fc
+
+# ==== 0x300 translator: bytecode at 0x401000 -> AVX2 code at 0x430000 ====
+# rsi source, rdi code, r8 slot held in ymm0, r9 const pool, r10 d, r11 a, r12 b, r13 c,
+# r14 descriptor, r15 repeat mask, ebp repeat count
+be 00 12 40 00             # 300 bytecode starts at 0x401200
+bf 00 00 43 00             # 305
+41 b9 00 10 42 00          # 30a
+41 83 c8 ff                # 310 or r8d,-1
+45 31 ff                   # 314 next: xor r15d,r15d
+bd 01 00 00 00             # 317
+0f b6 06                   # 31c
+48 ff c6                   # 31f
+89 c1                      # 322
+80 e1 f8                   # 324
+80 f9 10                   # 327
+75 0f                      # 32a jne 33b
+41 89 c7                   # 32c prefix 1x: three times
+bd 03 00 00 00             # 32f
+0f b6 06                   # 334
+48 ff c6                   # 337
+90                         # 33a
+41 be 00 07 40 00          # 33b mov r14d,0x400700
+41 3a 06                   # 341 cmp al,[r14]
+74 06                      # 344 je 34c
+49 83 c6 08                # 346
+eb f5                      # 34a jmp 341
+41 0f b7 46 06             # 34c movzx eax,word[r14+6]
+05 00 00 40 00             # 351
+ff e0                      # 356 jmp rax
+00 00 00 00 00 00 00 00    # 358
+# ---- 360 getop -> eax: slot number or constant address ----
+0f b6 06                   # 360
+48 ff c6                   # 363
+3c fd                      # 366
+72 25                      # 368 jb 38f
+74 10                      # 36a je 37c (fd: int8)
+3c fe                      # 36c
+74 14                      # 36e je 384 (fe: 32 bits)
+0f b7 06                   # 370 ff: top 16 bits of a float
+48 83 c6 02                # 373
+c1 e0 10                   # 377
+eb 09                      # 37a jmp 385
+0f be 06                   # 37c
+48 ff c6                   # 37f
+eb 01                      # 382
+ad                         # 384 lodsd
+41 89 01                   # 385 mov [r9],eax
+44 89 c8                   # 388 mov eax,r9d
+49 83 c1 04                # 38b
+c3                         # 38f
+# ---- 390 load ymm(ecx) from operand eax ----
+e9 bb 07 00 00             # 390 jmp b50 (slots 63..6f live in ymm3..15), back at 395
+73 12                      # 395 jae 3a9
+50                         # 397
+b8 c5 fc 28 83             # 398 vmovaps ymm0,[rbx+disp32]
+c1 e1 1b                   # 39d
+01 c8                      # 3a0
+ab                         # 3a2
+58                         # 3a3
+c1 e0 05                   # 3a4
+ab                         # 3a7
+c3                         # 3a8
+50                         # 3a9
+b8 c4 e2 7d 18             # 3aa vbroadcastss
+ab                         # 3af
+8d 04 cd 04 25 00 00       # 3b0
+66 ab                      # 3b7
+58                         # 3b9
+ab                         # 3ba
+c3                         # 3bb
+00 00 00 00                # 3bc
+# ---- 3c0 emit the descriptor's instruction, rm = edx ----
+e9 db 02 00 00 90 90 90 90 # 3c0 jmp 6a0, back at 3c9
+75 09                      # 3c9 jne 3d4
+66 ab                      # 3cb
+41 8a 46 04                # 3cd
+aa                         # 3d1
+eb 01                      # 3d2 jmp 3d5
+ab                         # 3d4
+81 fa 00 01 00 00          # 3d5
+73 0b                      # 3db jae 3e8
+b0 83                      # 3dd
+aa                         # 3df
+89 d0                      # 3e0
+c1 e0 05                   # 3e2
+ab                         # 3e5
+eb 03                      # 3e6 jmp 3eb
+89 d0                      # 3e8
+aa                         # 3ea
+41 8a 46 05                # 3eb
+3c ff                      # 3ef
+74 01                      # 3f1
+aa                         # 3f3
+c3                         # 3f4
+00 00 00 00 00 00 00 00 00 00 00  # 3f5
+# ---- 400 store ymm0 to slot r10 ----
+45 89 d0                   # 400
+45 85 d2                   # 403
+74 0d                      # 406
+e9 77 07 00 00             # 408 jmp b84, back at 40d
+ab                         # 40d
+44 89 d0                   # 40e
+c1 e0 05                   # 411
+ab                         # 414
+c3 00 00                   # 415
+# ---- 418 is operand eax already in ymm0? (ZF) ----
+85 c0                      # 418
+74 03                      # 41a
+44 39 c0                   # 41c
+c3                         # 41f
+# ---- 420 emit ymm1 = ymm0 ----
+b8 c5 fc 28 c8             # 420
+ab                         # 425
+c3                         # 426
+00 00 00 00 00 00 00 00 00 # 427
+# ---- 430 operand eax -> rm code edx (constants go through ymm(ecx)) ----
+89 c2                      # 430
+3d 00 01 00 00             # 432
+72 0b                      # 437 jb 444
+8d 91 c0 01 00 00          # 439
+e9 4c ff ff ff             # 43f jmp load
+c3                         # 444
+00 00 00 00 00 00 00 00 00 00 00  # 445
+# ---- 450 unary ----
+44 89 d8                   # 450
+e8 c0 ff ff ff             # 453
+ba c0 01 00 00             # 458
+74 0a                      # 45d
+b9 01 00 00 00             # 45f
+e8 c7 ff ff ff             # 464
+e8 52 ff ff ff             # 469
+eb 90                      # 46e jmp store
+# ---- 470 commutative ----
+44 89 e0                   # 470
+e8 a0 ff ff ff             # 473
+75 0d                      # 478
+44 89 d8                   # 47a
+e8 96 ff ff ff             # 47d
+74 03                      # 482
+4d 87 dc                   # 484 xchg r12,r11
+# ---- 487 binary ----
+44 89 e0                   # 487
+85 c0                      # 48a
+75 16                      # 48c jnz 4a4
+ba c0 01 00 00             # 48e
+45 85 db                   # 493
+74 16                      # 496 jz 4ae
+e8 83 ff ff ff             # 498
+ba c1 01 00 00             # 49d
+eb 0a                      # 4a2
+b9 01 00 00 00             # 4a4
+e8 82 ff ff ff             # 4a9
+44 89 d8                   # 4ae
+e8 62 ff ff ff             # 4b1
+74 07                      # 4b6
+31 c9                      # 4b8
+e8 d1 fe ff ff             # 4ba
+e8 fc fe ff ff             # 4bf
+e9 37 ff ff ff             # 4c4
+00 00 00 00 00 00 00       # 4c9
+# ---- 4d0 multiply-add family ----
+44 89 e8                   # 4d0
+e8 40 ff ff ff             # 4d3
+75 2c                      # 4d8 jnz 506
+44 89 d8                   # 4da c is in ymm0: 231 form
+b9 01 00 00 00             # 4dd
+e8 a9 fe ff ff             # 4e2
+44 89 e0                   # 4e7
+b9 02 00 00 00             # 4ea
+e8 3c ff ff ff             # 4ef
+49 83 c6 08                # 4f4
+e8 c3 fe ff ff             # 4f8
+49 83 ee 08                # 4fd
+e9 fa fe ff ff             # 501
+44 89 e0                   # 506
+e8 0a ff ff ff             # 509
+75 0d                      # 50e
+44 89 d8                   # 510
+e8 00 ff ff ff             # 513
+74 03                      # 518
+4d 87 dc                   # 51a
+44 89 e0                   # 51d
+85 c0                      # 520
+75 07                      # 522
+e8 f7 fe ff ff             # 524
+eb 0a                      # 529
+b9 01 00 00 00             # 52b
+e8 5b fe ff ff             # 530
+44 89 d8                   # 535
+e8 db fe ff ff             # 538
+74 07                      # 53d
+31 c9                      # 53f
+e8 4a fe ff ff             # 541
+44 89 e8                   # 546
+b9 02 00 00 00             # 549
+e8 dd fe ff ff             # 54e
+e8 68 fe ff ff             # 553
+e9 a3 fe ff ff             # 558
+00 00 00                   # 55d
+# ---- 560 select: mask, a, b ----
+44 89 d8                   # 560
+85 c0                      # 563
+75 07                      # 565
+e8 b4 fe ff ff             # 567
+eb 0a                      # 56c
+b9 01 00 00 00             # 56e
+e8 18 fe ff ff             # 573
+44 89 e8                   # 578
+e8 98 fe ff ff             # 57b
+74 07                      # 580
+31 c9                      # 582
+e8 07 fe ff ff             # 584
+44 89 e0                   # 589
+b9 02 00 00 00             # 58c
+e8 9a fe ff ff             # 591
+e8 25 fe ff ff             # 596
+e9 60 fe ff ff             # 59b
+# ---- 5a0 dot product of 3-vectors ----
+44 89 d8                   # 5a0
+31 c9                      # 5a3
+e8 e6 fd ff ff             # 5a5
+44 89 e2                   # 5aa
+e8 0e fe ff ff             # 5ad
+49 83 c6 08                # 5b2
+41 8d 43 01                # 5b6
+b9 01 00 00 00             # 5ba
+e8 cc fd ff ff             # 5bf
+41 8d 54 24 01             # 5c4
+e8 f2 fd ff ff             # 5c9
+41 8d 43 02                # 5ce
+b9 01 00 00 00             # 5d2
+e8 b4 fd ff ff             # 5d7
+41 8d 54 24 02             # 5dc
+e8 da fd ff ff             # 5e1
+49 83 ee 08                # 5e6
+e9 11 fe ff ff             # 5ea
+00                         # 5ef
+# ---- operand readers ----
+e8 6b fd ff ff             # 5f0 d,a
+41 89 c2                   # 5f5
+e8 63 fd ff ff             # 5f8
+41 89 c3                   # 5fd
+c3                         # 600
+e8 ea ff ff ff             # 601 d,a,b
+e8 55 fd ff ff             # 606
+41 89 c4                   # 60b
+c3                         # 60e
+e8 ed ff ff ff             # 60f d,a,b,c
+e8 47 fd ff ff             # 614
+41 89 c5                   # 619
+c3                         # 61c
+00 00 00                   # 61d
+# ---- 620 repeat loop: ebx = emitter ----
+41 53                      # 620
+41 54                      # 622
+ff d3                      # 624
+41 5c                      # 626
+41 5b                      # 628
+41 ff c2                   # 62a
+44 89 f8                   # 62d
+83 e0 01                   # 630
+41 01 c3                   # 633
+44 89 f8                   # 636
+d1 e8                      # 639
+83 e0 01                   # 63b
+41 01 c4                   # 63e
+44 89 f8                   # 641
+c1 e8 02                   # 644
+83 e0 01                   # 647
+41 01 c5                   # 64a
+ff cd                      # 64d
+75 cf                      # 64f jnz 620
+e9 be fc ff ff             # 651 jmp next
+00 00                      # 656
+# ---- handlers ----
+bb 50 04 40 00             # 658 unary
+e8 8e ff ff ff             # 65d
+eb bc                      # 662
+bb 70 04 40 00             # 664 commutative
+e8 93 ff ff ff             # 669
+eb b0                      # 66e
+bb 87 04 40 00             # 670 binary
+e8 87 ff ff ff             # 675
+eb a4                      # 67a
+bb a0 05 40 00             # 67c dot
+e8 7b ff ff ff             # 681
+eb 98                      # 686
+bb d0 04 40 00             # 688 ternary
+e8 7d ff ff ff             # 68d
+eb 8c                      # 692
+bb 60 05 40 00             # 694 select
+e8 71 ff ff ff             # 699
+eb 80                      # 69e
+# ---- 6a0 emit an instruction whose rm may be a register slot ----
+83 fa 63                   # 6a0 cmp edx,0x63
+72 3e                      # 6a3 jb 6e3
+83 fa 6f                   # 6a5
+77 39                      # 6a8 ja 6e3
+83 fa 68                   # 6aa
+73 08                      # 6ad jae 6b7
+81 c2 60 01 00 00          # 6af ymm3..7: rm code 1c0+n
+eb 2c                      # 6b5 jmp 6e3
+41 8b 46 01                # 6b7 ymm8..15 need the B bit
+41 80 7e 03 00             # 6bb
+75 14                      # 6c0 jne 6d6
+88 e1                      # 6c2 two-byte prefix c5 xx -> c4 c1 xx&7f
+66 b8 c4 c1                # 6c4
+66 ab                      # 6c8
+88 c8                      # 6ca
+24 7f                      # 6cc
+aa                         # 6ce
+41 8a 46 04                # 6cf
+aa                         # 6d3
+eb 04                      # 6d4 jmp 6da
+80 f4 20                   # 6d6 three-byte prefix: clear B
+ab                         # 6d9
+8d 42 58                   # 6da modrm c0 + n-8
+aa                         # 6dd
+e9 08 fd ff ff             # 6de jmp 3eb
+41 8b 46 01                # 6e3
+41 80 7e 03 00             # 6e7
+e9 d8 fc ff ff             # 6ec jmp 3c9
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 6f1
+# ==== 0x700 descriptors: id, prefix 3, opcode, imm (ff none), handler ====
+00 c5 fc 00 c2 00 64 06    # 700 ==
+01 c5 fc 00 c2 01 70 06    # 708 <
+02 c5 fc 00 c2 02 70 06    # 710 <=
+04 c5 fc 00 c2 04 64 06    # 718 !=
+0d c5 fc 00 c2 0d 70 06    # 720 >=
+0e c5 fc 00 c2 0e 70 06    # 728 >
+08 c4 e3 7d 08 01 58 06    # 730 floor
+28 c5 fc 00 28 ff 58 06    # 738 move
+51 c5 fc 00 51 ff 58 06    # 740 sqrt
+52 c5 fc 00 52 ff 58 06    # 748 rsqrt approx
+53 c5 fc 00 53 ff 58 06    # 750 rcp approx
+5b c5 fc 00 5b ff 58 06    # 758 int to float
+5a c5 fe 00 5b ff 58 06    # 760 float to int
+54 c5 fc 00 54 ff 64 06    # 768 and
+55 c5 fc 00 55 ff 70 06    # 770 not a and b
+56 c5 fc 00 56 ff 64 06    # 778 or
+57 c5 fc 00 57 ff 64 06    # 780 xor
+58 c5 fc 00 58 ff 64 06    # 788 +
+59 c5 fc 00 59 ff 64 06    # 790 *
+5c c5 fc 00 5c ff 70 06    # 798 -
+5d c5 fc 00 5d ff 64 06    # 7a0 min
+5e c5 fc 00 5e ff 70 06    # 7a8 /
+5f c5 fc 00 5f ff 64 06    # 7b0 max
+fe c5 fd 00 fe ff 64 06    # 7b8 int +
+fa c5 fd 00 fa ff 70 06    # 7c0 int -
+40 c4 e2 7d 40 ff 64 06    # 7c8 int *
+45 c4 e2 7d 45 ff 70 06    # 7d0 shift right
+47 c4 e2 7d 47 ff 70 06    # 7d8 shift left
+39 c4 e2 7d 39 ff 64 06    # 7e0 int min
+3d c4 e2 7d 3d ff 64 06    # 7e8 int max
+66 c5 fd 00 66 ff 70 06    # 7f0 int >
+76 c5 fd 00 76 ff 64 06    # 7f8 int ==
+a8 c4 e2 75 a8 ff 88 06    # 800 a*b+c
+ee c4 e2 75 b8 ff 88 06    # 808  its 231 form
+ac c4 e2 75 ac ff 88 06    # 810 c-a*b
+ee c4 e2 75 bc ff 88 06    # 818
+aa c4 e2 75 aa ff 88 06    # 820 a*b-c
+ee c4 e2 75 ba ff 88 06    # 828
+4a c4 e3 7d 4a 10 94 06    # 830 select
+d0 c5 fc 00 59 ff 7c 06    # 838 dot
+ee c4 e2 75 b8 ff 7c 06    # 840
+c0 00 00 00 00 00 00 09    # 848 label
+e9 00 00 00 00 00 30 09    # 850 jump
+e8 00 00 00 00 00 44 09    # 858 call
+c3 00 00 00 00 00 58 09    # 860 return
+75 85 c0 0f 85 00 68 09    # 868 jump if any lane
+74 85 c0 0f 84 00 68 09    # 870 jump if no lane
+e7 00 00 00 00 00 98 09    # 878 call label + scene
+f0 00 00 00 00 00 b8 09    # 880 d = f(a)
+90 00 00 00 00 00 10 0a    # 888 load 8 pixels
+91 00 00 00 00 00 34 0a    # 890 store 8 pixels
+92 00 00 00 00 00 68 0a    # 898 store the sum of the lanes
+93 00 00 00 00 00 b8 0a    # 8a0 gather
+94 00 00 00 00 00 e8 0a    # 8a8 store 8 floats at address
+95 00 00 00 00 00 1c 0b    # 8b0 set scene
+9f 00 00 00 00 00 34 0b    # 8b8 raw machine code
+ff 00 00 00 00 00 46 0b    # 8c0 end
+09 c4 e3 7d 08 08 58 06    # 8c8 round to nearest
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 8d0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 8e0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 8f0
+# ==== 0x900 control-flow handlers ====
+0f b6 06                   # 900 label n
+48 ff c6                   # 903
+48 89 3c c5 00 00 42 00    # 906
+41 83 c8 ff                # 90e
+e9 fd f9 ff ff             # 912
+00                         # 917
+0f b6 06                   # 918 emit rel32 to label
+48 ff c6                   # 91b
+8b 04 c5 00 00 42 00       # 91e
+29 f8                      # 925
+83 e8 04                   # 927
+ab                         # 92a
+c3                         # 92b
+00 00 00 00                # 92c
+b0 e9                      # 930 jump
+aa                         # 932
+e8 e0 ff ff ff             # 933
+41 83 c8 ff                # 938
+e9 d3 f9 ff ff             # 93c
+00 00 00                   # 941
+b0 e8                      # 944 call
+aa                         # 946
+e8 cc ff ff ff             # 947
+41 83 c8 ff                # 94c
+e9 bf f9 ff ff             # 950
+00 00 00                   # 955
+b0 c3                      # 958 return
+aa                         # 95a
+41 83 c8 ff                # 95b
+e9 b0 f9 ff ff             # 95f
+00 00 00 00                # 964
+e8 f3 f9 ff ff             # 968 jump on mask
+e8 a6 fa ff ff             # 96d
+74 0a                      # 972
+41 89 c0                   # 974
+31 c9                      # 977
+e8 12 fa ff ff             # 979
+b8 c5 fc 50 c0             # 97e
+ab                         # 983
+41 8b 46 01                # 984
+ab                         # 988
+e8 8a ff ff ff             # 989
+e9 81 f9 ff ff             # 98e
+00 00 00 00 00             # 993
+b8 42 ff 14 e5             # 998 call [labels + (n + r12)*8]
+ab                         # 99d
+0f b6 06                   # 99e
+48 ff c6                   # 9a1
+8d 04 c5 00 00 42 00       # 9a4
+ab                         # 9ab
+41 83 c8 ff                # 9ac
+e9 5f f9 ff ff             # 9b0
+00 00 00                   # 9b5
+0f b6 2e                   # 9b8 function call n d a
+48 ff c6                   # 9bb
+e8 2d fc ff ff             # 9be
+44 89 d8                   # 9c3
+e8 4d fa ff ff             # 9c6
+74 07                      # 9cb
+31 c9                      # 9cd
+e8 bc f9 ff ff             # 9cf
+b0 e8                      # 9d4
+aa                         # 9d6
+8b 04 ed 00 00 42 00       # 9d7
+29 f8                      # 9de
+83 e8 04                   # 9e0
+ab                         # 9e3
+e8 17 fa ff ff             # 9e4
+e9 26 f9 ff ff             # 9e9
+00 00                      # 9ee
+50                         # 9f0 emit mov eax,[slot eax]
+66 b8 8b 83                # 9f1
+66 ab                      # 9f5
+58                         # 9f7
+c1 e0 05                   # 9f8
+ab                         # 9fb
+c3                         # 9fc
+00 00 00                   # 9fd
+ab                         # a00 emit plane address
+66 b8 84 85                # a01
+66 ab                      # a05
+44 89 e0                   # a07
+c1 e0 12                   # a0a
+ab                         # a0d
+c3                         # a0e
+00                         # a0f
+e8 ec fb ff ff             # a10 load pixels d i p
+44 89 d8                   # a15
+e8 d3 ff ff ff             # a18
+b8 c4 c1 7c 10             # a1d
+e8 d9 ff ff ff             # a22
+e8 d4 f9 ff ff             # a27
+e9 e3 f8 ff ff             # a2c
+00 00 00                   # a31
+e8 c8 fb ff ff             # a34 store pixels s i p
+44 89 d0                   # a39
+e8 d7 f9 ff ff             # a3c
+74 07                      # a41
+31 c9                      # a43
+e8 46 f9 ff ff             # a45
+44 89 d8                   # a4a
+e8 9e ff ff ff             # a4d
+b8 c4 c1 7c 11             # a52
+e8 a4 ff ff ff             # a57
+41 83 c8 ff                # a5c
+e9 af f8 ff ff             # a60
+00 00 00                   # a65
+e8 94 fb ff ff             # a68 store lane sum s i p
+44 89 d0                   # a6d
+e8 a3 f9 ff ff             # a70
+74 07                      # a75
+31 c9                      # a77
+e8 12 f9 ff ff             # a79
+b8 c4 e3 7d 19             # a7e
+ab                         # a83
+b8 c1 01 c5 f8             # a84
+ab                         # a89
+b8 58 c1 c5 fb             # a8a
+ab                         # a8f
+b8 7c c0 c5 fb             # a90
+ab                         # a95
+66 b8 7c c0                # a96
+66 ab                      # a9a
+44 89 d8                   # a9c
+e8 4c ff ff ff             # a9f
+b8 c4 c1 7a 11             # aa4
+e8 52 ff ff ff             # aa9
+41 83 c8 ff                # aae
+e9 5d f8 ff ff             # ab2
+00                         # ab7
+e8 33 fb ff ff             # ab8 gather d i address
+44 89 d8                   # abd
+b9 01 00 00 00             # ac0
+e8 c6 f8 ff ff             # ac5
+b8 c5 ed 76 d2             # aca
+ab                         # acf
+b8 c4 e2 6d 92             # ad0
+ab                         # ad5
+66 b8 04 8d                # ad6
+66 ab                      # ada
+ad                         # adc
+ab                         # add
+e8 1d f9 ff ff             # ade
+e9 2c f8 ff ff             # ae3
+e8 03 fb ff ff             # ae8 store 8 floats s i address
+44 89 d0                   # aed
+e8 23 f9 ff ff             # af0
+74 07                      # af5
+31 c9                      # af7
+e8 92 f8 ff ff             # af9
+44 89 d8                   # afe
+e8 ea fe ff ff             # b01
+b8 c5 fc 11 04             # b06
+ab                         # b0b
+b0 85                      # b0c
+aa                         # b0e
+ad                         # b0f
+ab                         # b10
+41 83 c8 ff                # b11
+e9 fa f7 ff ff             # b15
+00 00                      # b1a
+66 b8 44 8b                # b1c mov r12d,[slot]
+66 ab                      # b20
+b0 a3                      # b22
+aa                         # b24
+e8 36 f8 ff ff             # b25
+c1 e0 05                   # b2a
+ab                         # b2d
+e9 e1 f7 ff ff             # b2e
+00                         # b33
+0f b6 0e                   # b34 raw bytes
+48 ff c6                   # b37
+f3 a4                      # b3a
+41 83 c8 ff                # b3c
+e9 cf f7 ff ff             # b40
+00                         # b45
+c3                         # b46 end
+00 00 00 00 00 00 00 00 00 # b47
+83 f8 63                   # b50 load ymm(ecx) from slot eax: register slot?
+72 22                      # b53 jb b77
+83 f8 6f                   # b55
+77 1d                      # b58 ja b77
+83 e0 0f                   # b5a
+8d 0c c1                   # b5d lea ecx,[rcx+rax*8]
+b8 c5 fc 29 00             # b60 vmovaps ymm(ecx),ymm(n)
+f6 c1 40                   # b65 n >= 8: R bit
+74 03                      # b68
+80 f4 80                   # b6a
+80 c9 c0                   # b6d
+c1 e1 18                   # b70
+01 c8                      # b73
+ab                         # b75
+c3                         # b76
+3d 00 01 00 00             # b77
+e9 14 f8 ff ff             # b7c jmp 395
+00 00 00                   # b81
+41 83 fa 63                # b84 store ymm0 to slot r10: register slot?
+72 16                      # b88 jb ba0
+41 83 fa 6f                # b8a
+77 10                      # b8e ja ba0
+44 89 d1                   # b90
+83 e1 0f                   # b93
+c1 e1 03                   # b96
+b8 c5 fc 28 00             # b99 vmovaps ymm(n),ymm0
+eb c5                      # b9e jmp b65
+b8 c5 fc 29 83             # ba0
+e9 63 f8 ff ff             # ba5 jmp 40d
+00 00 00 00 00 00          # baa
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # bb0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # bc0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # bd0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # be0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # bf0
+# ==== 0xc00..0xfff tables (reserved) ====
+# per scene: box, hall, fractal, city, title
+04 00 00 00 02 00 00 00 02 00 00 00 02 00 00 00 04 00 00 00 08 00 00 00 08 00 00 00 08 00 00 00  # c00 passes of 8 paths
+06 00 00 00 04 00 00 00 03 00 00 00 03 00 00 00 05 00 00 00 05 00 00 00 05 00 00 00 05 00 00 00  # c20 bounces
+6f 12 83 3a 0a d7 a3 3c 6f 12 83 3b 0a d7 23 3c 6f 12 83 3a 6f 12 83 3a 6f 12 83 3a 6f 12 83 3a  # c40 ray offset
+9a 99 19 3f 9a 99 19 3f 9a 99 19 3f 9a 99 19 3f 9a 99 19 3f 00 00 00 00 00 00 00 00 00 00 00 00  # c60 shutter 0.6
+# the sign: glyph numbers of "BYTE BY BYTE" and " HAND TYPED "
+01 00 00 00 02 00 00 00 03 00 00 00 04 00 00 00 00 00 00 00 01 00 00 00 02 00 00 00 00 00 00 00  # c80
+01 00 00 00 02 00 00 00 03 00 00 00 04 00 00 00 00 00 00 00 05 00 00 00 06 00 00 00 07 00 00 00  # ca0
+08 00 00 00 00 00 00 00 03 00 00 00 02 00 00 00 09 00 00 00 04 00 00 00 08 00 00 00 00 00 00 00  # cc0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # ce0
+# glyphs, 7 rows + 1 empty, leftmost dot = lowest bit
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # d00 space
+0f 00 00 00 11 00 00 00 11 00 00 00 0f 00 00 00 11 00 00 00 11 00 00 00 0f 00 00 00 00 00 00 00  # d20 B
+11 00 00 00 11 00 00 00 0a 00 00 00 04 00 00 00 04 00 00 00 04 00 00 00 04 00 00 00 00 00 00 00  # d40 Y
+1f 00 00 00 04 00 00 00 04 00 00 00 04 00 00 00 04 00 00 00 04 00 00 00 04 00 00 00 00 00 00 00  # d60 T
+1f 00 00 00 01 00 00 00 01 00 00 00 0f 00 00 00 01 00 00 00 01 00 00 00 1f 00 00 00 00 00 00 00  # d80 E
+11 00 00 00 11 00 00 00 11 00 00 00 1f 00 00 00 11 00 00 00 11 00 00 00 11 00 00 00 00 00 00 00  # da0 H
+0e 00 00 00 11 00 00 00 11 00 00 00 1f 00 00 00 11 00 00 00 11 00 00 00 11 00 00 00 00 00 00 00  # dc0 A
+11 00 00 00 13 00 00 00 15 00 00 00 19 00 00 00 11 00 00 00 11 00 00 00 11 00 00 00 00 00 00 00  # de0 N
+0f 00 00 00 11 00 00 00 11 00 00 00 11 00 00 00 11 00 00 00 11 00 00 00 0f 00 00 00 00 00 00 00  # e00 D
+0f 00 00 00 11 00 00 00 11 00 00 00 0f 00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00  # e20 P
+# score: which instruments play in each of the 32 bars (120 bpm, 48 frames a bar)
+# 1 pad 2 arpeggio 4 bass 8 kick 10 hat 20 clap 40 lead 80 bounces 100 riser 200 typing 400 crash
+01 00 00 00 81 00 00 00 85 00 00 00 87 00 00 00 87 01 00 00 0f 04 00 00 0f 00 00 00 1f 00 00 00  # e40
+1f 00 00 00 3f 00 00 00 3f 00 00 00 3f 01 00 00 2f 04 00 00 2f 00 00 00 3f 00 00 00 3f 00 00 00  # e60
+3f 00 00 00 3f 00 00 00 37 01 00 00 7f 04 00 00 7f 00 00 00 7f 00 00 00 7f 00 00 00 7f 00 00 00  # e80
+7f 00 00 00 7f 00 00 00 05 06 00 00 05 02 00 00 05 02 00 00 07 02 00 00 05 04 00 00 01 00 00 00  # ea0
+# chord of each bar
+00 00 00 00 00 00 00 00 01 00 00 00 02 00 00 00 03 00 00 00 00 00 00 00 01 00 00 00 02 00 00 00  # ec0
+03 00 00 00 00 00 00 00 01 00 00 00 03 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01 00 00 00  # ee0
+05 00 00 00 05 00 00 00 06 00 00 00 00 00 00 00 01 00 00 00 02 00 00 00 03 00 00 00 00 00 00 00  # f00
+01 00 00 00 03 00 00 00 00 00 00 00 01 00 00 00 02 00 00 00 03 00 00 00 04 00 00 00 04 00 00 00  # f20
+# chords: bass and four notes (midi numbers)
+26 00 00 00 3e 00 00 00 41 00 00 00 45 00 00 00 48 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # f40 Dm7
+22 00 00 00 3a 00 00 00 3e 00 00 00 41 00 00 00 45 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # f60 Bbmaj7
+29 00 00 00 39 00 00 00 3c 00 00 00 41 00 00 00 43 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # f80 Fadd9
+24 00 00 00 3c 00 00 00 40 00 00 00 43 00 00 00 4a 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # fa0 Cadd9
+26 00 00 00 3e 00 00 00 42 00 00 00 45 00 00 00 4c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # fc0 Dadd9
+2b 00 00 00 3e 00 00 00 43 00 00 00 46 00 00 00 4a 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # fe0 Gm
+21 00 00 00 3d 00 00 00 40 00 00 00 45 00 00 00 4c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 1000 A
+# arpeggio pattern: chord note + 4 * octave
+00 00 00 00 02 00 00 00 01 00 00 00 03 00 00 00 04 00 00 00 03 00 00 00 02 00 00 00 01 00 00 00  # 1020
+00 00 00 00 02 00 00 00 05 00 00 00 03 00 00 00 06 00 00 00 03 00 00 00 02 00 00 00 01 00 00 00  # 1040
+# melody, four bars of eighths: midi note + 256 * eighths since it began (rhythm 3 3 2)
+45 00 00 00 45 01 00 00 45 02 00 00 4a 00 00 00 4a 01 00 00 4a 02 00 00 4c 00 00 00 4c 01 00 00  # 1060
+4d 00 00 00 4d 01 00 00 4d 02 00 00 4c 00 00 00 4c 01 00 00 4c 02 00 00 4a 00 00 00 4a 01 00 00  # 1080
+48 00 00 00 48 01 00 00 48 02 00 00 45 00 00 00 45 01 00 00 45 02 00 00 48 00 00 00 48 01 00 00  # 10a0
+43 00 00 00 43 01 00 00 43 02 00 00 48 00 00 00 48 01 00 00 48 02 00 00 4c 00 00 00 4c 01 00 00  # 10c0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 10e0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 1100
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 1120
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 1140
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 1160
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 1180
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 11a0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 11c0
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 11e0
+
+# =====================================================================================
+# ==== 0x1200 bytecode. op d a b [c]; slot 00 = the value just computed;
+#      ff xxxx = float (top 16 bits), fe = 32-bit constant, fd = small int
+#      prefix 1m = do it for 3 components, m: which of a(1) b(2) c(4) advance
+# =====================================================================================
+
+# ---- label 01: one frame ----
+c0 01
+5c 00 01 ff c0 41          # f1 = grade amount: 0 on the card, 1 from frame 48
+59 00 00 fe ab aa 2a 3d
+5f 00 00 ff 00 00
+5d f1 00 ff 80 3f
+59 f3 00 ff 80 41          # f3 = height of the black bars
+5c 00 01 fe 00 00 9c 44    # f2 = fades: through black at 1248, out at the end
+54 00 00 fe ff ff ff 7f
+59 f2 00 fe ab aa aa 3d
+5c 00 fe 00 e0 bf 44 01
+59 00 00 ff e4 3c
+5d f2 f2 00
+5d 00 f2 ff 80 3f
+5f f2 00 ff 00 00
+5c 00 01 fe 00 00 10 44    # fb = flash at 576: up in 5 frames, down in 14
+59 00 00 fe cd cc 4c 3e
+58 fb 00 ff 80 3f
+5c 00 fe 00 00 10 44 01
+59 00 00 ff 92 3d
+58 00 00 ff 80 3f
+5d fb fb 00
+5f fb fb ff 00 00
+28 04 ff 00 00             # idx = 0
+28 03 ff 00 00             # py = 0
+c0 90                      # row:
+28 02 ff 00 00             # px = 0
+c0 91                      # pixel:
+10 28 50 ff 00 00          # black bars are not rendered
+10 28 53 ff 00 00
+10 28 56 ff 00 00
+28 59 ff 00 00
+28 5b ff 00 00
+58 00 03 ff 80 3f
+02 f4 00 f3                # below the top bar?
+58 00 03 f3
+0d 00 00 ff 34 43
+56 f4 f4 00
+75 f4 9e
+40 00 0a fe b1 79 37 9e    # hash of frame and pixel
+57 00 00 04
+40 07 00 fe 77 ca eb 85
+45 00 00 fd 0f
+57 00 00 07
+40 07 00 fe 3d ae b2 c2
+45 00 00 fd 0d
+57 07 00 07
+28 3f 07                   # keep the pixel's hash
+28 08 fe b9 79 37 9e
+28 06 09                   # sample number = lane
+e8 92                      # pick the scene and quality of this pixel
+f0 10 3b 00                # shutter time: every lane its own moment
+a8 0e 00 0f 01
+95 0b
+e7 40                      # scene setup
+10 28 50 ff 00 00          # sum = 0
+10 28 53 ff 00 00          # guides for the denoiser: normal, albedo, depth
+10 28 56 ff 00 00
+28 59 ff 00 00
+28 5b ff 00 00             # light in the air
+28 05 fd 00                # pass = 0
+c0 93                      # pass:
+e8 20                      # trace 8 paths
+13 58 50 50 28
+fe 05 05 fd 01
+fe 06 06 fd 08
+66 00 0c 05
+75 00 93
+11 59 50 50 4f             # mean
+11 59 53 53 4f
+11 59 56 56 4f
+59 59 59 4f
+59 5b 5b 4f
+c0 9e
+92 50 04 00
+92 51 04 01
+92 52 04 02
+92 53 04 03
+92 54 04 04
+92 55 04 05
+92 56 04 06
+92 57 04 07
+92 58 04 08
+92 59 04 09
+92 5b 04 10
+fe 04 04 fd 01
+58 02 02 ff 80 3f
+01 00 02 ff a0 43
+75 00 91
+58 03 03 ff 80 3f
+01 00 03 ff 34 43
+75 00 90
+e8 21                      # finish the picture
+c3
+
+# ---- label 92: scene and quality ----
+c0 92
+5c 00 02 ff 20 43          # every pixel changes scene at its own frame:
+59 f4 00 00
+5c 00 03 ff b4 42
+a8 00 00 00 f4
+51 00 00
+a8 00 00 ff 06 3e ff 64 43 # around 240 an iris opens
+02 f5 00 01
+02 f6 fe 00 00 10 44 01    # 576 cut on the flash
+58 00 02 03
+59 00 00 ff cd 3c
+28 f4 00
+08 00 00
+5c 00 f4 00
+a8 00 00 ff a0 41 fe 00 80 61 44  # around 912 diagonal stripes
+02 f7 00 01
+02 f8 fe 00 00 9c 44 01    # 1248 cut in the dark
+fe 00 f5 f6
+fe 00 00 f7
+fe 00 00 f8
+28 f4 00
+fa 0b fd 00 f4             # scene number
+93 0c 0b 00 0c 40 00       # passes of 8 paths
+93 0d 0b 20 0c 40 00       # bounces
+93 5d 0b 40 0c 40 00       # ray offset
+93 0f 0b 60 0c 40 00       # shutter, in frames
+28 ee ff 80 40             # brightest bounced light
+01 f4 01 ff c0 41          # the card itself: 128 paths, 8 bounces, no limit
+28 b0 f4
+4a 0c f4 fd 10 0c
+5b b2 0c                   # b2: only the first pass follows light that bounced off
+4a b2 f4 ff 80 3f b2       # a matt surface, so there it counts for all passes
+4a 0d f4 fd 08 0d
+4a ee f4 ff 74 49 ee
+4a 0f f4 ff 00 00 0f
+5b 00 0c
+58 00 00 00
+58 00 00 00
+58 00 00 00
+5e 4f ff 80 3f 00          # 1 / paths
+c3
+
+# ---- label 20: trace 8 paths, radiance in 28-2a ----
+c0 20
+28 07 3f
+28 08 fe b9 79 37 9e
+f0 10 3b 00                # pixel jitter
+58 00 00 02
+5c 00 00 ff 20 43
+59 3b 00 4e
+f0 10 3c 00
+58 00 00 03
+5c 00 ff b4 42 00
+59 3c 00 4e
+12 59 13 3b 43
+16 a8 13 3c 46 13
+13 58 13 13 49
+11 28 10 40
+f0 10 3b 00                # lens
+51 00 00
+59 3d 00 4c
+f0 10 3e 00
+f0 11 3c 3e
+59 3c 3c 3d
+58 00 3e ff 80 3e
+f0 11 3b 00
+59 3b 3b 3d
+12 59 38 3b 43
+16 a8 38 3c 46 38
+13 58 10 10 38
+11 59 13 13 4d
+13 5c 13 13 38
+e8 14
+10 28 25 ff 80 3f          # throughput 1
+10 28 28 ff 00 00          # radiance 0
+76 2b 09 09                # alive
+28 2c 2b                   # last bounce was specular
+28 5a 2b                   # guides still wanted
+28 b3 2b                   # no matt surface met yet
+66 00 05 fd 00             # b1 = this pass stops at matt surfaces
+55 b1 b0 00
+28 5e ff 20 42             # no limit yet for what the camera sees directly
+28 5f ff 00 00             # path length so far
+28 ec ff 9d 3a             # marching precision: fine for the camera ray
+28 ed ff 52 3a
+28 ef fd 48                # at most 72 steps
+28 2d fd 00                # bounce number
+c0 94                      # bounce:
+28 5c ff a0 42             # look as far as 80
+e7 50                      # intersect
+28 ec ff 83 3b             # coarser from here on
+28 ed ff 45 3b
+76 00 0b fd 01             # and only 20 steps, 32 in the hall
+4a ef 00 fd 20 fd 14
+76 00 2d fd 00             # haze: one shadow ray from a random point on the camera ray
+54 00 00 9f
+74 00 9c
+28 cf 16
+11 28 c9 10
+11 28 38 13
+5d cc 16 ff 40 41
+f0 10 3b 00
+59 cd 00 cc
+15 a8 10 13 cd 10
+11 28 2e 10
+e7 80
+11 28 13 31
+28 5c 34
+e7 38
+0e 00 16 34
+54 00 00 cc
+58 5b 5b 00
+11 28 10 c9
+11 28 13 38
+28 16 cf
+c0 9c
+15 a8 2e 13 16 10          # P
+a8 00 16 ff cd 3d ff 80 3f # ray offset grows with distance
+59 fc 00 5d
+01 3b 16 ff 43 48          # hit?
+55 3c 3b 2b
+74 3c 95
+e7 70                      # sky
+13 59 1e 1e 25
+12 54 1e 3c 1e
+11 5d 1e 1e 5e
+13 58 28 28 1e
+54 00 3c 5a                # guides of the sky: albedo 1, far away
+54 3d 00 ff 80 3f
+11 58 56 56 3d
+a8 59 3d ff c8 42 59
+55 5a 3c 5a
+c0 95
+54 2b 2b 3b
+74 2b 99
+e7 60                      # surface
+54 00 2b 16
+58 5f 5f 00
+55 00 f0 22                # (f0: polished, but still guided by itself)
+55 3d 00 5a                # guides from the first surface that is not a mirror
+54 3d 3d 2b
+74 3d 9d
+12 54 31 3d 18
+13 58 53 53 31
+58 00 1e 1f                # a glowing surface counts as white
+58 00 00 20
+0e 3e 00 ff 00 00
+14 4a 31 3e ff 80 3f 1b
+16 4a 31 f0 f5 31          # polished floors: always their own albedo
+12 54 31 3d 31
+13 58 56 56 31
+54 00 3d 5f
+58 59 59 00
+55 5a 3d 5a
+c0 9d
+55 00 2c 21                # emission, unless the light was sampled directly
+55 3c 00 2b
+13 59 38 1e 25
+12 54 38 3c 38
+11 5d 38 38 5e
+28 5e ee
+13 58 28 28 38
+fe 2d 2d fd 01
+66 00 0d 2d
+74 00 99
+e7 80                      # light sample
+d0 3d 31 18
+5f 3d 3d ff 00 00
+11 28 38 13                # keep the direction we came along
+15 a8 10 18 fc 2e          # leave the surface
+11 28 13 31
+28 5c 34
+e7 38                      # shadow ray
+5c 00 34 ff 83 3b
+0e 00 16 00
+54 00 00 2b
+55 3c 22 00
+13 59 35 35 1b
+13 59 35 35 25
+11 59 35 35 3d
+12 54 35 3c 35
+11 5d 35 35 5e
+13 58 28 28 35
+13 59 25 25 1b
+e8 23                      # next direction
+13 58 31 70 18
+d0 3d 38 18
+58 3d 00 00
+15 ac 35 18 3d 38
+15 a8 35 70 23 35
+74 24 9a                   # glass:
+01 78 3d ff 00 00          # entering?
+4a 79 78 fe ab aa 2a 3f ff c0 3f  # ratio of the indices
+54 00 3d fe ff ff ff 7f
+59 7a 00 ff 00 3f          # cosine in
+ac 00 7a 7a ff 80 3f
+59 00 00 79
+ac 7b 79 00 ff 80 3f
+5f 00 00 ff 00 00
+51 7c 00                   # cosine out
+aa 7d 79 7a 7c
+57 7e 00 ff 00 80
+4a 7d 78 7d 7e
+12 59 70 79 38
+15 a8 70 18 7d 70          # refracted direction
+4a 00 78 7a 7c
+5c 7f ff 80 3f 00
+59 00 00 00
+59 00 00 00
+59 00 00 7f
+a8 7f 00 ff 75 3f ff 23 3d # Schlick
+01 77 7b ff 00 00
+4a 7f 77 ff 80 3f 7f       # total reflection
+f0 10 3b 00
+0e 7e 00 7f
+54 7e 7e 24
+16 4a 35 7e 70 35
+d0 00 35 18                # start on the side we are heading for
+54 00 00 ff 00 80
+57 7e 00 fc
+15 a8 10 18 7e 2e
+c0 9a
+55 3b 22 b1                # stop at matt surfaces, or count them for all passes
+55 2b 3b 2b
+74 2b 99
+55 00 22 b3
+4a 3b 00 b2 ff 80 3f
+11 59 25 25 3b
+54 b3 b3 22
+16 4a 13 22 35 31
+e8 14
+28 2c 22
+e9 94
+c0 99
+c3
+
+# ---- label 21: finish the picture ----
+# planes: 0-2 colour, 3-5 normal, 6-8 albedo, 9 depth, a-c scratch, d-f bloom source,
+#         10 light in the air, 12-14 bloom sum
+c0 21
+28 b0 fd 00                # divide the albedo out
+95 b0
+e8 26
+28 b3 ff 80 3f             # edge-aware smoothing, steps 1 2 4 8
+01 00 01 ff c0 41
+4a be 00 ff 00 40 ff 00 00 # (after the card, the first ignores brightness: single dark pixels must go)
+e8 2e
+28 b3 ff 00 40
+28 be ff c0 3f
+e8 2e
+28 b3 ff 80 40
+28 be ff 20 40
+e8 2e
+28 b3 ff 00 41
+28 be ff 80 40
+e8 2e
+28 b0 fd 08                # the light in the air is blurred on its own
+95 b0
+e8 26
+28 b3 ff 80 3f
+e8 2f
+28 b3 ff 00 40
+e8 2f
+28 b0 fd 03                # albedo back in, start the bloom
+95 b0
+e8 26
+28 b3 ff 80 3f             # blur steps 1 2 4 8 16
+e8 2f
+28 b3 ff 00 40
+e8 2f
+28 b3 ff 80 40
+e8 2f
+28 b3 ff 00 41
+e8 2f
+28 b3 ff 80 41
+e8 2f
+28 b0 fd 06                # grade
+95 b0
+e8 26
+c3
+
+c0 2e                      # one smoothing step
+28 b0 fd 01
+95 b0
+e8 26
+28 b0 fd 02
+95 b0
+e8 26
+c3
+
+c0 2f                      # one blur level
+28 da ff 80 3f             # across
+28 db ff 00 00
+28 b0 fd 04
+95 b0
+e8 26
+28 b0 fd 05
+95 b0
+e8 26
+28 da ff 00 00             # down
+28 db ff 80 3f
+28 b0 fd 04
+95 b0
+e8 26
+28 b0 fd 05
+95 b0
+e8 26
+28 b0 fd 07                # add the level to the bloom
+95 b0
+e8 26
+c3
+
+c0 26                      # run body a0+n over all pixels, 8 at a time
+28 04 fd 00
+c0 27
+e7 a0
+fe 04 04 fd 08
+66 00 fe 00 e1 00 00 04
+75 00 27
+c3
+
+c0 28                      # b1 = x of each lane, b2 = y
+5b b1 04
+59 00 00 fe cd cc 4c 3b
+58 00 00 ff 83 3a
+08 b2 00
+ac b1 b2 ff a0 43 b1
+5b 00 09
+58 b1 b1 00
+c3
+
+c0 a0                      # colour / albedo
+90 b4 04 06
+5f b4 00 ff 23 3d
+90 00 04 00
+5e 00 00 b4
+91 00 04 00
+90 b4 04 07
+5f b4 00 ff 23 3d
+90 00 04 01
+5e 00 00 b4
+91 00 04 01
+90 b4 04 08
+5f b4 00 ff 23 3d
+90 00 04 02
+5e 00 00 b4
+91 00 04 02
+c3
+
+c0 2b                      # neighbour (d0,d1)*step: d3 = inside the picture, d4 = index
+a8 d2 d0 b3 b1
+0d d3 00 ff 00 00
+01 00 d2 ff a0 43
+54 d3 d3 00
+a8 00 d1 b3 b2
+5f 00 00 ff 00 00
+5d 00 00 ff 33 43
+a8 00 00 ff a0 43 d2
+5f 00 00 ff 00 00          # the index must not be negative
+5a d4 00
+c3
+
+c0 29                      # smoothing: add neighbour (d0,d1) with kernel weight d9
+e8 2b
+90 00 d4 03                # normal difference
+5c 00 00 b8
+59 d5 00 00
+90 00 d4 04
+5c 00 00 b9
+a8 d5 00 00 d5
+90 00 d4 05
+5c 00 00 ba
+a8 d5 00 00 d5
+a8 d5 d5 ff f0 41 ff 80 3f
+90 00 d4 09                # depth difference
+5c 00 00 bb
+59 00 00 bf
+a8 00 00 00 ff 80 3f
+59 d5 d5 00
+90 d6 d4 00
+90 d7 d4 01
+90 d8 d4 02
+58 00 d6 d7                # brightness difference
+58 00 00 d8
+5c 00 00 bc
+59 00 00 bd
+a8 00 00 00 ff 80 3f
+59 d5 d5 00
+5e 00 d9 d5
+54 d5 00 d3
+16 a8 c0 d5 d6 c0
+58 c3 c3 d5
+c3
+
+c0 a1                      # smoothing pass: colour -> scratch
+e8 28
+90 b5 04 00
+90 b6 04 01
+90 b7 04 02
+90 b8 04 03
+90 b9 04 04
+90 ba 04 05
+90 bb 04 09
+13 28 c0 b5
+28 c3 ff 80 3f
+58 00 b5 b6
+58 bc 00 b7
+58 00 00 ff 00 3e
+5e bd be 00
+59 00 bb b3
+58 00 00 ff 23 3c
+5e bf ff a0 41 00
+28 d9 ff 00 3f             # the four sides
+28 d0 ff 80 3f
+28 d1 ff 00 00
+e8 29
+28 d0 ff 80 bf
+e8 29
+28 d0 ff 00 00
+28 d1 ff 80 3f
+e8 29
+28 d1 ff 80 bf
+e8 29
+28 d9 ff 80 3e             # the four corners
+28 d0 ff 80 3f
+e8 29
+28 d1 ff 80 3f
+e8 29
+28 d0 ff 80 bf
+e8 29
+28 d1 ff 80 bf
+e8 29
+11 5e c0 c0 c3
+91 c0 04 0a
+91 c1 04 0b
+91 c2 04 0c
+c3
+
+c0 a2                      # scratch -> colour
+90 00 04 0a
+91 00 04 00
+90 00 04 0b
+91 00 04 01
+90 00 04 0c
+91 00 04 02
+c3
+
+c0 a8                      # light in the air -> blur source
+90 00 04 10
+91 00 04 0d
+28 b4 ff 00 00
+91 b4 04 0e
+91 b4 04 0f
+c3
+
+c0 a3                      # colour * albedo + haze, bloom source, bloom sum = 0
+90 b6 04 0d
+90 b4 04 06
+5f b4 00 ff 23 3d
+90 00 04 00
+59 b5 00 b4
+a8 b5 b6 ff 75 3c b5
+91 b5 04 00
+5d 00 b5 ff c0 40
+91 00 04 0d
+90 b4 04 07
+5f b4 00 ff 23 3d
+90 00 04 01
+59 b5 00 b4
+a8 b5 b6 ff 1c 3c b5
+91 b5 04 01
+5d 00 b5 ff c0 40
+91 00 04 0e
+90 b4 04 08
+5f b4 00 ff 23 3d
+90 00 04 02
+59 b5 00 b4
+a8 b5 b6 ff b4 3b b5
+91 b5 04 02
+5d 00 b5 ff c0 40
+91 00 04 0f
+28 b4 ff 00 00
+91 b4 04 12
+91 b4 04 13
+91 b4 04 14
+c3
+
+c0 2a                      # blur tap: distance dc along (da,db), weight d9
+59 d0 dc da
+59 d1 dc db
+e8 2b
+54 d9 d9 d3
+90 d6 d4 0d
+90 d7 d4 0e
+90 d8 d4 0f
+16 a8 c0 d9 d6 c0
+58 c3 c3 d9
+c3
+
+c0 a4                      # blur 1 4 6 4 1
+e8 28
+10 28 c0 ff 00 00
+28 c3 ff 00 00
+28 dc ff 00 c0
+28 d9 ff 80 3f
+e8 2a
+28 dc ff 80 bf
+28 d9 ff 80 40
+e8 2a
+28 dc ff 00 00
+28 d9 ff c0 40
+e8 2a
+28 dc ff 80 3f
+28 d9 ff 80 40
+e8 2a
+28 dc ff 00 40
+28 d9 ff 80 3f
+e8 2a
+11 5e c0 c0 c3
+91 c0 04 0a
+91 c1 04 0b
+91 c2 04 0c
+c3
+
+c0 a5                      # scratch -> bloom source
+90 00 04 0a
+91 00 04 0d
+90 00 04 0b
+91 00 04 0e
+90 00 04 0c
+91 00 04 0f
+c3
+
+c0 a7                      # bloom sum
+90 b4 04 0d
+90 00 04 12
+58 b5 00 b4
+91 b5 04 12
+90 b4 04 0e
+90 00 04 13
+58 b5 00 b4
+91 b5 04 13
+90 b4 04 0f
+90 00 04 14
+58 b5 00 b4
+91 b5 04 14
+c3
+
+c0 a6                      # grade
+e8 28
+5c 00 b1 ff 20 43          # vignette
+59 00 00 fe 64 21 b2 3b
+59 b4 00 00
+5c 00 b2 ff b4 42
+59 00 00 fe 64 21 b2 3b
+a8 00 00 00 b4
+59 00 00 f1
+ac 00 00 ff b3 3e ff 80 3f
+59 fa 00 ff 8c 3f          # exposure
+0d ca b2 f3                # not in the black bars
+58 00 b2 f3
+01 00 00 ff 34 43
+54 ca ca 00
+fe 00 04 09                # film grain
+40 00 00 fe b1 79 37 9e
+57 00 00 01
+40 07 00 fe 77 ca eb 85
+45 00 00 fd 0f
+57 07 00 07
+28 06 fd 00
+f0 10 b6 00
+5c 00 00 ff 00 3f
+59 00 00 ff cd 3c
+59 b6 00 f1
+58 c9 00 ff 80 3f
+59 f9 f1 ff f6 3c          # bloom strength per level
+90 b4 04 00
+90 b5 04 12
+a8 00 b5 f9 b4
+f0 30 b4 00
+91 b4 04 00
+90 b4 04 01
+90 b5 04 13
+a8 00 b5 f9 b4
+f0 30 b4 00
+91 b4 04 01
+90 b4 04 02
+90 b5 04 14
+a8 00 b5 f9 b4
+f0 30 b4 00
+91 b4 04 02
+c3
+
+c0 30                      # light -> 0..255: mix of plain clipping (card) and a film curve
+28 c6 00
+59 c7 00 fa
+a8 00 00 ff 21 40 ff f6 3c
+59 c8 00 c7
+a8 00 c7 ff 1c 40 ff 17 3f
+a8 00 00 c7 ff 10 3e
+5e c8 c8 00
+5d c6 c6 ff 80 3f
+5c 00 c8 c6
+a8 00 00 f1 c6
+59 00 00 f2
+59 00 00 c9
+58 00 00 fb                # + flash
+f0 18 00 00
+54 00 00 ca
+c3
+
+c0 2c                      # aim the camera 40-42 at 90-92
+13 5c 49 90 40
+d0 00 49 49
+51 4d 00
+11 5e 49 49 4d
+28 43 4b
+28 44 ff 00 00
+57 45 49 ff 00 80
+59 00 4b 4b
+a8 00 49 49 00
+51 93 00
+11 5e 43 43 93
+59 46 4a 45
+59 00 4b 43
+ac 47 49 45 00
+59 00 4a 43
+57 48 00 ff 00 80
+c3
+
+c0 2d                      # smoothstep
+5f 00 00 ff 00 00
+5d a6 00 ff 80 3f
+59 a7 00 00
+ac 00 a6 ff 00 40 ff 40 40
+59 00 00 a7
+c3
+
+# ---- label 18: gamma, 0..255 ----
+c0 18
+5d 00 00 ff 80 3f
+5f 00 00 ff 86 35
+f0 13 00 00
+59 00 00 fe 2f ba e8 3e
+f0 12 00 00
+59 00 00 ff 7f 43
+c3
+
+# ---- label 10: random number, a shifted lattice over the pixel's samples ----
+c0 10
+40 00 07 fe 0d 66 19 00
+fe 07 00 fe 5f f3 6e 3c
+40 08 08 fe b5 77 92 2c
+40 00 08 06
+fe 00 00 07
+45 00 00 fd 08
+5b 00 00
+59 00 00 ff 80 33
+c3
+
+# ---- label 11: sin(2 pi x) ----
+c0 11
+28 a0 00
+58 00 00 ff 00 3f
+08 00 00
+5c a0 a0 00
+54 00 00 fe ff ff ff 7f
+ac 00 00 ff 80 41 ff 00 41
+59 a1 00 a0
+54 00 00 fe ff ff ff 7f
+a8 00 00 ff 64 3e ff 47 3f
+59 00 00 a1
+c3
+
+# ---- label 12: 2^x ----
+c0 12
+5f a0 00 ff fc c2
+08 a1 00
+5c a0 a0 a1
+a8 00 00 ff a0 3d ff 67 3e
+a8 00 00 a0 fe b1 3f 32 3f
+a8 00 00 a0 ff 80 3f
+28 a2 00
+58 00 a1 ff fe 42
+5a 00 00
+47 00 00 fd 17
+59 00 00 a2
+c3
+
+# ---- label 13: log2 x ----
+c0 13
+28 a0 00
+45 00 00 fd 17
+5b 00 00
+58 a1 00 ff fe c2
+54 00 a0 fe ff ff 7f 00
+56 a0 00 ff 80 3f
+a8 00 00 fe f4 0b 22 3e fe d7 a3 86 bf
+a8 00 00 a0 fe 88 10 43 40
+a8 00 00 a0 fe ec d4 09 c0
+58 00 00 a1
+c3
+
+# ---- label 14: normalise the ray direction ----
+c0 14
+d0 00 13 13
+51 00 00
+5e a3 ff 80 3f 00
+11 59 13 13 a3
+c3
+
+# ---- label 23: random point on the unit sphere, 70-72 ----
+c0 23
+f0 10 72 00
+a8 72 00 ff 00 40 ff 80 bf
+ac 00 00 00 ff 80 3f
+5f 00 00 ff 00 00
+51 73 00
+f0 10 74 00
+f0 11 71 00
+59 71 71 73
+58 00 74 ff 80 3e
+f0 11 70 00
+59 70 70 73
+c3
+
+# ---- label 15: sphere centre 60-62 radius 63 id 64 against the nearest hit ----
+c0 15
+13 5c 65 10 60
+d0 68 65 13
+d0 69 65 65
+ac 00 63 63 69
+aa 6a 68 68 00
+5f 00 00 ff 00 00
+51 6b 00
+58 00 68 6b
+57 6c 00 ff 00 80
+5c 6d 6b 68
+01 00 6c ff d1 38
+4a 6c 00 6d 6c
+0e 6e 6c ff d1 38
+01 6f 6c 16
+54 6e 6e 6f
+0e 00 6a ff 00 00
+54 6e 6e 00
+4a 16 6e 6c 16
+4a 17 6e 64 17
+c3
+
+# ==== scene 0: the box ====
+c0 40                      # setup
+28 80 e3                   # sphere A
+28 81 e5
+28 82 e4
+28 83 e5
+28 84 e6                   # sphere B
+28 85 e8
+28 86 e7
+28 87 e8
+5c 00 0e ff 40 42          # sphere A hops every 2 beats from frame 48
+59 00 00 fe ab aa 2a 3d
+28 9a 00
+08 00 00
+5c 9a 9a 00
+5c 00 ff 80 3f 9a
+59 00 00 9a
+59 00 00 ff 0d 40
+28 9b 00
+0e 00 0e ff 40 42
+54 9b 9b 00
+58 81 81 9b
+5c 00 0e ff 70 42          # sphere B, one beat later
+59 00 00 fe ab aa 2a 3d
+28 9a 00
+08 00 00
+5c 9a 9a 00
+5c 00 ff 80 3f 9a
+59 00 00 9a
+59 00 00 ff 33 40
+28 9b 00
+0e 00 0e ff 70 42
+54 9b 9b 00
+58 85 85 9b
+0d 94 0e ff c0 42          # A becomes a mirror at 96
+0d 95 0e ff 10 43          # B becomes glass at 144
+5c 00 0e ff 40 42          # 9e = how awake the scene is
+59 00 00 fe ab aa aa 3c
+f0 2d 9e 00
+5c 00 0e ff b8 42          # 9c amber light, 9d violet light
+59 00 00 ff 00 3e
+f0 2d 9c 00
+5c 00 0e ff 3c 43
+59 00 00 ff 00 3e
+f0 2d 9d 00
+a8 00 9c ff 1a 3f ff 80 3f
+a8 00 9d ff 8d bf 00
+59 8b 00 e9
+a8 00 9c ff cd bd ff 80 3f
+a8 00 9d ff cd bd 00
+59 8c 00 ea
+a8 00 9c ff 1a bf ff 80 3f
+a8 00 9d ff b3 3f 00
+59 8d 00 eb
+5c 00 0e ff 40 42          # the light swings
+59 9f 00 fe ab aa 2a 3c    # turns: one per 96 frames
+f0 11 00 9f
+59 00 00 9e
+a8 88 00 ff 80 3e e0
+58 00 9f ff 80 3e
+f0 11 00 00
+5c 00 ff 80 3f 00
+59 00 00 9e
+a8 89 00 ff 00 3e e1
+28 8a e2
+28 8e ff 00 40
+59 00 8a 8a                # 4 h^2 / pi
+59 8f 00 fe 83 f9 a2 3f
+59 00 9f ff 00 3f          # camera: a slow arc, moving in
+f0 11 00 00
+59 00 00 9e
+59 40 00 ff 20 3f
+a8 41 9e ff 1a 3e ff 80 3f
+5c 00 0e ff c0 41
+59 00 00 ff a4 3b
+f0 2d 98 00
+a8 42 98 ff a6 3f fe 33 33 73 c0
+28 90 ff 00 00
+a8 91 9e ff 80 be ff 80 3f
+28 92 ff 00 00
+e8 2c
+28 4c ff 00 00
+28 4e fe 6f 12 83 3b
+28 9f fd 00
+28 f0 fd 00
+c3
+
+c0 38                      # shadow rays use the same code here
+c0 50                      # intersect: exit of the cube centred (0,1,0)
+12 5e 70 ff 80 3f 13
+28 73 10
+5c 74 11 ff 80 3f
+28 75 12
+13 59 73 73 70
+11 54 76 70 fe ff ff ff 7f
+13 5c 79 76 73
+13 58 7c 76 73
+5d 00 79 7a
+5d 16 00 7b
+00 00 16 7a
+4a 17 00 ff 00 40 ff 40 40
+00 00 16 79
+4a 17 00 ff 80 3f 17
+5d 00 7c 7d
+5d 00 00 7e
+58 00 00 16
+02 6e 00 ff 00 00          # never enters
+01 6f 15 ff 00 00          # leaves through the open front
+00 00 17 ff 40 40
+54 00 00 6f
+56 6e 00 6e
+4a 16 6e ff 74 49 16
+11 28 60 80
+28 63 83
+28 64 ff 80 40
+e8 15
+11 28 60 84
+28 63 87
+28 64 ff a0 40
+e8 15
+c3
+
+c0 60                      # surface
+11 54 70 13 ff 00 80
+11 57 70 70 ff 80 bf
+00 00 17 ff 80 3f
+54 18 00 70
+00 00 17 ff 00 40
+54 19 00 71
+00 00 17 ff 40 40
+54 1a 00 72
+00 73 17 ff 80 40
+00 74 17 ff a0 40
+13 5c 75 2e 80
+11 5e 75 75 83
+16 4a 18 73 75 18
+13 5c 75 2e 84
+11 5e 75 75 87
+16 4a 18 74 75 18
+10 28 1b ff 40 3f          # white
+00 73 17 ff 80 3f
+4a 1d 73 ff 80 3e 1d
+01 00 2e ff 00 00
+54 74 00 73                # left: red
+55 75 74 73                # right: green
+4a 1c 74 ff 80 3e 1c
+4a 1b 75 ff 80 3e 1b
+5c 00 2e 88                # on the light?
+54 00 00 fe ff ff ff 7f
+02 73 00 8a
+5c 00 30 89
+54 00 00 fe ff ff ff 7f
+02 00 00 8a
+54 73 73 00
+00 00 17 ff 00 40
+54 73 73 00
+0e 00 2f ff 80 3f
+54 21 73 00
+12 54 1e 21 8b
+12 55 1b 21 1b
+00 7b 17 ff 80 40          # mirror and glass spheres
+00 7c 17 ff a0 40
+54 7b 7b 94
+54 24 7c 95
+56 22 7b 24
+14 4a 1b 22 ff 73 3f 1b
+28 23 ff 00 00
+28 f0 24                   # glass guides the denoiser by itself, as white
+10 28 f5 ff 80 3f
+c3
+
+c0 70                      # sky: black on the card, then a deep blue
+a8 00 14 ff 80 3e ff 00 3f
+59 73 00 9e
+59 1e 73 ff a4 3c
+59 1f 73 ff 23 3d
+59 20 73 ff 4d 3e
+c3
+
+c0 80                      # light sample
+f0 10 3b 00
+a8 00 00 ff 00 40 ff 80 bf
+a8 31 00 8a 88
+f0 10 3b 00
+a8 00 00 ff 00 40 ff 80 bf
+a8 33 00 8a 89
+28 32 8e
+13 5c 31 31 2e
+d0 35 31 31
+51 34 35
+11 5e 31 31 34
+5f 00 32 ff 00 00
+5e 00 00 35
+59 3b 00 8f
+11 59 35 8b 3b
+c3
+
+# ==== distance-field scenes: march and normal ====
+c0 24                      # walk along the ray until the surface is close
+28 16 ff 24 3c
+28 c0 fd 00
+76 c1 09 09
+c0 1a
+15 a8 60 13 16 10
+e7 30                      # distance in 63
+a8 c6 16 ec ed
+0e 00 63 c6
+54 c1 c1 00
+54 00 c1 63
+58 16 16 00
+01 00 16 5c
+54 c1 c1 00
+fe c0 c0 fd 01
+66 00 ef c0
+54 00 00 c1
+75 00 1a
+0d 00 16 5c
+4a 16 00 ff 74 49 16
+c3
+
+c0 25                      # normal at P from four samples
+28 c8 ff 03 3b
+57 c9 c8 ff 00 80
+58 60 2e c8
+58 61 2f c9
+58 62 30 c9
+e7 30
+28 c2 63
+57 c3 63 ff 00 80
+28 c4 c3
+58 60 2e c9
+58 61 2f c9
+58 62 30 c8
+e7 30
+5c c2 c2 63
+5c c3 c3 63
+58 c4 c4 63
+58 60 2e c9
+58 61 2f c8
+58 62 30 c9
+e7 30
+5c c2 c2 63
+58 c3 c3 63
+5c c4 c4 63
+58 60 2e c8
+58 61 2f c8
+58 62 30 c8
+e7 30
+58 c2 c2 63
+58 c3 c3 63
+58 c4 c4 63
+d0 00 c2 c2
+51 c9 00
+11 5e 18 c2 c9
+c3
+
+c0 1c                      # smooth union: 71 = smin(71, 72)
+5c 00 71 72
+54 00 00 fe ff ff ff 7f
+5c 00 ff b3 3e 00
+5f 00 00 ff 00 00
+59 00 00 00
+59 73 00 ff 37 3f
+5d 00 71 72
+5c 71 00 73
+c3
+
+# ==== scene 1: the hall ====
+c0 41                      # setup
+5c 8f 0e ff 70 43          # local time
+59 42 8f ff f6 3c          # camera walks down the nave
+59 00 8f fe 31 0c 43 3b
+f0 11 00 00
+59 40 00 ff 33 3f
+a8 41 8f ff 83 3a ff 8d 3f
+58 82 42 ff 5a 40          # the metal drop floats ahead
+59 8e 8f ff ab 3c
+f0 11 00 8e
+a8 81 00 ff 1a 3e ff ba 3f
+59 00 8e ff 00 3f
+f0 11 00 00
+59 80 00 ff 9a 3e
+59 8d 8f ff e4 3c          # its two satellites
+f0 11 8c 8d
+a8 83 8c ff 0d 3f 80
+ac 86 8c ff 0d 3f 80
+58 00 8d ff 80 3e
+f0 11 8c 00
+a8 84 8c ff b3 3e 81
+ac 87 8c ff b3 3e 81
+59 00 8d ff c0 3f
+f0 11 8c 00
+a8 85 8c ff e6 3e 82
+ac 88 8c ff e6 3e 82
+59 00 0e fe ab aa aa 3d    # it swells on every beat
+28 8a 00
+08 00 00
+5c 8a 8a 00
+5c 8a ff 80 3f 8a
+59 8a 8a 8a
+a8 8b 8a ff 8f 3d ff d7 3e
+59 90 80 ff 00 3f
+28 91 ff cd 3f
+28 92 82
+0d 9a 8f ff 40 43          # from bar 9: outside, gliding over the water
+a8 9b 8f ff 44 bc ff 30 41
+4a 40 9a 9b 40
+a8 9b 8f ff c4 3b ff 9a 3e
+4a 41 9a 9b 41
+58 9b 42 ff 00 c0
+4a 42 9a 9b 42
+4a 90 9a ff 00 00 90
+4a 91 9a ff 00 40 91
+e8 2c
+28 4c ff b8 3c
+28 4e ff 97 3b
+28 94 ff 44 3f             # towards the sun
+28 95 ff 18 3f
+28 96 ff 75 be
+4a 97 9a ff 9a 3f ff 40 40 # sunlight, lower and redder outside
+4a 98 9a ff d7 3e ff e6 3f
+4a 99 9a ff 8f 3d ff 5a 3f
+76 9f 09 09
+55 9f 9a 9f                # clear air outside
+c3
+
+c0 51
+c0 1d                      # walls by marching, the floor y = 0 exactly
+57 00 11 ff 00 80
+5e 7a 00 14
+02 00 7a ff 00 00
+4a 7a 00 ff 74 49 7a
+28 7b 5c
+5d 5c 5c 7a
+e8 24
+0d 7c 16 5c
+02 00 7a 7b
+54 00 00 7c
+4a 16 00 7a 16
+28 5c 7b
+c3
+
+c0 1e                      # normal, exact on the floor; 75 = floor
+e8 25
+01 75 2f ff a4 3c
+55 18 75 18
+4a 19 75 ff 80 3f 19
+55 1a 75 1a
+c3
+
+c0 39                      # sun visibility, solved: both faces of the arcade, then the metal
+28 74 fd 00
+28 70 ff f3 3f
+e8 1f
+28 70 ff 20 40
+e8 1f
+11 28 60 80
+59 63 8b 8b
+e8 aa
+11 28 60 83
+28 63 ff cd 3d
+e8 aa
+11 28 60 86
+28 63 ff a4 3d
+e8 aa
+4a 16 74 ff 00 00 ff 74 49
+c3
+
+c0 1f                      # blocked by the wall face x = 70 ?
+5c 00 70 10
+5e 71 00 13
+a8 72 00 14 11
+a8 73 71 15 12
+59 00 73 ff 80 3e
+58 00 00 ff 00 3f
+08 00 00
+ac 00 00 ff 80 40 73
+54 00 00 fe ff ff ff 7f
+5c 73 ff 00 40 00
+5c 00 72 ff 1a 40
+5f 00 00 ff 00 00
+59 72 00 00
+a8 00 73 73 00
+0e 73 00 ff 24 40
+0e 00 71 ff 00 00
+54 00 00 73
+56 74 74 00
+c3
+
+c0 aa                      # blocked by the sphere 60-62, radius^2 63 ?
+13 5c 65 60 10
+d0 68 65 13
+d0 00 65 65
+ac 00 68 68 00
+01 69 00 63
+0e 00 68 ff 00 00
+54 00 00 69
+56 74 74 00
+c3
+
+c0 31                      # distance: arcade, half columns, vault, floor, metal drop
+54 64 60 fe ff ff ff 7f
+59 00 62 ff 80 3e
+58 00 00 ff 00 3f
+08 00 00
+ac 00 00 ff 80 40 62
+54 65 00 fe ff ff ff 7f
+5c 66 ff 00 40 65
+5c 00 61 ff 1a 40
+5f 00 00 ff 00 00
+59 67 00 00
+a8 00 66 66 00
+51 00 00
+5c 67 ff cd 3f 00
+5c 00 64 ff 0d 40
+54 00 00 fe ff ff ff 7f
+5c 00 00 ff 9a 3e
+5f 68 00 67
+5c 00 64 ff f3 3f
+59 69 00 00
+a8 00 65 65 00
+51 00 00
+5c 00 00 ff 38 3e
+5d 68 68 00
+5c 00 61 ff 8d 40
+5f 00 00 ff 00 00
+59 69 00 00
+a8 00 64 64 00
+51 00 00
+5c 00 00 ff 06 40
+54 00 00 fe ff ff ff 7f
+5c 69 00 ff 4d 3e
+5c 00 ff 8a 40 61
+5f 00 00 69
+5d 68 68 00
+13 5c 6a 60 80
+d0 00 6a 6a
+51 70 00
+5c 6e 70 ff 9a 3f
+01 00 6e ff cd 3e
+74 00 1b
+5c 71 70 8b
+13 5c 6a 60 83
+d0 00 6a 6a
+51 00 00
+5c 72 00 ff 9a 3e
+e8 1c
+13 5c 6a 60 86
+d0 00 6a 6a
+51 00 00
+5c 72 00 ff 80 3e
+e8 1c
+28 6e 71
+c0 1b
+5d 63 68 6e
+c3
+
+c0 61                      # surface
+e8 1e
+11 28 60 2e
+e7 30
+01 77 6e 68                # metal?
+55 77 75 77
+28 1b ff 38 3f             # sandstone
+28 1c ff 21 3f
+28 1d ff 05 3f
+59 73 2f ff 00 40          # joints between the courses
+08 00 73
+5c 73 73 00
+01 00 73 ff 8f 3d
+4a 74 00 ff 1a 3f ff 80 3f
+11 59 1b 1b 74
+08 71 2e                   # floor: polished tiles
+08 00 30
+58 00 00 71
+59 71 00 ff 00 3f
+08 00 71
+5c 71 71 00
+a8 71 71 ff 8d 3f ff 0f 3e
+4a 1b 75 71 1b
+59 72 71 ff 73 3f
+4a 1c 75 72 1c
+59 72 71 ff 54 3f
+4a 1d 75 72 1d
+54 00 14 fe ff ff ff 7f
+5c 00 ff 80 3f 00
+59 00 00 00
+59 00 00 00
+a8 76 00 ff 33 3f ff f6 3d
+f0 10 3b 00
+01 00 00 76
+55 00 77 00
+54 76 75 00
+28 f0 76
+11 28 f5 1b
+0e 7a 64 ff 28 40          # outside the arcade: water
+54 7a 7a 75
+59 7b 2e ff 66 3f          # with two trains of ripples
+a8 00 30 ff 33 3f 7b
+a8 00 8f ff cd 3c 00
+f0 11 00 00
+59 00 00 ff f6 3c
+54 00 00 7a
+58 18 18 00
+59 7b 2e ff 00 bf
+a8 00 30 ff a6 3f 7b
+a8 00 8f ff cd 3c 00
+f0 11 00 00
+59 00 00 ff f6 3c
+54 00 00 7a
+58 1a 1a 00
+56 22 76 77
+56 22 22 7a
+14 4a 1b 22 ff 73 3f 1b
+4a 1b 7a ff 0d 3f 1b
+4a 1c 7a ff 2e 3f 1c
+4a 1d 7a ff 3f 3f 1d
+54 23 76 ff 0f 3d
+28 24 fd 00
+28 21 fd 00
+10 28 1e ff 00 00
+c3
+
+c0 71                      # sky
+5f 00 14 ff 00 00
+51 73 00
+4a 74 9a ff 66 3f ff e6 3e
+4a 00 9a ff 40 3f ff 99 3e
+ac 1e 73 00 74             # warm at the horizon, blue above
+4a 74 9a ff a4 3e ff cd 3e
+ac 1f 73 ff 33 3e 74
+4a 74 9a ff 23 3e ff b3 3e
+a8 20 73 ff 4d 3e 74
+c3
+
+c0 83
+c0 81                      # light sample: the sun (or the moon), slightly soft
+e8 23
+15 a8 31 70 ff cd 3c 94
+28 34 ff 70 42
+11 28 35 97
+c3
+
+# ==== scene 2: inside an endless Menger sponge ====
+c0 42                      # setup
+5c 8f 0e fe 00 00 10 44
+59 42 8f ff aa 3c          # fly along the tunnel x = y = 1
+59 8e 8f fe ab aa 2a 3c
+f0 11 00 8e
+a8 40 00 ff e6 3d ff 80 3f
+58 00 8e ff 80 3e
+f0 11 00 00
+a8 41 00 ff e6 3d ff 80 3f
+59 8d 8f ff ab 3c          # the orb circles in front of us
+f0 11 00 8d
+a8 80 00 ff 4d 3e ff 80 3f
+58 00 8d ff 80 3e
+f0 11 00 00
+a8 81 00 ff 4d 3e ff 80 3f
+59 00 8e ff 00 3f
+f0 11 00 00
+a8 82 00 ff cd 3e ff a6 3f
+58 82 82 42
+28 83 ff 4d 3d
+59 00 0e fe ab aa aa 3d    # and glows with the beat
+28 8a 00
+08 00 00
+5c 8a 8a 00
+5c 8a ff 80 3f 8a
+59 8a 8a 8a
+a8 8a 8a ff b3 3e ff 4d 3e
+5c 00 8f ff 20 43          # half way through, amber turns to electric blue
+59 00 00 ff 80 3d
+f0 2d 9b 00
+ac 00 9b ff 40 3f ff 80 3f
+59 84 00 8a
+ac 00 9b ff 8f 3d ff 1f 3f
+59 85 00 8a
+a8 00 9b ff 80 3f ff 8f 3e
+59 86 00 8a
+59 00 0e fe ab aa aa 3e    # the small holes flicker on the sixteenths
+28 87 00
+08 00 00
+5c 87 87 00
+5c 87 ff 80 3f 87
+59 87 87 87
+59 87 87 ff c0 3f
+f0 11 00 8e                # look around more and more
+59 00 00 8f
+59 9a 00 ff 83 3b
+58 90 9a ff 80 3f
+a8 91 9a ff cd be ff 80 3f
+58 92 42 ff 00 40
+e8 2c
+59 8c 8f fe 31 0c 43 3b    # one full roll during the scene
+f0 11 8b 8c
+58 00 8c ff 80 3e
+f0 11 8c 00
+11 59 70 43 8c
+15 a8 70 46 8b 70
+11 59 73 46 8c
+15 ac 46 43 8b 73
+11 28 43 70
+28 4c ff c5 3b
+28 4e ff b4 3b
+28 9f fd 00
+28 f0 fd 00
+c3
+
+c0 52                      # intersect: sponge, then the orb
+28 7b 5c
+5d 5c 5c ff 40 41
+e8 24
+28 5c 7b
+28 17 ff 80 3f
+11 28 60 80
+28 63 83
+28 64 ff 80 40
+e8 15
+c3
+
+c0 3a                      # shadow rays: the sponge only
+e8 24
+c3
+
+c0 32                      # distance: three levels of crossed tunnels
+28 6d ff 00 3f
+28 6c ff 00 40
+e8 ab
+28 6e 00
+28 6d ff c0 3f
+28 6c fe ab aa 2a 3f
+e8 ab
+28 6f 00
+5f 63 00 6e
+01 00 00 ff a4 3d          # finer levels only carve this deep: skip them when far
+74 00 19
+28 6d ff 90 40
+28 6c fe 39 8e 63 3e
+e8 ab
+5f 63 63 00
+01 00 00 ff cd 3c
+74 00 19
+28 6d ff 58 41
+28 6c ff 98 3d
+e8 ab
+28 70 00
+5f 63 63 00
+c0 19
+28 00 63
+c3
+
+c0 ab                      # one level: cell size 1/6d; the middle one of three coordinates decides
+11 59 64 60 6d
+11 09 67 64
+13 5c 64 64 67
+11 54 64 64 fe ff ff ff 7f
+5d 67 64 65
+5f 68 64 65
+5d 00 68 66
+5f 00 00 67
+5c 00 00 fe ab aa aa 3e
+59 00 00 6c
+c3
+
+c0 62                      # surface: a colour for each level
+e8 25
+11 28 60 2e
+e7 30
+28 1b ff 5a 3f             # small holes: copper
+28 1c ff e6 3e
+28 1d ff 1a 3e
+00 7c 63 70                # smallest holes glow (63 is the largest; equal means that level)
+54 7c 7c 87                # cyan at first, orange once the orb is blue
+a8 00 9b ff 66 3f ff cd 3d
+59 1e 00 7c
+ac 00 9b ff 80 3e ff 19 3f
+59 1f 00 7c
+ac 00 9b ff 73 3f ff 80 3f
+59 20 00 7c
+00 73 63 6f
+4a 1b 73 ff 4d 3e 1b       # middle: teal
+4a 1c 73 ff 0d 3f 1c
+4a 1d 73 ff 1f 3f 1d
+00 73 63 6e
+4a 1b 73 ff 40 3f 1b       # large: pale stone
+4a 1c 73 ff 38 3f 1c
+4a 1d 73 ff 33 3f 1d
+e8 ad
+54 22 00 73                # large faces are polished
+28 f0 22
+11 28 f5 1b
+14 4a 1b 22 ff 73 3f 1b
+54 23 22 ff f6 3d
+28 24 fd 00
+00 21 17 ff 80 40          # the orb
+11 59 78 84 ff 48 42
+16 4a 1e 21 78 1e
+12 55 1b 21 1b
+55 22 21 22
+c3
+
+c0 ad                      # Fresnel-like coin toss for polished surfaces
+d0 00 13 18
+54 00 00 fe ff ff ff 7f
+5c 00 ff 80 3f 00
+59 00 00 00
+59 00 00 00
+a8 76 00 ff 33 3f ff f6 3d
+f0 10 3b 00
+01 00 00 76
+c3
+
+c0 72                      # sky: the blue at the end of the tunnels
+28 1e ff cd 3d
+28 1f ff b3 3e
+28 20 ff 19 3f
+c3
+
+c0 82                      # light sample: the orb
+e8 23
+15 a8 31 70 83 80
+13 5c 31 31 2e
+d0 35 31 31
+51 34 35
+11 5e 31 31 34
+5f 00 35 ff 23 3c
+5e 3b ff 80 3f 00
+12 59 35 3b 84
+c3
+
+# ==== scene 3: the city that plays the music ====
+c0 43                      # setup
+5c 8f 0e fe 00 00 64 44
+59 00 0e fe ab aa aa 3d    # beat number 80, envelope 81
+28 81 00
+08 80 00
+5c 81 81 80
+5a 80 80
+5c 81 ff 80 3f 81
+59 81 81 81
+59 00 8f fe ab aa 2a 3c    # a new camera every 2 bars
+08 8e 00
+59 8c 8e ff 00 3f
+08 8b 8c
+5c 8c 8c 8b                # 0 on low shots, 1/2 on overhead shots
+ac 9b 8c ff 40 40 ff d0 40 # distance 6.5 or 5
+59 00 8e ff bd 3e
+a8 8d 8f ff 6c 3a 00
+f0 11 00 8d
+59 40 00 9b
+58 00 8d ff 80 3e
+f0 11 00 00
+59 42 00 9b
+a8 41 8c ff 20 41 ff 40 40 # height 3 or 8
+28 82 ff 00 00             # the chrome sphere
+59 00 8f ff ab 3c
+f0 11 00 00
+a8 83 00 ff 1a 3e ff 26 40
+28 84 ff 00 00
+a8 85 81 ff a4 3d ff 80 3f
+28 90 ff 00 00
+28 91 ff 00 40
+28 92 ff 00 00
+e8 2c
+5c 4d 4d ff 80 3f
+28 4c ff 4d 3d
+28 4e ff 93 3b
+28 94 ff 00 bf             # moon
+28 95 ff 1a 3f
+28 96 ff 1f 3f
+28 97 ff 0d 3f
+28 98 ff 40 3f
+28 99 ff 9a 3f
+28 9f fd 00
+28 f0 fd 00
+c3
+
+c0 53                      # intersect: walk the grid cell by cell, then the sphere
+c0 3b
+12 5e 78 ff 80 3f 13       # 1/d
+11 54 70 78 fe ff ff ff 7f
+28 7d ff 00 00             # face: 1 x, 2 top, 3 z, 5 ground
+28 7b ff 74 49             # nearest hit
+5c 00 ff 26 40 11          # start where the ray sinks below the tallest tower
+59 00 00 79
+5f 7c 00 ff 00 00
+01 00 14 ff 00 00
+54 7c 7c 00
+01 7e 11 ff 26 40
+01 00 14 ff 00 00
+56 c1 00 7e
+28 c0 fd 00
+5d c2 5c ff 20 42
+c0 96
+58 7e 7c ff 83 3a          # cell
+a8 00 13 7e 10
+58 00 00 ff 00 3f
+08 64 00
+a8 00 15 7e 12
+58 00 00 ff 00 3f
+08 65 00
+e8 ac
+5c 00 64 10
+59 73 00 78
+5c 00 65 12
+59 74 00 7a
+5c 00 6e 11
+59 75 00 79
+01 76 14 ff 00 00
+ac 67 70 ff d7 3e 73       # near sides of the block
+ac 68 72 ff d7 3e 74
+4a 69 76 75 ff 74 c9
+a8 6a 70 ff d7 3e 73       # far sides
+a8 6b 72 ff d7 3e 74
+5d 6a 6a 6b
+4a 00 76 ff 74 49 75
+5d 6a 6a 00
+5f 6b 67 68
+5f 6b 6b 69
+01 6f 6b 6a
+0e 00 6b ff d1 38
+54 6f 6f 00
+01 00 6b c2
+54 6f 6f 00
+54 6f 6f c1
+4a 7b 6f 6b 7b
+00 00 6b 69
+4a 66 00 ff 00 40 ff 80 3f
+00 00 6b 68
+4a 66 00 ff 40 40 66
+4a 7d 6f 66 7d
+55 c1 6f c1
+a8 66 70 ff 00 3f 73       # where the ray leaves the cell
+a8 00 72 ff 00 3f 74
+5d 66 66 00
+57 00 11 ff 00 80          # the ground, if reached before that
+59 69 00 79
+01 00 69 66
+54 00 00 76
+54 6f 00 c1
+4a 7b 6f 69 7b
+4a 7d 6f ff a0 40 7d
+55 c1 6f c1
+5f 7c 7c 66
+a8 00 14 66 11
+01 67 00 ff 26 40
+56 67 67 76
+54 c1 c1 67
+01 00 66 c2
+54 c1 c1 00
+fe c0 c0 fd 01
+66 00 fd 30 c0
+54 00 00 c1
+75 00 96
+28 16 7b
+28 17 ff 80 3f
+11 28 60 82
+28 63 85
+28 64 ff 80 40
+e8 15
+c3
+
+c0 ac                      # height 6e and random numbers 6c 6d of the cell 64,65
+5a 66 64
+40 66 66 fe b1 79 37 9e
+5a 67 65
+40 67 67 fe 77 ca eb 85
+57 6d 66 67
+45 00 00 fd 0f
+57 00 00 6d
+40 6d 00 fe 3d ae b2 c2
+45 00 00 fd 08
+5b 00 00
+59 6c 00 ff 80 33
+59 00 64 ff b8 3d          # a slow wave
+a8 00 65 ff 8f 3d 00
+ac 00 8f ff 2b 3c 00
+f0 11 00 00
+a8 6e 00 ff 4d 3e ff e6 3e
+59 6f 6c 6c                # a few towers, none on the square in the middle
+59 00 6f 6f
+59 6f 00 ff d0 3f
+59 00 64 64
+a8 00 65 65 00
+59 00 00 ff 75 3d
+5d 00 00 ff 80 3f
+a8 6e 00 6f 6e
+59 00 6c 6c                # and a jump on the beat
+59 00 00 81
+a8 6e 00 ff 80 3e 6e
+c3
+
+c0 63                      # surface
+11 54 70 13 ff 00 80       # which face
+11 57 70 70 ff 80 bf
+00 00 7d ff 80 3f
+54 18 00 70
+00 00 7d ff 40 40
+54 1a 00 72
+00 75 7d ff a0 40
+00 00 7d ff 00 40
+56 00 00 75
+54 19 00 ff 80 3f
+58 00 2e ff 00 3f
+08 64 00
+58 00 30 ff 00 3f
+08 65 00
+e8 ac
+5c 70 2e 64                # soft edges: bend the normal near them
+54 00 70 fe ff ff ff 7f
+5c 00 00 ff c0 3e
+5f 00 00 ff 00 00
+59 71 00 ff 40 41
+54 00 70 ff 00 80
+56 00 00 71
+58 18 18 00
+5c 70 30 65
+54 00 70 fe ff ff ff 7f
+5c 00 00 ff c0 3e
+5f 00 00 ff 00 00
+59 71 00 ff 40 41
+54 00 70 ff 00 80
+56 00 00 71
+58 1a 1a 00
+5c 00 2f 6e
+58 00 00 ff 4d 3d
+5f 00 00 ff 00 00
+59 00 00 ff 40 41
+58 19 19 00
+d0 00 18 18
+51 73 00
+11 5e 18 18 73
+00 7b 17 ff 80 40          # sphere
+13 5c 78 2e 82
+11 5e 78 78 85
+16 4a 18 7b 78 18
+28 1b ff b8 3e
+28 1c ff bd 3e
+28 1d ff d7 3e
+40 00 80 fe b1 79 37 9e    # which blocks light up on this beat
+57 00 00 6d
+40 00 00 fe 77 ca eb 85
+45 00 00 fd 08
+5b 00 00
+59 00 00 ff 80 33
+01 00 00 ff 61 3e
+54 00 00 81
+59 7c 00 ff 80 40
+01 00 6c ff 75 3d          # a few always glow
+54 00 00 ff 00 3f
+58 7c 7c 00
+56 7d 75 7b
+55 7c 7d 7c
+59 7d 6c ff 88 41          # hue from the cell, squared to keep it pure
+f0 11 00 7d
+a8 00 00 ff 00 3f ff 0d 3f
+59 00 00 00
+59 1e 00 7c
+58 00 7d ff ab 3e
+f0 11 00 00
+a8 00 00 ff cd 3e ff cd 3e
+59 00 00 00
+59 1f 00 7c
+58 00 7d ff 2b 3f
+f0 11 00 00
+a8 00 00 ff 00 3f ff 0d 3f
+59 00 00 00
+59 20 00 7c
+e8 ad
+55 22 7b 00
+28 f0 22
+11 28 f5 1b
+56 22 22 7b
+14 4a 1b 22 ff 73 3f 1b
+54 23 f0 ff a4 3d
+28 24 fd 00
+28 21 fd 00
+c3
+
+c0 73                      # night sky: a magenta horizon
+54 00 14 fe ff ff ff 7f
+5c 00 ff 80 3f 00
+59 00 00 00
+59 00 00 00
+59 73 00 00
+a8 1e 73 ff cd 3e ff 23 3c
+a8 1f 73 ff cd 3d ff a4 3c
+a8 20 73 ff b3 3e ff 8f 3d
+c3
+
+# ==== scene 4: the sign ====
+c0 44                      # setup
+5c 8f 0e fe 00 00 9c 44
+a8 99 8f ff ab 3b ff 80 be # phase of the colour wave
+a8 40 8f ff 1c 3c ff c0 bf # the camera drifts past, backing away
+a8 41 8f ff 6b 3a ff 66 3f
+ac 42 8f ff a4 3b ff 66 c0
+28 90 ff 00 00
+28 91 ff 00 3f
+28 92 ff 00 00
+e8 2c
+28 4c ff 23 3c
+28 4e ff 8a 3b
+ac 9b 8f ff e4 3b ff 80 3f # the two spheres come to rest
+5f 9b 9b ff 00 00
+59 00 8f fe ab aa 2a 3d
+28 9a 00
+08 00 00
+5c 9a 9a 00
+5c 00 ff 80 3f 9a
+59 00 00 9a
+59 00 00 9b
+a8 81 00 ff 00 40 ff b3 3e
+28 80 ff a0 bf
+28 82 ff 66 bf
+28 83 ff b3 3e
+59 00 8f fe ab aa 2a 3d
+58 00 00 ff 00 3f
+28 9a 00
+08 00 00
+5c 9a 9a 00
+5c 00 ff 80 3f 9a
+59 00 00 9a
+59 00 00 9b
+a8 85 00 ff 20 40 ff 9a 3e
+28 84 ff 8d 3f
+28 86 ff 33 bf
+28 87 ff 9a 3e
+28 9f fd 00
+28 f0 fd 00
+c3
+
+c0 ae                      # the sign at x 64, y 65: brightness 72, column 66
+a8 66 64 fe 55 55 85 41 ff 10 42
+5c 00 ff b1 3f 65
+59 67 00 fe 55 55 85 41
+0d 68 66 ff 00 00
+01 00 66 ff 90 42
+54 68 68 00
+0d 00 67 ff 00 00
+54 68 68 00
+01 00 67 ff 80 41
+54 68 68 00
+08 69 66                   # a round dot in every cell
+5c 6a 66 69
+5c 6a 6a ff 00 3f
+08 6b 67
+5c 00 67 6b
+5c 00 00 ff 00 3f
+59 00 00 00
+a8 00 6a 6a 00
+01 00 00 ff 48 3e
+54 68 68 00
+59 00 69 fe ab aa 2a 3e    # letter and column in the letter
+58 00 00 ff 23 3c
+08 6c 00
+ac 6d 6c ff c0 40 69
+59 00 6b ff 00 3e          # line and row
+08 6e 00
+ac 6f 6e ff 00 41 6b
+a8 70 6e ff 40 41 6c
+5f 00 70 ff 00 00
+5d 70 00 ff b8 41
+5a 71 70
+93 72 71 80 0c 40 00
+47 72 72 fd 03
+5a 00 6f
+3d 00 00 fd 00
+39 00 00 fd 07
+fe 72 72 00
+93 72 72 00 0d 40 00
+5a 00 6d
+45 00 72 00
+47 00 00 fd 1f
+4a 72 00 ff 80 3f ff 00 00
+5c 00 0e fe 00 00 9f 44    # one letter every eighth note from frame 1272
+59 00 00 fe ab aa 2a 3e
+5c 73 00 70
+0d 00 73 ff 00 00
+54 72 72 00
+0d 74 73 ff 80 bf          # cursor
+01 00 73 ff 00 00
+54 74 74 00
+01 00 6d ff a0 40
+54 74 74 00
+01 00 6f ff e0 40
+54 74 74 00
+54 00 74 ff 80 3f
+5f 72 72 00
+ac 00 73 ff 00 3f ff 80 3f # new letters flash
+5f 00 00 ff 00 00
+5d 00 00 ff 80 3f
+a8 00 00 ff 00 40 ff 80 3f
+59 72 72 00
+54 72 72 68
+c3
+
+c0 a9                      # the colour of column 66: pink to cyan, in a slow wave
+a8 00 66 ff e4 3b 99
+f0 11 00 00
+a8 7e 00 ff 00 3f ff 00 3f
+ac 79 7e ff 6b 3f ff 80 3f
+a8 7a 7e ff 19 3f ff cd 3d
+a8 7b 7e ff 00 3f ff 00 3f
+11 59 79 79 ff 60 40
+c3
+
+c0 af                      # floor, back wall, spheres
+28 16 ff 74 49
+28 17 ff 00 40
+57 00 11 ff 00 80
+5e 75 00 14
+0e 00 75 ff d1 38
+4a 16 00 75 16
+5c 00 ff cd 3f 12
+5e 75 00 15
+0e 76 75 ff d1 38
+01 00 75 16
+54 76 76 00
+4a 16 76 75 16
+4a 17 76 ff 40 40 17
+11 28 60 80
+28 63 83
+28 64 ff 80 40
+e8 15
+11 28 60 84
+28 63 87
+28 64 ff a0 40
+e8 15
+c3
+
+c0 3c                      # shadow rays do not see the sign
+e8 af
+c3
+
+c0 54                      # intersect
+e8 af
+57 00 12 ff 00 80
+5e 76 00 15
+0e 75 76 ff d1 38
+01 00 76 16
+54 75 75 00
+a8 64 13 76 10
+a8 65 14 76 11
+e8 ae
+28 7d 72
+0e 00 7d ff 00 00
+54 75 75 00
+4a 16 75 76 16
+4a 17 75 ff c0 40 17
+28 7c 66
+c3
+
+c0 64                      # surface
+10 28 18 ff 00 00
+00 78 17 ff 00 40
+54 19 78 ff 80 3f
+00 77 17 ff 40 40
+54 1a 77 ff 80 bf
+00 73 17 ff 80 40
+00 74 17 ff a0 40
+13 5c 70 2e 80
+11 5e 70 70 83
+16 4a 18 73 70 18
+13 5c 70 2e 84
+11 5e 70 70 87
+16 4a 18 74 70 18
+28 1b ff 8f 3e             # dark wet floor
+28 1c ff 8f 3e
+28 1d ff 9a 3e
+59 6b 2f ff c0 40          # brick wall
+08 6c 6b
+5c 6b 6b 6c
+59 6c 6c ff 00 3f
+a8 6d 2e ff 00 40 6c
+08 00 6d
+5c 6d 6d 00
+01 6b 6b ff 0f 3e
+01 00 6d ff 8f 3d
+56 6b 6b 00
+4a 6c 6b ff cd 3e ff 80 3f
+54 6c 6c 77
+59 6e 6c ff 40 3f
+4a 1b 77 6e 1b
+59 6e 6c ff 1a 3f
+4a 1c 77 6e 1c
+59 6e 6c ff 0d 3f
+4a 1d 77 6e 1d
+e8 ad
+28 7a 00
+e8 ad
+56 7a 7a 00
+54 f0 7a 78
+14 4a f5 74 ff 80 3f 1b
+56 22 73 74
+28 24 74
+56 22 22 f0
+14 4a 1b 22 ff 73 3f 1b
+54 23 f0 ff cd 3c
+56 f0 f0 74                # glass guides by itself too
+00 21 17 ff c0 40          # lit dots
+28 66 7c
+e8 a9
+11 59 79 79 7d
+12 54 1e 21 79
+12 55 1b 21 1b
+c3
+
+c0 74                      # sky: nearly black
+28 1e ff a4 3c
+28 1f ff cd 3c
+28 20 ff 4d 3d
+c3
+
+c0 84                      # light sample: a random point of the sign
+f0 10 3b 00
+5c 00 00 ff 00 3f
+59 64 00 ff 8a 40
+28 31 64
+f0 10 3b 00
+a8 65 00 ff 76 3f ff d8 3e
+28 32 65
+28 33 ff 00 00
+e8 ae
+28 78 72
+e8 a9
+13 5c 31 31 2e
+d0 35 31 31
+51 34 35
+11 5e 31 31 34
+54 00 33 fe ff ff ff 7f
+5e 00 00 35
+59 00 00 ff b0 40          # (four times stronger than it looks, or the room stays black)
+59 3b 00 78
+12 59 35 3b 79
+c3
+
+ff                         # 3622 end of the bytecode
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00    # 3623 pad to 3640
+
+# =====================================================================================
+# ==== 0x3640 the synthesizer (from synth.hex), 0x40b0 its caller, 0x4140 its notes ====
+# Addresses in the comments below are those of synth.hex:
+#   constants: file offset here = there + 0x35c0      code: here = there + 0x3520
+# Workspace 0xc000000 (zeros), finished sound 0xfb9b000: 3,072,000 stereo 16-bit samples
+# =====================================================================================
+# ---- constants at 080 ; [disp8 from rbx] ----
+00 00 00 00 00 00 80 3f 00 00 00 40 00 00 40 40    # [80] lanes 0 1 2 3
+00 00 80 40 00 00 a0 40 00 00 c0 40 00 00 e0 40    # 4 5 6 7
+db 0f c9 3f                # [a0] pi/2
+1d ef 38 36                # [a4] 1/9!
+01 0d 50 b9                # [a8] -1/7!
+89 88 08 3c                # [ac] 1/5!
+ab aa 2a be                # [b0] -1/3!
+01 0d d0 37                # [b4] 1/8!
+61 0b b6 ba                # [b8] -1/6!
+ab aa 2a 3d                # [bc] 1/4!
+00 00 00 bf                # [c0] -1/2
+00 00 80 3f                # [c4] 1
+00 00 00 41                # [c8] 8
+cd cc 0c 3f                # [cc] 0.55
+66 66 e6 3e                # [d0] 0.45
+00 80 22 44                # [d4] 650
+00 80 d4 44                # [d8] 1700
+39 8e e3 3a                # [dc] 1/576
+89 88 08 3a                # [e0] 1/1920
+0e 74 5a 38                # [e4] 1/19200
+b4 a2 91 38                # [e8] 1/14400
+f1 aa 74 37                # [ec] 0.7/48000
+f2 89 51 41                # [f0] 0.0012*48000/(2 pi 0.7) = 13.0961782
+9a 99 99 2e                # [f4] 0.3 / 2^32
+00 00 80 2f                # [f8] 1 / 2^32
+00 00 80 3e                # [fc] 0.25
+ae 47 61 3d                # [00] 0.055
+cd cc 4c 3d                # [04] 0.05
+58 39 34 3c                # [08] 0.011
+6f 12 03 3b                # [0c] 0.002
+9a 99 19 3f                # [10] 0.6
+f3 04 b5 3e                # [14] 1/sqrt 8
+89 88 88 3a                # [18] 1/960
+3e c3 2e 37                # [1c] 1/96000
+00 80 3b 4a                # [20] 3072000
+00 fe ff 46                # [24] 32767
+66 66 26 3f                # [28] 0.65
+33 33 b3 3e                # [2c] 0.35
+c0 a8 00 00                # [30] int 43200
+80 a2 00 00                # [34] int 41600
+60 09 00 00                # [38] int 2400
+80 bb 00 00                # [3c] int 48000
+28 00 00 00                # [40] int 40
+00 a0 0c 46                # [44] 9000
+00 00 80 bf                # [48] -1
+f6 ff ff ff                # [4c] int -10 (-5 cents * 2)
+0b 00 00 00                # [50] int 11 (5.5 cents * 2)
+f9 ff ff ff                # [54] int -7
+00 00 00 00 00 00 00 00
+11 0c 00 00 db 0d 00 00 a1 0f 00 00 ab 11 00 00    # [60] lines 3089 3547 4001 4523
+87 13 00 00 7d 15 00 00 77 17 00 00 79 19 00 00    # 4999 5501 6007 6521
+38 02 00 00 ec 05 00 00 ac 01 00 00 54 04 00 00    # 180 all-pass bytes, left 142 379 107 277 (x4)
+5c 02 00 00 84 05 00 00 c4 01 00 00 1c 04 00 00    # right 151 353 113 263 (x4)
+
+# ==== 240 sincos: ymm0 turns -> ymm2 = sin, ymm0 = cos ; uses ymm0-3 ====
+c4 e3 7d 08 c8 00          # vroundps ymm1,ymm0,0
+c5 fc 5c c1                # vsubps ymm0,ymm0,ymm1
+c4 e2 7d 18 53 a0          # ymm2 = pi/2
+c5 fc 59 c2                # ymm0 = quarter of the angle, within pi/4
+c5 fc 59 c8                # ymm1 = square
+c4 e2 7d 18 53 a4          # 1/9!
+c4 e2 7d 18 5b a8          # -1/7!
+c4 e2 75 a8 d3             # vfmadd213ps ymm2,ymm1,ymm3
+c4 e2 7d 18 5b ac          # 1/5!
+c4 e2 75 a8 d3
+c4 e2 7d 18 5b b0          # -1/3!
+c4 e2 75 a8 d3
+c5 ec 59 d1                # ymm2 *= square
+c4 e2 7d a8 d0             # ymm2 = ymm0*ymm2 + ymm0 = sin
+c4 e2 7d 18 43 b4          # 1/8!
+c4 e2 7d 18 5b b8          # -1/6!
+c4 e2 75 a8 c3             # vfmadd213ps ymm0,ymm1,ymm3
+c4 e2 7d 18 5b bc          # 1/4!
+c4 e2 75 a8 c3
+c4 e2 7d 18 5b c0          # -1/2
+c4 e2 75 a8 c3
+c4 e2 7d 18 5b c4          # 1
+c4 e2 75 a8 c3             # ymm0 = cos
+c5 ec 58 ca                # ymm1 = 2 sin          ; double the angle
+c4 e2 75 ac d3             # ymm2 = 1 - ymm1*ymm2 = cos
+c5 fc 59 c1                # ymm0 = 2 sin cos = sin
+c5 fc 58 c8                # ymm1 = 2 sin          ; and again
+c4 e2 75 ac c3             # ymm0 = cos
+c5 ec 59 d1                # ymm2 = sin
+c3
+cc cc cc cc cc cc cc cc cc cc cc
+
+# ==== 2e0 four all-passes: ymm0 = u, r11 = u ring, rdx = delays, rcx = ring index -> ymm0 ====
+be 04 00 00 00             # mov esi,4
+89 c8                      # 2e5 mov eax,ecx
+2b 02                      # sub eax,[rdx]
+25 ff 0f 00 00             # and eax,0xfff
+c4 c1 7c 10 8c 03 00 11 00 00    # ymm1 = v[n-D]  [r11+rax+0x1100]
+c5 f4 5c c8                # ymm1 -= u
+c4 c2 15 a8 0c 03          # ymm1 = 0.6*ymm1 + u[n-D]
+c4 c1 7c 11 8c 0b 00 11 00 00    # v[n] = ymm1
+c5 fc 28 c1                # ymm0 = ymm1
+49 81 c3 00 11 00 00       # add r11,0x1100
+48 83 c2 04                # add rdx,4
+ff ce                      # dec esi
+75 c6                      # jnz 2e5
+c3
+
+# ==== 320 synth ====
+53 55 41 54 41 55 41 56 41 57    # push rbx rbp r12 r13 r14 r15
+52                         # push rdx (output)
+49 89 f5                   # mov r13,rsi
+49 89 fc                   # mov r12,rdi
+48 8d 1d 68 fe ff ff       # 331 lea rbx,[0x4036c0] : the constants, closer than in synth.hex
+48 8d ae 80 00 00 00       # lea rbp,[rsi+0x80]
+c7 45 80 c0 9f 00 00       # mov dword [rbp-0x80],0x9fc0
+0f ae 55 80                # ldmxcsr: flush denormals
+# turns per sample for 1 Hz: left, right, plain
+db 43 4c                   # 34a fild -10
+da 73 38                   # fidiv 2400
+d9 f0 d9 e8 de c1          # 2^x
+da 73 3c                   # fidiv 48000
+dd 5d 88                   # rotL
+db 43 50                   # fild 11
+da 73 38
+d9 f0 d9 e8 de c1
+da 73 3c
+dd 5d 90                   # rotR
+d9 e8                      # fld1
+da 73 3c
+dd 5d f0                   # 1/48000
+# low-pass a = 1 - exp(-0.175 pi)
+d9 eb                      # fldpi
+da 4b 54                   # fimul -7
+da 73 40                   # fidiv 40
+d9 ea                      # fldl2e
+de c9                      # fmulp
+d9 f0                      # f2xm1
+d9 e0                      # fchs
+d9 5d 98                   # a
+# exp(-j/43200), j = 0..8
+31 c9                      # xor ecx,ecx
+89 4d 80                   # 38b mov [rbp-0x80],ecx
+db 45 80                   # fild j
+da 73 30                   # fidiv 43200
+d9 ea                      # fldl2e
+de c9
+d9 e0                      # fchs
+d9 f0 d9 e8 de c1          # 2^x
+d9 5c 8d a0                # fstp dword [rbp+rcx*4-0x60]
+ff c1
+83 f9 09
+75 e0                      # jnz 38b
+8b 45 c0                   # j = 8 moves to its own place
+89 45 9c
+# harmonics
+49 8d bd 00 10 00 00       # 3b1 lea rdi,[r13+0x1000]
+c1 e9 03                   # shr ecx,3 : 9 -> n = 1
+69 c1 b9 79 37 9e          # 3bb imul eax,ecx,0x9e3779b9 = frac(n g) * 2^32
+48 89 45 80                # mov [rbp-0x80],rax
+df 6d 80                   # fild qword
+d8 4b f4                   # * 0.3 / 2^32
+89 4d 80                   # mov [rbp-0x80],ecx
+da 4d 80                   # fimul n
+d9 fb                      # fsincos
+da 75 80                   # / n
+d9 1f                      # cos/n
+da 75 80                   # / n
+d9 5f 04                   # sin/n
+db 45 80                   # fild n
+d8 c8                      # square
+d8 c8                      # square
+d9 5f 08                   # n^4
+48 83 c7 10
+ff c1
+81 f9 00 02 00 00          # cmp ecx,512
+76 c5                      # jbe 3bb
+# delay lines
+49 8d bd 00 01 00 00       # 3f6 lea rdi,[r13+0x100]
+31 c9
+db 44 8b 60                # 3ff fild D_i
+da 73 34                   # fidiv 41600
+d9 e9                      # fldl2t
+de c9
+d9 e0
+d9 f0 d9 e8 de c1          # gain = 10^(-D/41600)
+d9 c0                      # fld st0
+d8 4b 28                   # * 0.65
+d9 1f
+d8 4b 2c                   # * 0.35
+d9 5f 04
+89 c8                      # left sign: bit 0 of i
+c1 e0 1f
+33 43 14                   # +-1/sqrt 8
+89 47 08
+89 c8                      # right sign: bit 1 of i
+d1 e8
+c1 e0 1f
+33 43 14
+89 47 0c
+48 83 c7 10
+ff c1
+83 f9 08
+75 bd                      # jnz 3ff
+
+# ---- notes: r14 = record, r15d = k ----
+45 31 ff                   # 442 xor r15d,r15d
+4d 8d 74 24 0c             # lea r14,[r12+12]
+e9 c9 03 00 00             # jmp 818
+cc
+41 8b 06                   # 450 mov eax,[r14] start
+41 8b 4e 04                # mov ecx,[r14+4] held
+3d 00 e0 2e 00             # cmp eax,3072000
+0f 83 af 03 00 00          # jae next 811
+41 83 7e 10 00             # cmp dword [r14+16],0
+ba 40 38 00 00             # mov edx,14400
+41 b8 00 4b 00 00          # mov r8d,19200 (a pad is silent after 0.4 s)
+41 0f 44 d0                # cmove edx,r8d
+48 01 ca                   # add rdx,rcx
+c4 e1 fa 2a c2             # vcvtsi2ss xmm0,xmm0,rdx
+c5 fa 11 45 e4             # end
+b9 00 e0 2e 00             # mov ecx,3072000
+29 c1                      # sub ecx,eax
+48 39 d1                   # cmp rcx,rdx
+48 0f 47 ca                # cmova rcx,rdx
+83 c1 07                   # add ecx,7
+c1 e9 03                   # shr ecx,3 : blocks of 8 samples
+c4 c1 7a 10 46 08          # 497 xmm0 = f0
+c5 fa 11 45 d8
+c4 c1 7a 10 4e 0c          # xmm1 = loud
+c5 fa 11 4d e0
+c5 f2 59 4b d8             # * 1700
+c5 fa 11 4d dc
+c5 fa 5a d0                # xmm2 = f0 as f64
+c5 fc 10 43 80             # index = lanes
+c5 fc 11 45 00
+c5 fc 10 45 a0             # exp = first eight
+c5 fc 11 45 20
+45 31 c9                   # xor r9d,r9d : i
+41 69 d7 b9 79 37 9e       # imul edx,r15d,0x9e3779b9
+c4 e1 fa 2a c2             # vcvtsi2ss xmm0,xmm0,rdx
+c5 fa 59 43 f8             # / 2^32
+c5 fa 11 45 e8             # frac(k g)
+41 83 7e 10 00             # 4e8 cmp dword [r14+16],0
+0f 85 5d 02 00 00          # jne bass 750
+
+# ---- pad ----
+c5 eb 59 45 88             # 4f3 xmm0 = f0*rotL
+c5 fb 11 45 c0
+c5 fb 5a c0
+c5 fa 11 45 d0
+c5 eb 59 45 90             # xmm0 = f0*rotR
+c5 fb 11 45 c8
+c5 fb 5a c0
+c5 fa 11 45 d4
+c5 fa 10 43 44             # 9000
+c5 fa 5e 45 d8             # / f0
+c5 7a 2c c0                # vcvttss2si r8d,xmm0 : harmonics
+b8 00 02 00 00             # at most 512
+41 39 c0                   # cmp r8d,eax
+44 0f 4f c0                # cmovg r8d,eax
+45 85 c0                   # test r8d,r8d
+0f 8e d5 02 00 00          # jle next 811
+41 8b 06                   # mov eax,[r14]
+49 8d bc 85 00 80 cb 00    # lea rdi,[r13+rax*4+0xcb8000]
+66 0f 1f 84 00 00 00 00 00
+# one block of 8 samples
+c4 e2 7d 18 43 ec          # 550 0.7/48000
+c4 e2 7d 18 4d e8          # frac(k g)
+c4 e2 75 98 45 00          # ymm0 = ymm0*index + ymm1
+e8 d9 fc ff ff             # call sincos
+c4 e2 7d 18 43 f0          # drift, in samples
+c4 e2 7d a8 53 80          # ymm2 = ymm0*ymm2 + lanes
+c5 fc 11 55 60
+c4 c1 f3 2a c9             # vcvtsi2sd xmm1,xmm1,r9
+c5 f3 59 4d c0             # * FL
+c4 e3 71 0b d9 00          # vroundsd xmm3,xmm1,xmm1,0
+c5 f3 5c cb                # keep the fraction
+c5 f3 5a c9                # vcvtsd2ss
+c4 e2 7d 18 c9             # vbroadcastss ymm1,xmm1
+c4 e2 7d 18 45 d0          # FL
+c4 e2 75 98 45 60          # turns
+e8 9a fc ff ff             # call sincos
+c5 fc 28 ea                # ymm5 = sin left
+c5 fc 28 e0                # ymm4 = cos left
+c4 c1 f3 2a c9             # the same for the right side
+c5 f3 59 4d c8
+c4 e3 71 0b d9 00
+c5 f3 5c cb
+c5 f3 5a c9
+c4 e2 7d 18 c9
+c4 e2 7d 18 45 d4
+c4 e2 75 98 45 60
+e8 64 fc ff ff             # call sincos
+c5 fc 28 fa                # ymm7 = sin right
+c5 fc 28 f0                # ymm6 = cos right
+c5 7c 10 7d 20             # 5e4 ymm15 = exp(-t/0.9)
+c4 41 04 59 f7             # ymm14 = exp(-t/0.45)
+c4 62 7d 18 55 dc          # ymm10 = 1700*loud
+c4 62 7d 18 5b d4          # ymm11 = 650
+c4 42 0d a8 d3             # ymm10 = cutoff
+c4 62 7d 18 5d d8          # ymm11 = f0
+c4 41 24 5e d2             # ymm10 = f0/cutoff
+c4 41 2c 59 d2
+c4 41 2c 59 d2             # ^4
+c4 62 7d 18 5b c4          # ymm11 = 1
+c5 fc 28 c5                # ymm0,1 = sin,cos of n*p left
+c5 fc 28 cc
+c5 fc 28 d7                # ymm2,3 = right
+c5 fc 28 de
+c4 41 3c 57 c0             # ymm8 = 0 sum left
+c4 41 34 57 c9             # ymm9 = 0 sum right
+49 8d b5 00 10 00 00       # lea rsi,[r13+0x1000]
+44 89 c0                   # mov eax,r8d
+66 90
+# one harmonic for 16 values
+c4 62 7d 18 76 08          # 640 ymm14 = n^4
+c4 42 2d a8 f3             # * ymm10 + 1
+c4 41 24 5e f6             # ymm14 = 1/ymm14
+c4 62 7d 18 26             # ymm12 = cos/n
+c4 62 7d 18 6e 04          # ymm13 = sin/n
+c4 41 1c 59 e6             # ymm12 *= ymm14
+c4 41 14 59 ee             # ymm13 *= ymm14
+c4 42 7d b8 c4             # ymm8 += ymm0*ymm12
+c4 42 75 b8 c5             # ymm8 += ymm1*ymm13
+c4 42 6d b8 cc             # ymm9 += ymm2*ymm12
+c4 42 65 b8 cd             # ymm9 += ymm3*ymm13
+c5 7c 59 fd                # ymm15 = s*sw          ; turn left by p
+c5 fc 59 c4                # s*cw
+c4 e2 75 b8 c5             # + c*sw
+c4 c2 5d aa cf             # c = c*cw - ymm15
+c5 6c 59 ff                # the same for the right side
+c5 ec 59 d6
+c4 e2 65 b8 d7
+c4 c2 4d aa df
+48 83 c6 10
+ff c8
+75 9b                      # jnz 640
+# envelope
+c5 fc 10 45 00             # 6a5 ymm0 = index
+c4 e2 7d 18 53 dc          # 1/576
+c5 ec 59 d0
+c4 c1 6c 5d d3             # attack
+c4 e2 7d 18 63 d0          # 0.45
+c4 e2 7d 18 6b cc          # 0.55
+c4 e2 55 98 65 20          # ymm4 = 0.45*exp + 0.55
+c5 ec 59 d4
+c4 e2 7d 18 5d e4          # end
+c5 e4 5c d8                # - index
+c4 e2 7d 18 63 e4          # / 19200
+c5 e4 59 dc
+c4 c1 64 5d db             # min 1
+c5 d4 57 ed
+c5 e4 5f dd                # max 0
+c5 e4 59 db                # squared
+c5 ec 59 d3
+c4 e2 7d 18 65 e0          # loud
+c5 ec 59 d4
+c4 62 6d a8 07             # 702 add to P left
+c5 7c 11 07
+c4 62 6d a8 8f 00 10 77 01 # and P right
+c5 7c 11 8f 00 10 77 01
+c4 e2 7d 18 4b c8          # 71c index += 8
+c5 fc 58 c1
+c5 fc 11 45 00
+c4 e2 7d 18 45 9c          # exp *= exp(-8/43200)
+c5 fc 59 45 20
+c5 fc 11 45 20
+49 83 c1 08                # add r9,8
+48 83 c7 20                # add rdi,32
+ff c9                      # dec ecx
+0f 85 05 fe ff ff          # jnz 550
+e9 c1 00 00 00             # jmp next 811
+
+# ---- bass ----
+c5 eb 59 45 f0             # 750 xmm0 = f0/48000
+c5 fb 11 45 c0
+c5 fb 5a c0
+c5 fa 11 45 d0
+41 8b 06                   # mov eax,[r14]
+49 8d bc 85 00 20 fe 02    # lea rdi,[r13+rax*4+0x2fe2000]
+66 90
+c4 c1 f3 2a c9             # 770 fraction of i*F, as above
+c5 f3 59 4d c0
+c4 e3 71 0b d9 00
+c5 f3 5c cb
+c5 f3 5a c9
+c4 e2 7d 18 c9
+c4 e2 7d 18 45 d0
+c4 e2 75 98 43 80          # + F*lanes
+e8 a2 fa ff ff             # call sincos
+c5 fc 10 45 00             # 79e index
+c4 e2 7d 18 4b c4          # 1
+c4 e2 7d 18 63 e0          # 1/1920
+c5 dc 59 e0
+c5 dc 5d e1                # attack
+c4 e2 7d 18 5d e4          # end
+c5 e4 5c d8
+c4 e2 7d 18 6b e8          # / 14400
+c5 e4 59 dd
+c5 e4 5d d9
+c5 d4 57 ed
+c5 e4 5f dd
+c5 e4 59 db                # release squared
+c5 dc 59 e3
+c4 e2 7d 18 5d e0          # loud
+c5 dc 59 e3
+c4 e2 5d a8 17             # add to B
+c5 fc 11 17
+c4 e2 7d 18 4b c8          # 7f2 index += 8
+c5 fc 58 c1
+c5 fc 11 45 00
+49 83 c1 08
+48 83 c7 20
+ff c9
+0f 85 5f ff ff ff          # jnz 770
+
+49 83 c6 14                # 811 next: add r14,20
+41 ff c7                   # inc r15d
+41 8b 44 24 08             # 818 mov eax,[r12+8] N
+ba 00 02 00 00             # at most 512
+39 d0
+0f 47 c2                   # cmova eax,edx
+41 39 c7                   # cmp r15d,eax
+0f 82 20 fc ff ff          # jb 450
+
+# ---- mix and room: r8 = 4n, rcx = small ring index, r9 = big ring index, r10 = W - 4E ----
+41 8b 04 24                # 830 mov eax,[r12] E
+ba 00 e0 2e 00             # at most 3072000: then only zeros are read
+39 d0
+0f 47 c2
+48 c1 e0 02                # shl rax,2
+4d 89 ea                   # mov r10,r13
+49 29 c2                   # sub r10,rax
+41 8b 44 24 04             # G
+89 45 e8
+4c 8b 24 24                # mov r12,[rsp] output
+4d 8d b5 00 00 01 00       # lea r14,[r13+0x10000]
+4d 8d bd 00 00 02 00       # lea r15,[r13+0x20000]
+45 31 c0                   # xor r8d,r8d
+31 c9                      # xor ecx,ecx
+45 31 c9                   # xor r9d,r9d
+c5 fc 10 43 80             # index = lanes
+c5 fc 11 45 00
+c4 41 00 57 ff             # xmm15 = low-pass state, both sides
+c4 62 79 18 75 98          # xmm14 = a
+c4 62 7d 18 6b 10          # ymm13 = 0.6
+66 0f 1f 84 00 00 00 00 00 66 90
+c4 81 7c 10 84 05 00 80 cb 00    # 890 P left
+c4 81 7c 10 8c 05 00 90 42 02    # P right
+c4 e2 7d 18 53 fc                # 0.25
+c4 82 6d b8 84 02 00 90 42 02    # + 0.25 * P right[n-E]
+c4 82 6d b8 8c 02 00 80 cb 00    # + 0.25 * P left[n-E]
+c4 81 7c 10 94 05 00 20 fe 02    # B
+c4 e2 7d 18 5b 04          # 0.05
+c5 e4 59 da
+c4 e2 7d 18 63 00          # 0.055
+c5 fc 28 eb
+c4 e2 5d b8 e8             # dry left
+c4 e2 5d b8 d9             # dry right
+c5 fc 11 6d 20
+c5 fc 11 5d 60
+c4 e2 7d 18 63 0c          # 0.002
+c5 ec 59 d4
+c4 e2 7d 18 63 08          # 0.011
+c4 e2 5d a8 c2             # send left
+c4 e2 5d a8 ca             # send right
+c4 c1 7c 11 04 0e          # to the rings
+c4 c1 7c 11 8c 0e 00 66 00 00
+8d 81 80 02 00 00          # 91a lea eax,[rcx+0x280] : 864 samples ago
+25 ff 0f 00 00
+31 d2
+49 8d 34 06                # lea rsi,[r14+rax]
+49 8d 3c 0e                # lea rdi,[r14+rcx]
+c5 fa 10 04 16             # 92f left
+c4 e3 79 21 84 16 00 66 00 00 10    # right in lane 1
+c4 c1 78 5c c7             # x - y
+c4 42 79 b8 fe             # y += a*(x - y)
+c5 7a 11 bc 17 00 11 00 00          # u0 left
+c4 63 79 17 bc 17 00 77 00 00 01    # u0 right
+83 c2 04
+83 fa 20
+75 ca                      # jnz 92f
+48 8d 93 80 00 00 00       # 965 lea rdx,[rbx+0x80] delays
+4d 8d 9e 00 11 00 00       # lea r11,[r14+0x1100]
+c4 c1 7c 10 04 0b
+e8 62 f9 ff ff             # call 2e0
+c5 7c 28 c0                # ymm8 = feed left
+4d 8d 9e 00 77 00 00       # lea r11,[r14+0x7700]
+c4 c1 7c 10 04 0b
+e8 4c f9 ff ff             # call 2e0
+c5 7c 28 c8                # ymm9 = feed right
+c4 41 2c 57 d2             # 998 ymm10 = sum of d
+c4 41 24 57 db             # ymm11 = room left
+c4 41 1c 57 e4             # ymm12 = room right
+49 8d b5 00 01 00 00       # lea rsi,[r13+0x100]
+49 8d bd 00 02 00 00       # lea rdi,[r13+0x200]
+4d 89 fb                   # mov r11,r15
+48 8d 53 60                # lea rdx,[rbx+0x60]
+8b 02                      # 9bc D_i
+c1 e0 02
+f7 d8
+44 01 c8                   # add eax,r9d
+25 ff 7f 00 00
+c4 c1 7c 10 04 03          # ymm0 = r_i
+83 e8 04
+25 ff 7f 00 00
+c4 c1 7c 10 0c 03          # ymm1 = r_i one sample earlier
+c4 e2 7d 18 16
+c5 ec 59 d0
+c4 e2 7d 18 5e 04
+c4 e2 65 b8 d1             # ymm2 = d_i
+c5 fc 11 17
+c5 2c 58 d2                # sum += d_i
+c4 e2 7d 18 5e 08
+c4 62 65 b8 d8             # room left
+c4 e2 7d 18 5e 0c
+c4 62 65 b8 e0             # room right
+48 83 c2 04
+48 83 c6 10
+48 83 c7 20
+49 81 c3 00 81 00 00       # add r11,0x8100
+40 84 ff                   # test dil,dil : ends at W+0x300
+75 93                      # jnz 9bc
+c4 e2 7d 18 5b fc          # a29 0.25
+c4 42 65 bc c2             # ymm8 = feed left - sum/4
+c4 42 65 bc ca             # ymm9 = feed right - sum/4
+49 8d b5 00 02 00 00       # lea rsi,[r13+0x200]
+4b 8d 3c 0f                # lea rdi,[r15+r9]
+c5 bc 58 06                # a44 even line
+c5 fc 11 07
+c5 b4 58 46 20             # odd line
+c5 fc 11 87 00 81 00 00
+48 81 c7 00 02 01 00       # add rdi,0x10200
+48 83 c6 40
+40 84 f6                   # test sil,sil : ends at W+0x300
+75 db                      # jnz a44
+c5 fc 10 45 00             # a69 index
+c4 e2 7d 18 4b c4          # 1
+c4 e2 7d 18 53 18          # 1/960
+c5 ec 59 d0
+c5 ec 5d d1                # fade in
+c4 e2 7d 18 5b 20          # 3072000
+c5 e4 5c d8
+c4 e2 7d 18 63 1c          # / 96000
+c5 e4 59 dc
+c5 e4 5d d9                # fade out
+c5 ec 59 d3
+c4 e2 7d 18 65 e8          # G
+c5 ec 59 d4
+c5 24 58 5d 20             # + dry
+c5 1c 58 65 60
+c5 a4 59 da                # ymm3 = left
+c5 9c 59 e2                # ymm4 = right
+c4 e2 7d 18 53 48          # -1
+c5 e4 5d d9
+c5 e4 5f da
+c5 dc 5d e1
+c5 dc 5f e2
+c4 e2 7d 18 53 24          # 32767
+c5 e4 59 da
+c5 dc 59 e2
+c5 fe 5b db                # vcvttps2dq
+c5 fe 5b e4
+c5 dd 72 f4 10             # vpslld ymm4,ymm4,16
+c4 e3 65 0e dc aa          # vpblendw: left low, right high
+c4 81 7c 11 1c 04          # [r12+r8]
+c4 e2 7d 18 4b c8          # af7 index += 8
+c5 fc 58 c1
+c5 fc 11 45 00
+85 c9                      # b06 ring start written? copy it past the end
+75 1f                      # jnz b29
+4c 89 f6                   # mov rsi,r14
+b8 0c 00 00 00
+c5 fc 10 06                # b12
+c5 fc 11 86 00 10 00 00
+48 81 c6 00 11 00 00
+ff c8
+75 e9                      # jnz b12
+45 85 c9                   # b29 test r9d,r9d
+75 1f                      # jnz b4d
+4c 89 fe                   # mov rsi,r15
+b8 08 00 00 00
+c5 fc 10 06                # b36
+c5 fc 11 86 00 80 00 00
+48 81 c6 00 81 00 00
+ff c8
+75 e9                      # jnz b36
+83 c1 20                   # b4d add ecx,32
+81 e1 ff 0f 00 00
+41 83 c1 20                # add r9d,32
+41 81 e1 ff 7f 00 00
+49 83 c0 20                # add r8,32
+49 81 f8 00 80 bb 00       # cmp r8,0xbb8000
+0f 85 1e fd ff ff          # jnz 890
+c5 f8 77                   # vzeroupper
+5a                         # pop rdx
+41 5f 41 5e 41 5d 41 5c 5d 5b    # pop r15 r14 r13 r12 rbp rbx
+c3                         # b80
+cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc    # 40a1 pad
+
+# ==== 0x40b0 make the sound; if bit 31 of step is set, also write the film in black and exit ====
+bf 40 41 40 00             # 40b0 mov edi,0x404140 notes
+be 00 00 00 0c             # 40b5 mov esi,0xc000000 workspace
+ba 00 b0 b9 0f             # 40ba mov edx,0xfb9b000 finished sound
+e8 7c f7 ff ff             # 40bf call synth 3840
+8b 0c 25 34 00 50 00       # 40c4 mov ecx,[step]
+0f ba f1 1f                # 40cb btr ecx,31
+72 01                      # 40cf jc 40d2
+c3                         # 40d1 pictures wanted
+41 89 cc                   # 40d2 mov r12d,ecx
+8b 1c 25 30 00 50 00       # 40d5 mov ebx,[start]
+48 81 fb 00 06 00 00       # 40dc cmp rbx,1536
+73 2a                      # 40e3 jae 410f
+be 00 00 00 01             # 40e5 mov esi,0x1000000 : memory nobody writes = black
+ba 00 a3 02 00             # 40ea mov edx,172800
+e8 24 00 00 00             # 40ef call 4118
+69 f3 40 1f 00 00          # 40f4 imul esi,ebx,8000
+81 c6 00 b0 b9 0f          # 40fa add esi,0xfb9b000
+ba 40 1f 00 00             # 4100 mov edx,8000
+e8 0e 00 00 00             # 4105 call 4118
+4c 01 e3                   # 410a add rbx,r12
+eb cd                      # 410d jmp 40dc
+31 ff                      # 410f xor edi,edi
+b8 e7 00 00 00             # 4111 exit_group(0)
+0f 05                      # 4116
+# ---- 4118 write edx bytes at rsi ----
+bf 01 00 00 00             # 4118 mov edi,1
+b8 01 00 00 00             # 411d write
+0f 05                      # 4122
+48 85 c0                   # 4124 test rax,rax
+7e 08                      # 4127 jle 4131
+48 01 c6                   # 4129 add rsi,rax
+29 c2                      # 412c sub edx,eax
+75 e8                      # 412e jnz 4118
+c3                         # 4130
+bf 01 00 00 00             # 4131 exit_group(1)
+b8 e7 00 00 00             # 4136
+0f 05                      # 413b
+cc cc cc                   # 413d
+
+# ==== 0x4140 the note list of drift.score (xxd -p of film/notes.bin) ====
+# u32 echo delay, f32 gain, u32 count; then per note u32 start, u32 held, f32 Hz, f32 loudness, u32 kind
+42a200009a99194050000000000000000a890200
+54d0a4420000003f0100000000000000b4390100
+54d0a443cdcc0c3f0000000000000000b4390100
+6affc343cdcc0c3f0000000000000000b4390100
+10f1f643cdcc0c3f0000000084440100b4390100
+54d0a4433d0ad73e0000000084440100b4390100
+6affc3433d0ad73e0000000084440100b4390100
+10f1f6433d0ad73e00000000098902000a890200
+13d002439a99193f010000000989020067730200
+54d0a4439a99193f000000000989020067730200
+6affc3439a99193f000000000989020067730200
+13d002449a99193f0000000013120500b1b00100
+00a7cf429a99193f01000000131205000f9b0100
+41909b4352b81e3f00000000131205000f9b0100
+6affc34352b81e3f00000000131205000f9b0100
+13d0024452b81e3f00000000c4c20600b1b00100
+41901b439a99193f01000000c4c206000f9b0100
+41909b43cdcc0c3f00000000c4c206000f9b0100
+6affc343cdcc0c3f00000000c4c206000f9b0100
+f614e943cdcc0c3f0000000033d10700cf810000
+17d512449a99993e00000000767308000a890200
+17d512436666263f010000007673080067730200
+17d592436666263f000000007673080067730200
+49ffb8436666263f000000007673080067730200
+f614e9436666263f0000000080fc0a00de1c0200
+10f1f6429a99193f0100000080fc0a003b070200
+17d59243cdcc0c3f0000000080fc0a003b070200
+49ffb843cdcc0c3f0000000080fc0a003b070200
+0000dc43cdcc0c3f0000000004410c0059d80000
+60970a440ad7a33e000000005d190d000a890200
+49ffb8426666263f010000005d190d0067730200
+60978a4352b81e3f000000005d190d0067730200
+49ffb84352b81e3f000000005d190d0067730200
+0000dc4352b81e3f0000000067a20f00b1b00100
+60970a436666263f0100000067a20f000f9b0100
+60978a43c3f5283f0000000067a20f000f9b0100
+379dae43c3f5283f0000000067a20f000f9b0100
+00a7cf43c3f5283f00000000185311000a890200
+60970a436666263f0100000018531100b4390100
+13d082433333333f0000000018531100b4390100
+54d0a4433333333f0000000018531100b4390100
+00a7cf433333333f000000009d971200b4390100
+13d082430000003f000000009d971200b4390100
+54d0a4430000003f000000009d971200b4390100
+00a7cf430000003f00000000e039130042a20000
+41901b440ad7a33e0000000022dc130036f50200
+0000dc423333333f0100000022dc130094df0200
+13d082437b142e3f0000000022dc130094df0200
+54d0a4437b142e3f0000000022dc130094df0200
+6affc3437b142e3f00000000a720150085440100
+10f1f6437b14ae3e0000000058d11600de1c0200
+379dae423333333f0100000058d116003b070200
+13d08243c3f5283f0000000058d116003b070200
+54d0a443c3f5283f0000000058d116003b070200
+0000dc43c3f5283f0000000036ee18000a890200
+f614e9426666263f0100000036ee180067730200
+17d5924352b81e3f0000000036ee180067730200
+379dae4352b81e3f0000000036ee180067730200
+0000dc4352b81e3f00000000d1681a0059d80000
+54d024440ad7a33e0000000040771b00b1b00100
+6affc3429a99193f0100000040771b000f9b0100
+17d59243e17a143f0000000040771b000f9b0100
+379dae43e17a143f0000000040771b000f9b0100
+f614e943e17a143f00000000f1271d000a890200
+49ffb8429a99193f01000000f1271d0067730200
+41909b43cdcc0c3f00000000f1271d0067730200
+379dae43cdcc0c3f00000000f1271d0067730200
+f614e943cdcc0c3f00000000fbb01f00de1c0200
+10f1f642cdcc0c3f01000000fbb01f003b070200
+41909b43b81e053f00000000fbb01f003b070200
+49ffb843b81e053f00000000fbb01f003b070200
+10f1f643b81e053f00000000d8cd210036f50200
+54d0a442cdcc0c3f01000000d8cd210094df0200
+54d0a4438fc2f53e00000000d8cd210094df0200
+49ffb8438fc2f53e00000000d8cd210094df0200
+10f1f6438fc2f53e000000000ec324004a070800
+54d0a4420000003f010000000ec324004a070800
+54d0a4436666e63e000000000ec324004a070800
+00a7cf436666e63e000000000ec324004a070800
+10f1f6436666e63e00000000c073260062610300
+41901b44b81e853e00000000

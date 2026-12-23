@@ -20,7 +20,7 @@ the agent.
 | `lint prog.hex` | Bugs found **without running**, like a type checker: rcx/r11 read after a syscall destroyed them, rax not reloaded between syscalls, `ret` with an unbalanced stack or from the entry point, misaligned `movaps`-style SSE access, stores into a read-only segment, syscall buffers outside mapped memory, branches out of the code. See [Static checks](#static-checks) |
 | `run prog.hex [--trace] [--stdin FILE]` | Exit status, or for a crash: the signal and what it usually means, the faulting instruction, its hex line, the fault address, the registers and the memory map. A timeout shows where the loop was stuck. `--trace` logs system calls; short text output is printed. With several files or a folder after `--stdin` it runs once per input, and `--task lisp` (or `calc`, `json`) shows the first lines that differ from the reference |
 | `score prog.hex --task cube` | PASS/FAIL (and TIGHT when within the task's tight size limit), per-frame scores against a reference renderer, and `frames.png` (the agent's frames, the reference and a coloured overlay). For `calc` and `json`: lines right per group, the first wrong lines with the expected answers, and each group's input and output files. For `render`: scenes right, and per scene the input, both pictures and a comparison PNG |
-| `film prog.hex --out DIR` | For the `film` task: runs the demo (`--start`, `--step` and `--frames` preview a part), checks the lighting card against a reference, and writes a contact sheet, frames, the sound and a spectrogram |
+| `film prog.hex --out DIR` | For the `film` task: runs the demo (`--start`, `--step` and `--frames` preview a part), checks the lighting card against a reference, and writes a contact sheet, frames, the sound and a spectrogram, and measures the sound (balance, stereo width, one-sample steps). `--sound` asks a program that supports it for sound alone |
 | `rank` | Scores every `attempts/<agent>/<task>[.variant].hex`, ranks passing programs by size and adds a pass-rate table for repeated runs; `--write LEADERBOARD.md` saves it |
 | `speed` | Times every passing program on the hidden inputs (CPU time, best of 5) and ranks them; `--task` picks one task, `--write SPEED.md` saves it |
 
@@ -82,6 +82,14 @@ matches a path-traced reference (95% of 10×10 blocks within ±8). Calibration
 a correct stand-in scores 100%; hard shadows from a point light 86–90%; no
 bounces, no gamma or white side walls about 45%.
 [experiments/film_video.py](experiments/film_video.py) turns a run into an MP4.
+
+The agents' soundtracks sounded cheap, mostly because of how they built their
+instruments. [experiments/SOUND.md](experiments/SOUND.md) describes the fix:
+piano notes measured from recordings, a synth recipe with checks, and original
+pieces for both. **drift** ([TASK.md](tasks/drift/TASK.md)) asks an agent to
+type that synth in machine code and compares its output with a reference sample
+by sample. The result was then built into Opus's film
+(`attempts/claude-opus-5.6/film.drift.hex`).
 
 **calc** is different from the picture tasks: the program reads input it has
 never seen, and the expected output is exact. `score` runs it on 200 public
