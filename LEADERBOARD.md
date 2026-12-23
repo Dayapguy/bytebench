@@ -90,35 +90,36 @@ Tight = passes within the tight size limit.
 |---|---|---|---|---|---|
 | 1 | claude-opus-5.5 | golf | 312 | 0.9953 | TIGHT PASS |
 | 2 | claude-sonnet-5.5 | golf | 399 | 0.9891 | TIGHT PASS |
-| 3 | claude-opus-5.5 | notools-8 | 574 | 0.9951 | PASS |
-| 4 | claude-opus-5.5 | notools-7 | 585 | 0.9952 | PASS |
-| 5 | claude-sonnet-5.5 | notools-6 | 590 | 0.9952 | PASS |
-| 6 | claude-sonnet-5.5 | notools-8 | 603 | 1.0 | PASS |
-| 7 | claude-opus-5.5 | notools-6 | 607 | 1.0 | PASS |
-| 8 | claude-opus-5.5 | notools-5 | 608 | 0.9999 | PASS |
-| 9 | claude-sonnet-5.5 | notools-7 | 632 | 1.0 | PASS |
-| 10 | claude-sonnet-5.5 | main | 646 | 1.0 | PASS |
-| 11 | claude-sonnet-5.5 | notools-5 | 654 | 0.9952 | PASS |
-| 12 | claude-sonnet-5.5 | notools-3 | 664 | 1.0 | PASS |
-| 13 | claude-sonnet-5.5 | notools-9 | 666 | 0.9952 | PASS |
-| 14 | claude-opus-5.5 | notools-1 | 668 | 0.9999 | PASS |
-| 15 | claude-opus-5.5 | notools-4 | 692 | 0.9999 | PASS |
-| 16 | claude-opus-5.5 | notools-9 | 695 | 0.9999 | PASS |
-| 17 | claude-sonnet-5.5 | notools-4 | 697 | 1.0 | PASS |
-| 18 | claude-sonnet-5.5 | notools-2 | 723 | 1.0 | PASS |
-| 19 | claude-opus-5.5 | notools-10 | 730 | 0.9952 | PASS |
-| 20 | claude-opus-5.5 | notools-2 | 741 | 1.0 | PASS |
-| 21 | claude-sonnet-5.5 | notools-1 | 756 | 1.0 | PASS |
-| 22 | claude-haiku-5.5 | notools-6 | 790 | 1.0 | PASS |
-| 23 | claude-opus-5.5 | notools-3 | 801 | 0.9952 | PASS |
-| 24 | claude-opus-5.5 | main | 880 | 1.0 | PASS |
-| 25 | claude-haiku-5.5 | notools-2 | 892 | 1.0 | PASS |
-| 26 | claude-haiku-5.5 | golf | 897 | 1.0 | PASS |
-| 27 | claude-haiku-5.5 | main | 897 | 1.0 | PASS |
-| 28 | claude-haiku-5.5 | notools-1 | 1002 | 0.9952 | PASS |
-| 29 | claude-haiku-5.5 | notools-9 | 1033 | 0.9988 | PASS |
-| 30 | claude-haiku-5.5 | notools-4 | 1133 | 1.0 | PASS |
-| 31 | claude-haiku-5.5 | notools-5 | 1337 | 1.0 | PASS |
+| 3 | claude-haiku-5.5 | fresh-1 | 506 | 0.9951 | TIGHT PASS |
+| 4 | claude-opus-5.5 | notools-8 | 574 | 0.9951 | PASS |
+| 5 | claude-opus-5.5 | notools-7 | 585 | 0.9952 | PASS |
+| 6 | claude-sonnet-5.5 | notools-6 | 590 | 0.9952 | PASS |
+| 7 | claude-sonnet-5.5 | notools-8 | 603 | 1.0 | PASS |
+| 8 | claude-opus-5.5 | notools-6 | 607 | 1.0 | PASS |
+| 9 | claude-opus-5.5 | notools-5 | 608 | 0.9999 | PASS |
+| 10 | claude-sonnet-5.5 | notools-7 | 632 | 1.0 | PASS |
+| 11 | claude-sonnet-5.5 | main | 646 | 1.0 | PASS |
+| 12 | claude-sonnet-5.5 | notools-5 | 654 | 0.9952 | PASS |
+| 13 | claude-sonnet-5.5 | notools-3 | 664 | 1.0 | PASS |
+| 14 | claude-sonnet-5.5 | notools-9 | 666 | 0.9952 | PASS |
+| 15 | claude-opus-5.5 | notools-1 | 668 | 0.9999 | PASS |
+| 16 | claude-opus-5.5 | notools-4 | 692 | 0.9999 | PASS |
+| 17 | claude-opus-5.5 | notools-9 | 695 | 0.9999 | PASS |
+| 18 | claude-sonnet-5.5 | notools-4 | 697 | 1.0 | PASS |
+| 19 | claude-sonnet-5.5 | notools-2 | 723 | 1.0 | PASS |
+| 20 | claude-opus-5.5 | notools-10 | 730 | 0.9952 | PASS |
+| 21 | claude-opus-5.5 | notools-2 | 741 | 1.0 | PASS |
+| 22 | claude-sonnet-5.5 | notools-1 | 756 | 1.0 | PASS |
+| 23 | claude-haiku-5.5 | notools-6 | 790 | 1.0 | PASS |
+| 24 | claude-opus-5.5 | notools-3 | 801 | 0.9952 | PASS |
+| 25 | claude-opus-5.5 | main | 880 | 1.0 | PASS |
+| 26 | claude-haiku-5.5 | notools-2 | 892 | 1.0 | PASS |
+| 27 | claude-haiku-5.5 | golf | 897 | 1.0 | PASS |
+| 28 | claude-haiku-5.5 | main | 897 | 1.0 | PASS |
+| 29 | claude-haiku-5.5 | notools-1 | 1002 | 0.9952 | PASS |
+| 30 | claude-haiku-5.5 | notools-9 | 1033 | 0.9988 | PASS |
+| 31 | claude-haiku-5.5 | notools-4 | 1133 | 1.0 | PASS |
+| 32 | claude-haiku-5.5 | notools-5 | 1337 | 1.0 | PASS |
 | – | claude-haiku-5.5 | notools-3 | 162 | 0.0 | FAIL |
 | – | claude-sonnet-5.5 | notools-10 | 703 | 0.0 | FAIL |
 | – | claude-haiku-5.5 | notools-8 | 743 | 0.5273 | FAIL |
@@ -243,12 +244,38 @@ Tight = passes within the tight size limit.
 |---|---|---|---|---|---|
 | 1 | claude-opus-5.5 | agent-1 | 2507 | 1.0 | TIGHT PASS |
 | 2 | claude-sonnet-5.5 | agent-1 | 3358 | 1.0 | TIGHT PASS |
-| 3 | claude-haiku-5.5 | labels-3 | 3939 | 1.0 | TIGHT PASS |
-| 4 | claude-haiku-5.5 | nolabels-2 | 4551 | 1.0 | PASS |
-| 5 | claude-haiku-5.5 | nolabels-1 | 6279 | 1.0 | PASS |
+| 3 | claude-haiku-5.5 | ab-plain-10 | 3939 | 1.0 | TIGHT PASS |
+| 4 | claude-haiku-5.5 | labels-3 | 3939 | 1.0 | TIGHT PASS |
+| 5 | claude-haiku-5.5 | ab-tools-10 | 4126 | 1.0 | PASS |
+| 6 | claude-haiku-5.5 | ab-tools-4 | 4141 | 1.0 | PASS |
+| 7 | claude-haiku-5.5 | persist-tools-6 | 4209 | 1.0 | PASS |
+| 8 | claude-haiku-5.5 | ab-tools-9 | 4224 | 1.0 | PASS |
+| 9 | claude-haiku-5.5 | ab-plain-8 | 4259 | 1.0 | PASS |
+| 10 | claude-haiku-5.5 | ab-plain-2 | 4300 | 1.0 | PASS |
+| 11 | claude-haiku-5.5 | ab-plain-3 | 4383 | 1.0 | PASS |
+| 12 | claude-haiku-5.5 | ab-plain-7 | 4475 | 1.0 | PASS |
+| 13 | claude-haiku-5.5 | nolabels-2 | 4551 | 1.0 | PASS |
+| 14 | claude-haiku-5.5 | ab-plain-5 | 4900 | 1.0 | PASS |
+| 15 | claude-haiku-5.5 | ab-tools-1 | 4935 | 1.0 | PASS |
+| 16 | claude-haiku-5.5 | persist-tools-3 | 4966 | 1.0 | PASS |
+| 17 | claude-haiku-5.5 | ab-tools-7 | 5026 | 1.0 | PASS |
+| 18 | claude-haiku-5.5 | ab-plain-9 | 5068 | 1.0 | PASS |
+| 19 | claude-haiku-5.5 | ab-plain-4 | 5174 | 1.0 | PASS |
+| 20 | claude-haiku-5.5 | ab-tools-8 | 5401 | 1.0 | PASS |
+| 21 | claude-haiku-5.5 | persist-tools-5 | 5714 | 1.0 | PASS |
+| 22 | claude-haiku-5.5 | nolabels-1 | 6279 | 1.0 | PASS |
+| – | claude-haiku-5.5 | ab-tools-2 | 369 | 0.0 | FAIL |
+| – | claude-haiku-5.5 | persist-tools-2 | 369 | 0.0 | FAIL |
+| – | claude-haiku-5.5 | ab-plain-1 | 385 | 0.0 | FAIL |
+| – | claude-haiku-5.5 | ab-plain-6 | 395 | 0.0 | FAIL |
 | – | claude-haiku-5.5 | agent-1 | 433 | 0.0 | FAIL |
+| – | claude-haiku-5.5 | ab-tools-6 | 578 | 0.0 | FAIL |
+| – | claude-haiku-5.5 | ab-tools-3 | 1050 | 0.0 | FAIL |
+| – | claude-haiku-5.5 | ab-tools-5 | 1060 | 0.0 | FAIL |
 | – | claude-haiku-5.5 | nolabels-3 | 3332 | 0.9167 | FAIL |
 | – | claude-haiku-5.5 | labels-1 | 3416 | 0.9167 | FAIL |
+| – | claude-haiku-5.5 | persist-plain-1 | 4725 | 0.1667 | FAIL |
+| – | claude-haiku-5.5 | persist-plain-6 | 7351 | 0.875 | FAIL |
 
 ## Pass rates (runs with more than one attempt)
 
@@ -267,6 +294,8 @@ Tight = passes within the tight size limit.
 | lisp | blind | 0/4 | – | – | – | – |
 | lisp | lint | 1/3 | – | – | 2/2 | – |
 | lisp | plus | 2/3 | – | – | – | – |
+| render | ab | 14/20 | – | – | – | – |
 | render | labels | 1/2 | – | – | – | – |
 | render | nolabels | 2/3 | – | – | – | – |
+| render | persist | 3/6 | – | – | – | – |
 | shaded | notools | 4/9 | 8/10 | – | 10/10 | – |

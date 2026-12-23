@@ -63,7 +63,7 @@ settings, the same prompt, and one "Continue." if it stopped without passing
 | Passed before any "Continue." | 6 | 6 |
 | Passing size | 4,126 to 5,401 bytes | 3,939 to 5,174 bytes |
 | Median time, passing runs | 41 minutes | 38 minutes |
-| Median output tokens, passing runs | 670,000 | 702,000 |
+| Median output tokens, passing runs | 508,000 | 450,000 |
 
 - **8 against 6 is well within chance** (Fisher's exact test, p = 0.63). This
   does not show the tools hurt; it gives no sign that they help.
@@ -75,10 +75,16 @@ settings, the same prompt, and one "Continue." if it stopped without passing
   forbade scripts that compute bytes. One plain run computed its
   floating-point constants the same way. Counting only runs without such
   scripts leaves 2 of 10 with tools and 7 of 10 plain; that cut was made after
-  seeing the results.
+  seeing the results, and where to draw it is a judgement. Three more runs (one
+  with tools, two plain) wrote scripts that only listed label addresses and did
+  the subtraction themselves; leaving those out too gives 1 and 5.
 - The plain side had no debugger or strace; this machine has neither.
-- Usage limits cut off 10 runs partway. Their sessions were resumed, and that
-  did not count as the one "Continue."
+- An earlier version gave 670,000 and 702,000 median tokens. That added up the
+  CLI's session totals, which already include the turns before them.
+- Usage limits cut off 10 runs partway. Their sessions were resumed with the
+  same word, "Continue.", and that did not count as the one above. So 8 of the
+  12 runs shown as passing before any "Continue." had been sent it once, in the
+  middle of their work.
 
 ## Keep telling it to continue
 
@@ -97,38 +103,74 @@ rule, so the figures cover all 20.
 - One run passed all 24 public scenes but only 21 hidden ones, so it counts as a
   failure.
 - The extra work was about 2 million output tokens, roughly 650,000 for each
-  run rescued, close to what a passing run costs from the start (table above).
+  run rescued, about 1.4 times the median passing run from the start (456,000).
 - By side, the totals became 9 of 10 with tools and 8 of 10 plain.
-- No script wrote any `render.hex`. One tools run wrote a script that listed the
-  address of each labelled line, to work out jumps by hand.
+- No script wrote any `render.hex`. One of the rescued tools runs broke the
+  rule in a smaller way: it wrote a script listing label addresses, and used
+  Python to get the bytes of pi, which are in its program.
 
 The same rule on `intro`, asking for 512 bytes or less starting from Haiku's
 790-byte program: a fresh process got to **506 bytes** at its first stop, with 3
-score runs in 15 minutes. An earlier attempt as a subagent, which could see
-memory notes, had stopped without changing a byte.
+score runs in 15 minutes. An earlier attempt as a subagent had stopped without
+changing a byte, after one reply that ran into the 128,000-token output limit.
+
+## Haiku runs out of reply before writing anything
+
+All 20 renderer runs had a reply that reached the 128,000-token maximum before a
+single byte of the program had been written. There were 21 such replies, 35% of
+all output tokens, and after 17 of them nothing was kept: the context did not
+grow.
+It is mostly a Haiku problem: on jobs given to both models, 3 of 13 Haiku agent
+runs hit the limit and 0 of 13 Sonnet runs.
+
+Two changes were then tried, 5 fresh runs each with the bytebench tools. A run
+was stopped at its first such reply, at 1 KB of program, or at 200,000 output
+tokens (fixed before it started; [experiments/captest.py](experiments/captest.py),
+2026-12-23).
+
+| | Runs reaching 1 KB with no reply at the limit |
+|---|---|
+| The 20 earlier runs | 0 of 20 |
+| Prompt says to work in small stages | **5 of 5** |
+| `--effort low` | 2 of 5 |
+
+- The added paragraph was: "Work in small stages. Do not work out the whole
+  program before you start writing. First write a few hundred bytes to
+  render.hex (headers and the first routine), run them, then add the next part.
+  Think only about the part you are about to write."
+- Staged runs took a median of 140,000 output tokens to reach 1 KB, against
+  258,000 for the 16 earlier runs that got there.
+- Low effort is not clearly different from the earlier runs (p = 0.10, against
+  p < 0.001 for stages, both compared with the 10 earlier tools runs), and some
+  of its replies still ran past 100,000 tokens.
+- This only measures the first 1 KB. Whether more runs pass, or the whole run
+  gets cheaper, has not been tested.
 
 ## Speed
 
 The fastest passing program of each model, CPU time over all hidden inputs, best
-of 5 runs (full list in [SPEED.md](SPEED.md)):
+of 7 runs, with the models' programs timed in turns (2026-12-23).
+[SPEED.md](SPEED.md) has a fuller list, but it was made before the runs of 22 and
+23 December.
 
 | Task | Opus 5.5 | Sonnet 5.5 | Haiku 5.5 |
 |---|---|---|---|
-| cube | 2.1 ms | 2.4 ms | 2.1 ms |
-| shaded | 16 ms | 11 ms | 37 ms |
-| intro | 26 ms | 80 ms | 86 ms |
-| calc | 21 ms | 22 ms | 22 ms |
-| json | – | 20 ms | 20 ms |
-| demo | 1.04 s | 0.91 s | 0.95 s |
-| lisp | – | 28 ms | 32 ms |
-| render | 177 ms | 138 ms | 1.08 s |
+| cube | 2.0 ms | 1.7 ms | 1.6 ms |
+| shaded | 18 ms | 7.9 ms | 41 ms |
+| intro | 26 ms | 85 ms | 85 ms |
+| calc | 15 ms | 13 ms | 15 ms |
+| json | – | 16 ms | 14 ms |
+| demo | 1.10 s | 0.96 s | 1.01 s |
+| lisp | – | 23 ms | 25 ms |
+| render | 175 ms | 137 ms | 301 ms |
 
 - cube, calc, json and lisp finish so fast that much of the time is process
   start-up, and small gaps move from one timing run to the next.
-- The large gap is on the renderer: Haiku's fastest takes about 8 times as long
-  as Sonnet's.
-- Golfing costs speed. Opus's 207-byte cube takes 20 ms against 2.1 ms for its
-  fastest, and its 291-byte shaded cube 106 ms against 16 ms.
+- The widest gaps are on the shaded cube, where Haiku's fastest takes about 5
+  times as long as Sonnet's, and the renderer, about twice. An earlier version
+  said 8 times on the renderer; the newer Haiku renderers are much faster.
+- Golfing costs speed. Opus's 207-byte cube takes 23 ms against 2.0 ms for its
+  fastest, and its 291-byte shaded cube 119 ms against 18 ms.
 
 ## A harder task: reclaiming memory
 
@@ -189,8 +231,8 @@ to judge; neither agent could hear its own music.
   their offsets this way.
 - The earlier agent runs were subagents of a working session, which can see
   that session's memory notes. One saw a note that Haiku gives up on `render`
-  and gave up within 90 seconds; its run was thrown away. The `intro` rerun
-  above is a second case where a fresh process did far better. **Treat earlier
-  results where an agent gave up or stopped early as unreliable.** The 20-run
-  comparison and what followed it used fresh processes.
+  and gave up within 90 seconds; its run was thrown away. Earlier results where
+  an agent gave up or stopped early may be affected by such notes or by the
+  output limit (above), and mostly I cannot tell which. The 20-run comparison
+  and what followed it used fresh processes.
 - Programs run with time, memory and file limits, not in a real sandbox.
