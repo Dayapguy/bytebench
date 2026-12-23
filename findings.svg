@@ -46,5 +46,5 @@
 <text x="16" y="350" fill="#191919">render</text>
 <circle cx="441.0" cy="339" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>render, Opus 5.5: 2,507 bytes</title></circle>
 <rect x="554.6" y="340.5" width="11" height="11" rx="1" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>render, Sonnet 5.5: 3,358 bytes</title></rect>
-<path d="M641.5 346L648.5 358.5H634.5Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>render, Haiku 5.5: 3,939 bytes</title></path>
+<path d="M610.7 346L617.7 358.5H603.7Z" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>render, Haiku 5.5: 3,719 bytes</title></path>
 </svg>

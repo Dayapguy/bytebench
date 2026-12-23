@@ -17,7 +17,7 @@ are in [README.md](README.md) and the full table in [LEADERBOARD.md](LEADERBOARD
 | json | – | 767 | 1,130 |
 | demo | 1,941 | 1,570 | 3,195 |
 | lisp | – | 2,222 | 3,973 |
-| render | 2,507 | 3,358 | 3,939 |
+| render | 2,507 | 3,358 | 3,719 |
 
 "–" means no passing run: Opus was not run on json or lisp. These are the
 smallest passing files from any way of running a task, and Opus and Sonnet had
@@ -47,6 +47,8 @@ care.
   "continue" message, 3 of its 6 runs passed. A larger test is below ("Keep
   telling it to continue").
 - **The tools as a whole did not beat a plain shell** (next section).
+- **Asking Haiku to work in small stages cut its token use on the renderer by
+  about a fifth** ("Staged work on the full renderer").
 
 ## Do the tools help? Haiku on the renderer, 20 runs
 
@@ -143,8 +145,35 @@ tokens (fixed before it started; [experiments/captest.py](experiments/captest.py
 - Low effort is not clearly different from the earlier runs (p = 0.10, against
   p < 0.001 for stages, both compared with the 10 earlier tools runs), and some
   of its replies still ran past 100,000 tokens.
-- This only measures the first 1 KB. Whether more runs pass, or the whole run
-  gets cheaper, has not been tested.
+- This only measures the first 1 KB. The next section runs whole programs.
+
+## Staged work on the full renderer
+
+10 more runs of Haiku on `render` (5 with the tools, 5 with a plain shell) had
+the staged-work paragraph and were otherwise set up like the first 20, with the
+same code and the same single "Continue."
+([experiments/rendertools.py](experiments/rendertools.py), 2026-12-23).
+
+| | First 20 runs | 10 staged runs |
+|---|---|---|
+| Passed the hidden scenes before any "Continue." | 12 of 20 | 9 of 10 |
+| Passed after at most one | 14 of 20 | 9 of 10 |
+| Output tokens per passing run, median | 456,000 | 367,000 |
+| All output tokens divided by passes | 546,000 | 420,000 |
+| Minutes per passing run, median | 38 | 35 |
+| Replies at the 128,000-token limit | 21 in 20 runs | 2 in 10 runs |
+
+- **The saving in tokens is unlikely to be chance:** passing runs averaged
+  384,000 against 466,000 (permutation test, p = 0.02).
+- **The higher pass rate may be chance** (Fisher's exact test, p = 0.37 after
+  one "Continue.", 0.20 before any).
+- The two batches ran one after the other rather than mixed together.
+- One staged run still reached the reply limit before writing anything.
+- Two runs with tools wrote scripts that printed jump offsets as bytes to type.
+  Counting only runs without such scripts gives 7 of 10, against 9 of 20 before.
+- The one failure passed all 24 public scenes and 23 hidden ones.
+- A usage limit cut off 2 runs, which were resumed with "Continue." as before.
+- The smallest, 3,719 bytes, is Haiku's smallest passing renderer so far.
 
 ## Speed
 

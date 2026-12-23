@@ -1,7 +1,7 @@
 """Do bytebench's tools help? A/B runs on the render task: bytebench tools vs a plain shell.
 
     python3 experiments/rendertools.py prepare ROOT ARM N      # ARM: tools | plain
-    python  experiments/rendertools.py run ROOT [JOBS [MAX]]   # on Windows: run every workspace
+    python  experiments/rendertools.py run ROOT [JOBS [MAX [stages]]]   # on Windows
     python3 experiments/rendertools.py collect ROOT [--copy]   # table; --copy saves into attempts/
 
 Run prepare and collect inside Linux or WSL, with the python3 the agents will
@@ -28,6 +28,12 @@ the number of runs per arm that pass the hidden scenes (all 24, at most
 Persistence follow-up, fixed before it started: MAX = 10 reopens every run that
 had not passed and keeps sending "Continue." until its public scenes pass, it
 has had 10 of them in all, or it has used 2 million output tokens.
+
+Staged-work test, fixed before it started: 10 fresh runs (5 tools, 5 plain) with
+the STAGES paragraph added to the prompt ("stages") and everything else as in
+the first 20 runs, including the one "Continue.". Compared with those 20:
+runs passing the hidden scenes, output tokens per passing run (median) and all
+output tokens divided by passes.
 """
 
 import compileall
@@ -257,6 +263,10 @@ Run Linux commands from Git Bash like this:
 
 Finish when every public scene passes, or when you cannot get further. Then report the size and how many scenes are right."""
 
+STAGES = ("Work in small stages. Do not work out the whole program before you start writing. "
+          "First write a few hundred bytes to render.hex (headers and the first routine), run "
+          "them, then add the next part. Think only about the part you are about to write.\n\n")
+
 DISTRO = os.environ.get("BYTEBENCH_WSL", "Ubuntu-26.04")
 
 
@@ -279,7 +289,7 @@ def _passes_public(work):
         return False
 
 
-def _turn(work, session, resume):
+def _turn(work, session, resume, extra=""):
     """One headless turn. Returns claude's JSON result."""
     keep = {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH"}
     env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") or k in keep}
@@ -289,7 +299,8 @@ def _turn(work, session, resume):
                "--disable-slash-commands", "--tools", tools, "--permission-mode", "acceptEdits",
                "--allowedTools", "Bash", "--output-format", "json"]
     command += ["--resume", session] if resume else ["--session-id", session]
-    prompt = "Continue." if resume else PROMPT.format(work=work, distro=DISTRO)
+    prompt = "Continue." if resume else PROMPT.format(work=work, distro=DISTRO).replace(
+        "Finish when", extra + "Finish when")
     try:
         out = subprocess.run(command, input=prompt, cwd=work, env=env, capture_output=True,
                              text=True, encoding="utf-8", errors="replace", timeout=3 * 3600)
@@ -313,7 +324,7 @@ def _finished(state, continues):
             or _spent(state) >= TOKEN_CAP)
 
 
-def run(root, jobs, continues=1):
+def run(root, jobs, continues=1, extra=""):
     records = os.path.abspath(root) + "-runs"
     os.makedirs(records, exist_ok=True)
     names = [n for n in os.listdir(root) if re.fullmatch(r"(tools|plain)-\d+", n)]
@@ -341,7 +352,7 @@ def run(root, jobs, continues=1):
         while not state["done"] and not stop.is_set():
             resume = bool(state["turns"] or cut)
             say(name, "continue" if state["turns"] else "resume cut-off turn" if resume else "start")
-            reply = _turn(work, state["session"], resume)
+            reply = _turn(work, state["session"], resume, extra)
             state["turns"].append(reply)
             if not reply.get("is_error"):
                 state["public"].append(_passes_public(work))
@@ -408,7 +419,8 @@ def collect(root, copy=False):
 if __name__ == "__main__":
     if sys.argv[1] == "run":
         run(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 6,
-            int(sys.argv[4]) if len(sys.argv) > 4 else 1)
+            int(sys.argv[4]) if len(sys.argv) > 4 else 1,
+            STAGES if sys.argv[5:] == ["stages"] else "")
     elif sys.argv[1] == "prepare":
         prepare(sys.argv[2], sys.argv[3], sys.argv[4])
     elif sys.argv[1] == "collect":

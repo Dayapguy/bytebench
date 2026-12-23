@@ -1354,5 +1354,65 @@
   "size": 4209,
   "tight": false,
   "mean_score": 1.0
+ },
+ "render:5ee6938d6cf5e0217032612c0e8489deef36fa2e068ae80f809c5725f8c0b3fc": {
+  "passed": true,
+  "size": 6178,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "render:2e50cafb7b90ba6caeba0e6a01441796f39a2dcf89f5188995061529ab84080b": {
+  "passed": true,
+  "size": 4771,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "render:fee846bc4edb66d6d3f6b2fe73d243c8444cc7b85418b04285625bf8e025b129": {
+  "passed": true,
+  "size": 4621,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "render:2ed2109e46bef08004056c84c5e00e687412f4e41f124ace704450280d3aed2c": {
+  "passed": true,
+  "size": 4437,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "render:7e5325dcf8daab0e50a7ff79a936e9002b5e25717218c9cf306e47ad73895dff": {
+  "passed": true,
+  "size": 4794,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "render:bc8fc33d2d9a23128de74d6500976f90bc02e86e057fc402f88ed621be915323": {
+  "passed": true,
+  "size": 4448,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "render:af82d770114d8134b62d296464d3c14006cb115cface37560b4d64d705c5c06f": {
+  "passed": true,
+  "size": 3719,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "render:4badaeb857fd86517010826f77d94ea915d61d7b3c8f7fd2f703669356795ea4": {
+  "passed": true,
+  "size": 4072,
+  "tight": true,
+  "mean_score": 1.0
+ },
+ "render:aa6beaa38caa369d34a01a8ddd871548a9a759d2178918a02697161627d5502d": {
+  "passed": true,
+  "size": 4842,
+  "tight": false,
+  "mean_score": 1.0
+ },
+ "render:7a5947288c2fff429e3327cb50adc8909d176afdbc032b65b252b5819143cbbd": {
+  "passed": false,
+  "size": 4000,
+  "tight": false,
+  "mean_score": 0.9583
  }
 }

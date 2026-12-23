@@ -244,26 +244,35 @@ Tight = passes within the tight size limit.
 |---|---|---|---|---|---|
 | 1 | claude-opus-5.5 | agent-1 | 2507 | 1.0 | TIGHT PASS |
 | 2 | claude-sonnet-5.5 | agent-1 | 3358 | 1.0 | TIGHT PASS |
-| 3 | claude-haiku-5.5 | ab-plain-10 | 3939 | 1.0 | TIGHT PASS |
-| 4 | claude-haiku-5.5 | labels-3 | 3939 | 1.0 | TIGHT PASS |
-| 5 | claude-haiku-5.5 | ab-tools-10 | 4126 | 1.0 | PASS |
-| 6 | claude-haiku-5.5 | ab-tools-4 | 4141 | 1.0 | PASS |
-| 7 | claude-haiku-5.5 | persist-tools-6 | 4209 | 1.0 | PASS |
-| 8 | claude-haiku-5.5 | ab-tools-9 | 4224 | 1.0 | PASS |
-| 9 | claude-haiku-5.5 | ab-plain-8 | 4259 | 1.0 | PASS |
-| 10 | claude-haiku-5.5 | ab-plain-2 | 4300 | 1.0 | PASS |
-| 11 | claude-haiku-5.5 | ab-plain-3 | 4383 | 1.0 | PASS |
-| 12 | claude-haiku-5.5 | ab-plain-7 | 4475 | 1.0 | PASS |
-| 13 | claude-haiku-5.5 | nolabels-2 | 4551 | 1.0 | PASS |
-| 14 | claude-haiku-5.5 | ab-plain-5 | 4900 | 1.0 | PASS |
-| 15 | claude-haiku-5.5 | ab-tools-1 | 4935 | 1.0 | PASS |
-| 16 | claude-haiku-5.5 | persist-tools-3 | 4966 | 1.0 | PASS |
-| 17 | claude-haiku-5.5 | ab-tools-7 | 5026 | 1.0 | PASS |
-| 18 | claude-haiku-5.5 | ab-plain-9 | 5068 | 1.0 | PASS |
-| 19 | claude-haiku-5.5 | ab-plain-4 | 5174 | 1.0 | PASS |
-| 20 | claude-haiku-5.5 | ab-tools-8 | 5401 | 1.0 | PASS |
-| 21 | claude-haiku-5.5 | persist-tools-5 | 5714 | 1.0 | PASS |
-| 22 | claude-haiku-5.5 | nolabels-1 | 6279 | 1.0 | PASS |
+| 3 | claude-haiku-5.5 | stages-tools-2 | 3719 | 1.0 | TIGHT PASS |
+| 4 | claude-haiku-5.5 | ab-plain-10 | 3939 | 1.0 | TIGHT PASS |
+| 5 | claude-haiku-5.5 | labels-3 | 3939 | 1.0 | TIGHT PASS |
+| 6 | claude-haiku-5.5 | stages-tools-3 | 4072 | 1.0 | TIGHT PASS |
+| 7 | claude-haiku-5.5 | ab-tools-10 | 4126 | 1.0 | PASS |
+| 8 | claude-haiku-5.5 | ab-tools-4 | 4141 | 1.0 | PASS |
+| 9 | claude-haiku-5.5 | persist-tools-6 | 4209 | 1.0 | PASS |
+| 10 | claude-haiku-5.5 | ab-tools-9 | 4224 | 1.0 | PASS |
+| 11 | claude-haiku-5.5 | ab-plain-8 | 4259 | 1.0 | PASS |
+| 12 | claude-haiku-5.5 | ab-plain-2 | 4300 | 1.0 | PASS |
+| 13 | claude-haiku-5.5 | ab-plain-3 | 4383 | 1.0 | PASS |
+| 14 | claude-haiku-5.5 | stages-plain-4 | 4437 | 1.0 | PASS |
+| 15 | claude-haiku-5.5 | stages-tools-1 | 4448 | 1.0 | PASS |
+| 16 | claude-haiku-5.5 | ab-plain-7 | 4475 | 1.0 | PASS |
+| 17 | claude-haiku-5.5 | nolabels-2 | 4551 | 1.0 | PASS |
+| 18 | claude-haiku-5.5 | stages-plain-3 | 4621 | 1.0 | PASS |
+| 19 | claude-haiku-5.5 | stages-plain-2 | 4771 | 1.0 | PASS |
+| 20 | claude-haiku-5.5 | stages-plain-5 | 4794 | 1.0 | PASS |
+| 21 | claude-haiku-5.5 | stages-tools-4 | 4842 | 1.0 | PASS |
+| 22 | claude-haiku-5.5 | ab-plain-5 | 4900 | 1.0 | PASS |
+| 23 | claude-haiku-5.5 | ab-tools-1 | 4935 | 1.0 | PASS |
+| 24 | claude-haiku-5.5 | persist-tools-3 | 4966 | 1.0 | PASS |
+| 25 | claude-haiku-5.5 | ab-tools-7 | 5026 | 1.0 | PASS |
+| 26 | claude-haiku-5.5 | ab-plain-9 | 5068 | 1.0 | PASS |
+| 27 | claude-haiku-5.5 | ab-plain-4 | 5174 | 1.0 | PASS |
+| 28 | claude-haiku-5.5 | ab-tools-8 | 5401 | 1.0 | PASS |
+| 29 | claude-haiku-5.5 | persist-tools-5 | 5714 | 1.0 | PASS |
+| 30 | claude-haiku-5.5 | stages-plain-1 | 6178 | 1.0 | PASS |
+| 31 | claude-haiku-5.5 | nolabels-1 | 6279 | 1.0 | PASS |
 | – | claude-haiku-5.5 | ab-tools-2 | 369 | 0.0 | FAIL |
 | – | claude-haiku-5.5 | persist-tools-2 | 369 | 0.0 | FAIL |
 | – | claude-haiku-5.5 | ab-plain-1 | 385 | 0.0 | FAIL |
@@ -274,6 +283,7 @@ Tight = passes within the tight size limit.
 | – | claude-haiku-5.5 | ab-tools-5 | 1060 | 0.0 | FAIL |
 | – | claude-haiku-5.5 | nolabels-3 | 3332 | 0.9167 | FAIL |
 | – | claude-haiku-5.5 | labels-1 | 3416 | 0.9167 | FAIL |
+| – | claude-haiku-5.5 | stages-tools-5 | 4000 | 0.9583 | FAIL |
 | – | claude-haiku-5.5 | persist-plain-1 | 4725 | 0.1667 | FAIL |
 | – | claude-haiku-5.5 | persist-plain-6 | 7351 | 0.875 | FAIL |
 
@@ -298,4 +308,5 @@ Tight = passes within the tight size limit.
 | render | labels | 1/2 | – | – | – | – |
 | render | nolabels | 2/3 | – | – | – | – |
 | render | persist | 3/6 | – | – | – | – |
+| render | stages | 9/10 | – | – | – | – |
 | shaded | notools | 4/9 | 8/10 | – | 10/10 | – |
