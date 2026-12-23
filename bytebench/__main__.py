@@ -77,7 +77,7 @@ def cmd_film(args):
             card = struct.unpack("<12f", handle.read(48))
     report = film.film(data, args.out, card=card, start=args.start, step=max(1, args.step),
                        frames=args.frames, timeout=args.timeout, raw_path=args.raw,
-                       sound_only=args.sound)
+                       sound_only=args.sound, scale=args.scale, video_path=args.video)
     print(film.describe(report))
     return 0 if report["passed"] else 1
 
@@ -519,8 +519,12 @@ def main(argv=None):
     p.add_argument("--step", type=int, default=1, help="ask for every STEP-th frame")
     p.add_argument("--frames", type=int, help="stop after this many frames")
     p.add_argument("--card", default="public", help="public, or a file of 12 float32")
-    p.add_argument("--timeout", type=float, default=600.0)
+    p.add_argument("--timeout", type=float,
+                   help="seconds (default: 600, times the square of --scale)")
     p.add_argument("--raw", help="also write the raw RGB video here")
+    p.add_argument("--video", help="encode an MP4 while the film runs (needs ffmpeg)")
+    p.add_argument("--scale", type=int, default=1, choices=(1, 2, 4, 6),
+                   help="frames are 320N x 180N; 4 is 1280x720")
     p.add_argument("--sound", action="store_true",
                    help="ask for sound only (top bit of step): fast, if the program supports it")
     p.set_defaults(func=cmd_film)

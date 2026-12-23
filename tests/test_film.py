@@ -96,6 +96,26 @@ class Film(unittest.TestCase):
         self.assertEqual((share, wrong), (1.0, []))
         self.assertLess(worst, 1.0)
 
+    def test_larger_frames(self):
+        big = SCRIPT.format(total=720, video=film.VIDEO * 16, extra=0).encode()
+        report = film.film(big, self.out, start=360, step=180, scale=4)
+        self.assertEqual((report["status"], report["chunks"], report["leftover"]),
+                         ("exited with status 0", 2, 0))
+        self.assertEqual(report["limit"], 16 * film.TIME_LIMIT)
+        with open(os.path.join(self.out, "frame-0360.png"), "rb") as handle:
+            self.assertEqual(struct.unpack(">2I", handle.read(24)[16:]), (1280, 720))
+
+    def test_the_card_is_checked_at_any_size(self):
+        reference = film.card_reference("public")
+        across = film.WIDTH // film.CARD_BLOCK
+        frame = bytearray()
+        for y in range(film.HEIGHT * 4):
+            for x in range(film.WIDTH * 4):
+                block = reference[(y // 40) * across + x // 40]
+                frame += bytes(int(round(v)) for v in block)
+        share, wrong, _ = film.score_card(bytes(frame), reference, 4)
+        self.assertEqual((share, wrong), (1.0, []))
+
     def test_a_program_that_writes_nothing(self):
         data = hexfile.load(os.path.join(HERE, "..", "examples", "exit0.hex"))[0]
         report = film.film(data, self.out)

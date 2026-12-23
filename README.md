@@ -89,7 +89,10 @@ piano notes measured from recordings, a synth recipe with checks, and original
 pieces for both. **drift** ([TASK.md](tasks/drift/TASK.md)) asks an agent to
 type that synth in machine code and compares its output with a reference sample
 by sample. The result was then built into Opus's film
-(`attempts/claude-opus-5.6/film.drift.hex`).
+(`attempts/claude-opus-5.6/film.drift.hex`). The same film at
+1280x720 is `attempts/claude-opus-5.6/film.720.hex`:
+`film ... --scale 4 --video out.mp4` runs it (about 70 minutes on 8 cores) and
+needs ffmpeg.
 
 **calc** is different from the picture tasks: the program reads input it has
 never seen, and the expected output is exact. `score` runs it on 200 public

@@ -2,7 +2,8 @@
 
 Format and rules: tasks/film/TASK.md. The program reads 56 bytes (the lighting
 card's parameters, a start frame and a step) and writes 320x180 RGB frames, each
-followed by its 2,000 stereo samples. Only the card (frame 0) is checked against
+followed by its 2,000 stereo samples. With `scale` N the frames are 320N x 180N
+(4 gives 1280x720). Only the card (frame 0) is checked against
 a reference; the rest is for a person to judge, so `film` reports what it can
 measure and draws pictures and a spectrogram to look at.
 """
@@ -12,6 +13,7 @@ import json
 import math
 import os
 import resource
+import shutil
 import signal
 import struct
 import subprocess
@@ -48,15 +50,16 @@ def stdin_bytes(card, start=0, step=1):
     return struct.pack("<12f2I", *card, start, step)
 
 
-def block_means(frame):
-    """Average red, green and blue of each 10x10 block, row by row."""
+def block_means(frame, scale=1):
+    """Average red, green and blue of each block, row by row: 10x10 pixels at
+    320x180, and the same area of the picture at larger scales."""
     out = []
-    size = CARD_BLOCK
-    for by in range(HEIGHT // size):
-        for bx in range(WIDTH // size):
+    size, width = CARD_BLOCK * scale, WIDTH * scale
+    for by in range(HEIGHT // CARD_BLOCK):
+        for bx in range(WIDTH // CARD_BLOCK):
             total = [0, 0, 0]
             for y in range(by * size, (by + 1) * size):
-                at = (y * WIDTH + bx * size) * 3
+                at = (y * width + bx * size) * 3
                 row = frame[at:at + size * 3]
                 for channel in range(3):
                     total[channel] += sum(row[channel::3])
@@ -73,10 +76,10 @@ def card_reference(name):
         return None
 
 
-def score_card(frame, reference):
+def score_card(frame, reference, scale=1):
     """(share of blocks right, indices of the wrong ones, worst difference)."""
     wrong, worst = [], 0.0
-    for index, (got, want) in enumerate(zip(block_means(frame), reference)):
+    for index, (got, want) in enumerate(zip(block_means(frame, scale), reference)):
         difference = max(abs(g - w) for g, w in zip(got, want))
         worst = max(worst, difference)
         if difference > CARD_TOLERANCE:
@@ -88,12 +91,12 @@ def _rows(frame, width=WIDTH):
     return [frame[at:at + width * 3] for at in range(0, len(frame), width * 3)]
 
 
-def _shrink(frame, factor=2):
+def _shrink(frame, factor=2, width=WIDTH):
     """Every factor-th pixel of every factor-th row."""
     out = []
-    for y in range(0, HEIGHT, factor):
-        row = frame[y * WIDTH * 3:(y + 1) * WIDTH * 3]
-        line = bytearray(WIDTH // factor * 3)
+    for y in range(0, len(frame) // (width * 3), factor):
+        row = frame[y * width * 3:(y + 1) * width * 3]
+        line = bytearray(width // factor * 3)
         for channel in range(3):
             line[channel::3] = row[channel::3 * factor]
         out.append(bytes(line))
@@ -140,8 +143,9 @@ def sheet(path, thumbs, columns=6):
 class _Stream:
     """Cuts the program's output into chunks and keeps what the report needs."""
 
-    def __init__(self, start, step, raw):
+    def __init__(self, start, step, raw, scale=1):
         self.start, self.step, self.raw = start, step, raw
+        self.video = VIDEO * scale * scale
         self.keep_every = 1             # doubles whenever more than 36 frames are held
         self.pending = bytearray()
         self.chunks = self.bytes = 0
@@ -155,9 +159,10 @@ class _Stream:
     def feed(self, block):
         self.bytes += len(block)
         self.pending += block
-        while len(self.pending) >= CHUNK:
-            chunk = bytes(self.pending[:CHUNK])
-            del self.pending[:CHUNK]
+        size = self.video + AUDIO
+        while len(self.pending) >= size:
+            chunk = bytes(self.pending[:size])
+            del self.pending[:size]
             self._chunk(chunk)
 
     def _chunk(self, chunk):
@@ -166,7 +171,7 @@ class _Stream:
         self.chunks += 1
         if self.chunks > MAX_FRAMES:
             return
-        video = chunk[:VIDEO]
+        video = chunk[:self.video]
         if index == 0:
             self.first_frame = video
         sample = video[::97]
@@ -175,7 +180,7 @@ class _Stream:
                     if self.previous else 0.0)
         self.previous = sample
         sound = array.array("h")
-        sound.frombytes(chunk[VIDEO:])
+        sound.frombytes(chunk[self.video:])
         self.audio.extend(sound)
         rms = math.sqrt(sum(v * v for v in sound) / len(sound))
         peak = max(max(sound), -min(sound))
@@ -276,9 +281,50 @@ def execute(data, stdin, timeout, stream, max_chunks=None):
     return f"exited with status {code}", code == 0, wall, errors_text
 
 
-def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=TIME_LIMIT,
-         raw_path=None, sound_only=False):
+class _Encoder:
+    """Frames go straight into ffmpeg, so a film needs no raw file (720p is 4 GB)."""
+
+    def __init__(self, target, scale):
+        self.ffmpeg = os.environ.get("BYTEBENCH_FFMPEG") or shutil.which("ffmpeg")
+        if not self.ffmpeg:
+            raise SystemExit("--video needs ffmpeg on PATH, or its path in BYTEBENCH_FFMPEG")
+        self.target, self.silent = target, target + ".silent.mp4"
+        # shown at 1280x720 or larger; small frames are enlarged without smoothing
+        enlarge = ["-vf", f"scale=1280:720:flags=neighbor"] if scale < 4 else []
+        self.process = subprocess.Popen(
+            [self.ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+             "-s", f"{WIDTH * scale}x{HEIGHT * scale}", "-r", str(FPS), "-i", "pipe:0",
+             *enlarge, "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+             self._path(self.silent)], stdin=subprocess.PIPE)
+
+    def _path(self, path):
+        """A Windows ffmpeg started from WSL needs Windows paths."""
+        if not self.ffmpeg.lower().endswith(".exe") or os.name == "nt":
+            return path
+        return subprocess.run(["wslpath", "-w", os.path.abspath(path)], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def write(self, frame):
+        self.process.stdin.write(frame)
+
+    def close(self, audio_path=None):
+        self.process.stdin.close()
+        if self.process.wait():
+            raise SystemExit("ffmpeg failed while encoding the frames")
+        if audio_path:
+            subprocess.run([self.ffmpeg, "-y", "-loglevel", "error",
+                            "-i", self._path(self.silent), "-i", self._path(audio_path),
+                            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                            "-movflags", "+faststart", self._path(self.target)], check=True)
+            os.unlink(self.silent)
+
+
+def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=None,
+         raw_path=None, sound_only=False, scale=1, video_path=None):
     """Run the film and write pictures and sound into outdir. Returns the report."""
+    limit = TIME_LIMIT * scale * scale
+    timeout = limit if timeout is None else timeout
+    width, height = WIDTH * scale, HEIGHT * scale
     os.makedirs(outdir, exist_ok=True)
     for name in os.listdir(outdir):
         if name.startswith("frame-") and name.endswith(".png"):
@@ -287,28 +333,34 @@ def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=TIME
     stdin = stdin_bytes(values, start, step | (SOUND_ONLY if sound_only else 0))
     with open(os.path.join(outdir, "card.bin"), "wb") as handle:
         handle.write(stdin)
-    raw = open(raw_path, "wb") if raw_path else None
-    stream = _Stream(start, step, raw)
+    encoder = _Encoder(video_path, scale) if video_path else None
+    raw = encoder or (open(raw_path, "wb") if raw_path else None)
+    stream = _Stream(start, step, raw, scale)
     try:
         status, ok, wall, errors = execute(data, stdin, timeout, stream, max_chunks=frames)
     finally:
-        if raw:
+        if raw and not encoder:
             raw.close()
 
     report = {"status": status, "ok": ok, "wall": wall, "bytes": stream.bytes,
               "chunks": stream.chunks, "leftover": len(stream.pending), "size": len(data),
               "stderr": errors, "start": start, "step": step, "stats": stream.stats,
-              "card": None, "passed": False, "sound": None, "sound_only": sound_only}
+              "card": None, "passed": False, "sound": None, "sound_only": sound_only,
+              "limit": limit}
     reference = card_reference(card) if isinstance(card, str) else None
     if start == 0 and stream.first_frame and reference and not sound_only:
-        share, wrong, worst = score_card(stream.first_frame, reference)
+        share, wrong, worst = score_card(stream.first_frame, reference, scale)
         report["card"] = {"share": share, "wrong": len(wrong), "worst": worst,
                           "passed": share >= CARD_PASS}
-        card_picture(os.path.join(outdir, "card.png"), stream.first_frame, reference, wrong)
+        small = stream.first_frame if scale == 1 else b"".join(
+            _shrink(stream.first_frame, scale, width))
+        card_picture(os.path.join(outdir, "card.png"), small, reference, wrong)
     if stream.kept and not sound_only:
         for _, number, video in stream.kept:
-            png(os.path.join(outdir, f"frame-{number:04d}.png"), WIDTH, HEIGHT, _rows(video))
-        sheet(os.path.join(outdir, "sheet.png"), [_shrink(video) for _, _, video in stream.kept])
+            png(os.path.join(outdir, f"frame-{number:04d}.png"), width, height,
+                _rows(video, width))
+        sheet(os.path.join(outdir, "sheet.png"),
+              [_shrink(video, 2 * scale, width) for _, _, video in stream.kept])
         report["thumbs"] = [number for _, number, _ in stream.kept]
     if stream.audio:
         with wave.open(os.path.join(outdir, "audio.wav"), "wb") as handle:
@@ -320,6 +372,8 @@ def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=TIME
             report["sound"], picture = audio_tools.analyse(stream.audio)
             if picture:
                 audio_tools.draw(os.path.join(outdir, "spectrogram.png"), picture)
+    if encoder:
+        encoder.close(os.path.join(outdir, "audio.wav") if stream.audio else None)
 
     full = start == 0 and step == 1 and frames is None and not sound_only
     problems = []
@@ -329,7 +383,7 @@ def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=TIME
         problems.append(f"the file is {len(data)} bytes, over {SIZE_LIMIT}")
     if stream.pending:
         problems.append(f"{len(stream.pending)} bytes left over after the last whole chunk "
-                        f"({CHUNK} bytes each)")
+                        f"({stream.video + AUDIO} bytes each)")
     if full:
         if not MIN_FRAMES <= stream.chunks <= MAX_FRAMES:
             problems.append(f"{stream.chunks} frames; a film is {MIN_FRAMES} to {MAX_FRAMES}")
@@ -352,7 +406,7 @@ def describe(report):
     if report["chunks"] and not report["sound_only"]:
         per = report["wall"] / report["chunks"]
         lines.append(f"about {per * 1000:.0f} ms a frame: a 60 s film (1440 frames) would take "
-                     f"{per * 1440:.0f} s of the {TIME_LIMIT:.0f} s allowed (start-up included)")
+                     f"{per * 1440:.0f} s of the {report['limit']:.0f} s allowed (start-up included)")
     card = report["card"]
     if card:
         lines.append(f"card: {card['share']:.1%} of blocks right ({card['wrong']} wrong, worst "
