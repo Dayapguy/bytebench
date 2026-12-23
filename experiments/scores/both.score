@@ -1,0 +1,55 @@
+# Lamp. Piano over a quiet synth, about 64 s. Original.
+
+tempo 0 60
+tempo 30 57
+tempo 46 62
+tempo 54 54
+
+0    pad   0.30 7.8  F3 C4 E4
+0    bass  0.40 8    D2
+1    piano 0.45 3    A4
+4    piano 0.55 2    E5
+6    piano 0.50 2    D5
+
+8    pad   0.32 6.8  F3 Bb3 E4
+8    bass  0.40 7    Gb2
+9.5  piano 0.55 2.5  C5
+12   piano 0.45 3    Bb4
+
+15   pad   0.34 6.8  F3 Bb3 D4
+15   bass  0.45 7    Bb2
+15   piano 0.36 6    Bb2 F3
+16   piano 0.58 2    D5
+18   piano 0.60 1    F5
+19   piano 0.56 3    E5
+
+22   pad   0.36 7.8  E3 A3 D4
+22   bass  0.45 8    A2
+23   piano 0.55 2    B4
+25   piano 0.50 1    A4
+26   piano 0.45 4    E4
+
+30   pad   0.38 6.8  Eb3 Ab3 Db4
+30   bass  0.45 7    F2
+30   piano 0.36 7    F2 C3
+31   piano 0.58 3    Ab4
+34   piano 0.60 1.5  C5
+35.5 piano 0.56 1.5  Db5
+
+37   pad   0.38 8.8  Db3 Ab3 C4 F4
+37   bass  0.45 9    Db2
+38   piano 0.66 3    Eb5
+41   piano 0.55 1    C5
+42   piano 0.52 4    Ab4
+
+46   pad   0.34 7.8  C3 G3 Bb3 Eb4
+46   bass  0.40 8    C2
+47   piano 0.55 2    G4
+49   piano 0.55 1    Bb4
+50   piano 0.58 4    D5
+
+54   pad   0.30 10   F3 A3 C4 E4
+54   bass  0.40 10   F2
+55   piano 0.36 9    F2 C3
+56   piano 0.48 3    G4
+59   piano 0.45 5    A4
