@@ -4,20 +4,22 @@ The film runner is fed by small scripts that stand for programs. The renderer
 itself is calibrated with tests/film_standin.rs (experiments/film_calibrate.py).
 """
 
+import math
 import os
+import random
 import struct
 import tempfile
 import unittest
 import wave
 
-from bytebench import film, hexfile
+from bytebench import film, hexfile, sound
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 SCRIPT = """#!/usr/bin/python3
 import struct, sys
 values = struct.unpack("<12f2I", sys.stdin.buffer.read(56))
-start, step = values[12], values[13]
+start, step = values[12], values[13] & 0x7fffffff
 for frame in range(start, {total}, step):
     sys.stdout.buffer.write(bytes([frame % 256]) * {video})
     sys.stdout.buffer.write(struct.pack("<h", 1000) * 4000)
@@ -45,10 +47,30 @@ class Film(unittest.TestCase):
         self.assertEqual(report["thumbs"], [700, 705, 710, 715])
         self.assertIsNone(report["card"])
         self.assertFalse(report["passed"])
-        for name in ("sheet.png", "frame-0700.png", "audio.wav", "spectrogram.png", "card.bin"):
+        for name in ("sheet.png", "frame-0700.png", "audio.wav", "card.bin"):
             self.assertTrue(os.path.exists(os.path.join(self.out, name)), name)
         with wave.open(os.path.join(self.out, "audio.wav")) as sound:
             self.assertEqual((sound.getnchannels(), sound.getnframes()), (2, 4 * 2000))
+
+    def test_sound_only_sets_the_top_bit_and_measures_the_sound(self):
+        report = film.film(script(), self.out, start=24, frames=12, sound_only=True)
+        with open(os.path.join(self.out, "card.bin"), "rb") as handle:
+            self.assertEqual(struct.unpack("<2I", handle.read()[48:]), (24, 1 | film.SOUND_ONLY))
+        self.assertTrue(report["ok"], report["status"])
+        self.assertAlmostEqual(report["sound"]["seconds"], 0.5)
+        self.assertEqual(report["sound"]["clicks"], [])
+        self.assertIn("a sound-only run", report["problems"])
+        self.assertFalse(os.path.exists(os.path.join(self.out, "sheet.png")))
+        self.assertTrue(os.path.exists(os.path.join(self.out, "spectrogram.png")))
+
+    def test_a_note_cut_off_is_a_step_and_noise_is_not(self):
+        rate = 48_000
+        tone = [6000 * math.sin(2 * math.pi * 200 * i / rate) for i in range(rate)]
+        self.assertEqual(sound.clicks(tone), [])
+        cut = tone[:12_060] + [0.0] * 1000                      # stops mid-wave
+        self.assertEqual([round(t, 3) for t in sound.clicks(cut)], [0.251])
+        hiss = random.Random(1)
+        self.assertEqual(sound.clicks([hiss.uniform(-9000, 9000) for _ in range(rate)]), [])
 
     def test_stopping_after_some_frames_scores_the_card(self):
         report = film.film(script(), self.out, frames=1)

@@ -8,7 +8,6 @@ measure and draws pictures and a spectrogram to look at.
 """
 
 import array
-import cmath
 import json
 import math
 import os
@@ -21,6 +20,7 @@ import threading
 import time
 import wave
 
+from . import sound as audio_tools
 from .score import png
 
 WIDTH, HEIGHT, FPS, RATE = 320, 180, 24, 48_000
@@ -33,6 +33,7 @@ SIZE_LIMIT = 65_536
 TIME_LIMIT = 600.0                      # seconds of wall time for the whole film
 MEMORY = 2 << 30
 CARD_BLOCK, CARD_TOLERANCE, CARD_PASS = 10, 8, 0.95
+SOUND_ONLY = 1 << 31                    # in `step`: black pictures, real sound
 
 # lx lz h, sphere a (x z r), sphere b (x z r), light radiance (r g b)
 CARDS = {
@@ -134,38 +135,6 @@ def sheet(path, thumbs, columns=6):
             rows.append(row + grey * (width - len(row) // 3))
         rows += [grey * width] * gap
     png(path, width, len(rows), rows)
-
-
-def _fft(values):
-    n = len(values)
-    if n == 1:
-        return values
-    even, odd = _fft(values[0::2]), _fft(values[1::2])
-    turned = [cmath.exp(-2j * math.pi * k / n) * odd[k] for k in range(n // 2)]
-    return ([e + t for e, t in zip(even, turned)]
-            + [e - t for e, t in zip(even, turned)])
-
-
-def spectrogram(path, mono, columns=600, size=1024, height=256):
-    """Time to the right, frequency up (0 to 12 kHz, the low end stretched)."""
-    if len(mono) < size:
-        return False
-    columns = min(columns, max(1, len(mono) // (size // 2)))
-    window = [0.5 - 0.5 * math.cos(2 * math.pi * i / size) for i in range(size)]
-    top = size // 4                     # 12 kHz at 48 kHz
-    bins = [min(top - 1, int(top * (((height - 1 - y) / (height - 1)) ** 2))) for y in range(height)]
-    picture = [bytearray(columns * 3) for _ in range(height)]
-    for column in range(columns):
-        at = int(column * (len(mono) - size) / max(1, columns - 1))
-        spectrum = _fft([complex(mono[at + i] * window[i]) for i in range(size)])
-        for y, bin_index in enumerate(bins):
-            level = abs(spectrum[bin_index]) / (size / 4)      # 1.0 = a full-scale sine
-            shade = max(0.0, min(1.0, 1 + math.log10(level / 32768 + 1e-9) / 4))
-            picture[y][column * 3:column * 3 + 3] = bytes(
-                (int(255 * min(1, shade * 1.6)), int(255 * shade * shade),
-                 int(255 * max(0, shade - 0.5) * 2)))
-    png(path, columns, height, picture)
-    return True
 
 
 class _Stream:
@@ -308,14 +277,14 @@ def execute(data, stdin, timeout, stream, max_chunks=None):
 
 
 def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=TIME_LIMIT,
-         raw_path=None):
+         raw_path=None, sound_only=False):
     """Run the film and write pictures and sound into outdir. Returns the report."""
     os.makedirs(outdir, exist_ok=True)
     for name in os.listdir(outdir):
         if name.startswith("frame-") and name.endswith(".png"):
             os.unlink(os.path.join(outdir, name))
     values = CARDS[card] if isinstance(card, str) else card
-    stdin = stdin_bytes(values, start, step)
+    stdin = stdin_bytes(values, start, step | (SOUND_ONLY if sound_only else 0))
     with open(os.path.join(outdir, "card.bin"), "wb") as handle:
         handle.write(stdin)
     raw = open(raw_path, "wb") if raw_path else None
@@ -329,14 +298,14 @@ def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=TIME
     report = {"status": status, "ok": ok, "wall": wall, "bytes": stream.bytes,
               "chunks": stream.chunks, "leftover": len(stream.pending), "size": len(data),
               "stderr": errors, "start": start, "step": step, "stats": stream.stats,
-              "card": None, "passed": False}
+              "card": None, "passed": False, "sound": None, "sound_only": sound_only}
     reference = card_reference(card) if isinstance(card, str) else None
-    if start == 0 and stream.first_frame and reference:
+    if start == 0 and stream.first_frame and reference and not sound_only:
         share, wrong, worst = score_card(stream.first_frame, reference)
         report["card"] = {"share": share, "wrong": len(wrong), "worst": worst,
                           "passed": share >= CARD_PASS}
         card_picture(os.path.join(outdir, "card.png"), stream.first_frame, reference, wrong)
-    if stream.kept:
+    if stream.kept and not sound_only:
         for _, number, video in stream.kept:
             png(os.path.join(outdir, f"frame-{number:04d}.png"), WIDTH, HEIGHT, _rows(video))
         sheet(os.path.join(outdir, "sheet.png"), [_shrink(video) for _, _, video in stream.kept])
@@ -347,10 +316,12 @@ def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=TIME
             handle.setsampwidth(2)
             handle.setframerate(RATE)
             handle.writeframes(stream.audio.tobytes())
-        mono = [(a + b) / 2 for a, b in zip(stream.audio[0::2], stream.audio[1::2])]
-        spectrogram(os.path.join(outdir, "spectrogram.png"), mono)
+        if step == 1:                   # with gaps between the frames it means nothing
+            report["sound"], picture = audio_tools.analyse(stream.audio)
+            if picture:
+                audio_tools.draw(os.path.join(outdir, "spectrogram.png"), picture)
 
-    full = start == 0 and step == 1 and frames is None
+    full = start == 0 and step == 1 and frames is None and not sound_only
     problems = []
     if not ok:
         problems.append(status)
@@ -365,7 +336,7 @@ def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=TIME
         if not report["card"] or not report["card"]["passed"]:
             problems.append("the lighting card does not pass")
     else:
-        problems.append("a preview, not the full film")
+        problems.append("a sound-only run" if sound_only else "a preview, not the full film")
     report["problems"] = problems
     report["passed"] = not problems
     return report
@@ -378,7 +349,7 @@ def describe(report):
              + (f", {report['leftover']} left over" if report["leftover"] else "")]
     if report["stderr"]:
         lines.append("stderr: " + report["stderr"][:500])
-    if report["chunks"]:
+    if report["chunks"] and not report["sound_only"]:
         per = report["wall"] / report["chunks"]
         lines.append(f"about {per * 1000:.0f} ms a frame: a 60 s film (1440 frames) would take "
                      f"{per * 1440:.0f} s of the {TIME_LIMIT:.0f} s allowed (start-up included)")
@@ -400,6 +371,8 @@ def describe(report):
                          f"{sum(s[1] for s in piece) / len(piece):7.1f}   "
                          f"{sum(s[2] for s in piece) / len(piece):10.0f}   "
                          f"{max(s[3] for s in piece):6}  {sum(s[4] for s in piece):6}")
+    if report["sound"]:
+        lines.append(audio_tools.describe(report["sound"]))
     if report.get("thumbs"):
         shown = report["thumbs"]
         lines.append(f"sheet.png shows frames {', '.join(map(str, shown[:8]))}"

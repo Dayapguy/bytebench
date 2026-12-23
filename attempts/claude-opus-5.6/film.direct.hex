@@ -1,0 +1,3103 @@
+# "LIGHT / BY HAND" - a path-traced demo with music, x86-64 AVX2+FMA, typed byte by byte.
+#
+# Layout (vaddr = file offset + 0x400000):
+#   0x000 ELF header, two program headers
+#   0x0b0 function table (r15 = 0x400130, call [r15+disp8])
+#   0x1b0 scene table, 0x250 lane numbers, 0x270 materials, 0x360 letter bitmaps
+#   0x400 constants K (each spread to 8 lanes at start-up, rbx = 0x1000000, K[i] at rbx+0x20*i)
+#   0x800 shot list, 0xb00 music data
+#   0x1000 code
+# Second segment: zeroed memory 0x1000000..0x10000000 (globals, sound, one 16 MiB block per thread; rbp).
+
+# ---- ELF header ----
+7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+00 10 40 00 00 00 00 00    # entry 0x401000
+40 00 00 00 00 00 00 00    # phoff
+00 00 00 00 00 00 00 00
+00 00 00 00
+40 00 38 00 02 00 00 00 00 00 00 00
+# ---- segment 1: file, R+X ----
+01 00 00 00 05 00 00 00
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+86 4a 00 00 00 00 00 00    # filesz 19078
+86 4a 00 00 00 00 00 00    # memsz
+00 10 00 00 00 00 00 00
+# ---- segment 2: zeroed, R+W ----
+01 00 00 00 06 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 01 00 00 00 00    # vaddr 0x1000000
+00 00 00 01 00 00 00 00
+00 00 00 00 00 00 00 00    # filesz 0
+00 00 00 0f 00 00 00 00    # memsz 0xf000000
+00 10 00 00 00 00 00 00
+
+# ---- 0x0b0 function table ----
+89 11 40 00 00 00 00 00    # 80 rnd2
+ea 11 40 00 00 00 00 00    # 88 vsin
+8c 12 40 00 00 00 00 00    # 90 stream
+ed 14 40 00 00 00 00 00    # 98 normal
+0c 18 40 00 00 00 00 00    # a0 begin
+fe 15 40 00 00 00 00 00    # a8 primary
+4d 12 40 00 00 00 00 00    # b0 rndsphere
+76 11 40 00 00 00 00 00    # b8 exp2
+3f 4a 40 00 00 00 00 00    # c0 clean: pad, despeckle, denoise
+b4 27 40 00 00 00 00 00    # c8 post
+ee 26 40 00 00 00 00 00    # d0 render
+1e 44 40 00 00 00 00 00    # d8 synth
+26 12 40 00 00 00 00 00    # e0 norm3
+a7 23 40 00 00 00 00 00    # e8 setup
+6f 20 40 00 00 00 00 00    # f0 pixels
+31 17 40 00 00 00 00 00    # f8 glass
+ce 31 40 00 00 00 00 00    # 00 fog
+95 34 40 00 00 00 00 00    # 08 lfo
+db 35 40 00 00 00 00 00    # 10 blur
+3b 35 40 00 00 00 00 00    # 18 pad
+8f 27 40 00 00 00 00 00    # 20 compose
+f1 28 40 00 00 00 00 00    # 28 wipe
+71 2f 40 00 00 00 00 00    # 30 atrous
+72 18 40 00 00 00 00 00    # 38 shade
+89 1e 40 00 00 00 00 00    # 40 bounce
+f6 1f 40 00 00 00 00 00    # 48 finish
+8a 36 40 00 00 00 00 00    # 50 fogblur
+76 3a 40 00 00 00 00 00    # 58 text
+d1 39 40 00 00 00 00 00    # 60 orb
+bb 36 40 00 00 00 00 00    # 68 bloom
+dd 34 40 00 00 00 00 00    # 70 ramp
+77 36 40 00 00 00 00 00    # 78 blurset
+
+# ---- 0x1b0 scene table: map shade sky light | setup, full map (for normals), steps+bounces, bound ----
+3a 2a 40 00 e0 2a 40 00 ee 49 40 00 ed 2b 40 00   # 0 box
+65 4a 40 00 57 29 40 00 60 06 00 00 b3 29 40 00
+7d 3b 40 00 91 3b 40 00 e0 2b 40 00 57 37 40 00   # 1 title
+7c 3c 40 00 97 39 40 00 60 04 00 00 44 39 40 00
+9e 3d 40 00 99 3e 40 00 56 38 40 00 57 37 40 00   # 2 pulse field
+85 3f 40 00 97 39 40 00 60 03 00 00 44 39 40 00
+d3 49 40 00 cc 41 40 00 10 42 40 00 57 37 40 00   # 3 fractal
+c9 49 40 00 e4 49 40 00 50 02 00 00 06 41 40 00
+5e 42 40 00 73 43 40 00 b2 38 40 00 fd 37 40 00   # 4 sea
+bf 49 40 00 5e 42 40 00 60 03 00 00 71 49 40 00
+
+# ---- 0x250 lane numbers 0..7 ----
+00 00 00 00 01 00 00 00 02 00 00 00 03 00 00 00
+04 00 00 00 05 00 00 00 06 00 00 00 07 00 00 00
+
+# ---- 0x270 materials: rows red green blue /255, emission /8, F0 /255, roughness /255; material 6 = sampled light, 7 = glass ----
+bf bf 40 bf bf bf 00 ff    # box: white red green ballA ballB ballC light glass
+bf 40 bf bf bf bf 00 ff
+bf 40 40 bf bf bf 00 ff
+00 00 00 00 00 00 00 00
+00 00 00 ff 0a ff 00 0a    # (box F0 fades in after the card)
+00 00 00 00 00 00 00 00
+30 60 00 60 00 00 00 ff    # title: floor wall - letters - - light glass
+30 58 00 60 00 00 00 ff
+38 68 00 60 00 00 00 ff
+00 00 00 00 00 00 00 00
+18 00 00 0a 00 00 00 0a
+08 00 00 00 00 00 00 00
+40 00 00 b0 00 00 00 ff    # field: floor - - pillars - - light glass
+40 00 00 b0 00 00 00 ff
+48 00 00 b8 00 00 00 ff
+00 00 00 00 00 00 00 00
+14 00 00 0a 00 00 00 0a
+10 00 00 08 00 00 00 00
+00 00 00 ff 18 00 00 ff    # fractal: colours 3 and 4 are mixed by the orbit trap
+00 00 00 78 80 00 00 ff
+00 00 00 28 ff 00 00 ff
+00 00 00 00 00 00 00 00
+00 00 00 0a 00 00 00 0a
+00 00 00 18 00 00 00 00
+04 00 00 08 f0 00 00 ff    # sea: water - - turquoise letters, chrome balls - light glass
+10 00 00 c0 f0 00 00 ff
+14 00 00 e0 f0 00 00 ff
+00 00 00 07 00 00 00 00
+05 00 00 14 ff 00 00 0a
+00 00 00 20 00 00 00 00
+
+# ---- 0x360 letter bitmaps: 8 rows from the bottom, bit 0 = left ----
+9f e3 44 04 01 11 45 04 01 11 45 04 01 d1 7d 04   # LIGHT
+01 11 44 04 01 11 45 04 81 e3 44 1f 00 00 00 00
+47 a4 94 0e 49 a4 94 12 49 a4 d4 12 47 bc d7 12   # BY HAND
+a9 a4 b4 12 a9 a4 b4 12 a7 24 93 0e 00 00 00 00
+# ---- 0x3a0 colours: letters R G B, lamps R G B (8 bytes each) ----
+ff ff 30 20 ff 00 00 00 30 a0 ff 70 20 00 00 00
+20 10 60 ff b0 00 00 00 ff ff 10 40 c0 20 ff ff
+50 20 c0 60 20 ff 90 ff 10 80 ff ff ff 80 20 ff
+# ---- 0x3d0 unison spread: 4 voices left, 4 right ----
+00 00 60 c0 00 00 20 40 00 00 c0 bf 00 00 00 3f
+00 00 60 40 00 00 20 c0 00 00 c0 3f 00 00 00 bf
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
+# ---- 0x400 constants: four per line, first one's offset from rbx ----
+ff ff ff 7f 00 00 80 3f 00 00 00 3f 00 00 00 40   # 000 abs mask, 1, 0.5, 2
+00 00 80 41 66 66 66 3e 66 66 46 3f 00 00 80 3e   # 080 16, 0.225, 0.775, 0.25
+00 00 00 80 83 f9 a2 3e 00 00 00 3a 00 00 00 3a   # 100 sign, 1/pi, eps0 2^-11, eps1 2^-11
+00 00 00 3b 00 00 80 3b 00 00 00 00 01 00 00 00   # 180 normal step 2^-9, ray offset 2^-8, int 0, int 1
+02 00 00 00 03 00 00 00 04 00 00 00 05 00 00 00   # 200 int 2 3 4 5
+06 00 00 00 07 00 00 00 00 00 00 20 00 00 80 42   # 280 int 6, int 7, tiny, 64
+00 00 00 3d 00 00 80 3c 00 00 80 bc 00 00 7a 44   # 300 2^-5, 2^-6, -2^-6, 1000
+ab aa 2a 3f 00 00 c0 3f 2f ba 68 3f 00 c0 7f 44   # 380 2/3, 1.5, 2/2.2, 1023
+00 00 7f 43 00 00 80 3b 00 00 40 40 00 00 80 40   # 400 255, 1/256, 3, 4
+a9 a9 3f c1 a5 0d e1 91 ab aa aa 3d 00 00 20 43   # 480 phi1, phi2, 1/12, 160
+00 00 b4 42 6f 12 83 3b ab aa aa 3e 00 00 20 41   # 500 90, 1/250, 1/3, 10
+d7 a3 20 40 8f c2 f5 3c 1f 85 1b 40 3d 0a 17 3f   # 580 2.51, 0.03, 2.43, 0.59
+29 5c 0f 3e 00 00 00 37 00 00 80 2f 00 00 00 42   # 600 0.14, vignette 2^-17, 2^-32, 32
+81 80 80 3b 00 00 00 43 83 f9 a2 3f 00 00 80 bf   # 680 1/255, 128, 4/pi, -1
+00 00 00 3c ab aa 2a 3e ab aa 2a 3f 00 00 80 3f   # 700 2^-7, filter 1/6 2/3 1 (760)
+ab aa 2a 3f ab aa 2a 3e 00 00 48 42 cd cc 4c 3e   # 780 2/3 1/6, 50, 0.2
+71 3d 0a 3f ec 51 b8 3e cd cc cc 3d 00 00 80 3d   # 800 .54 .36 .1 1/16
+00 00 c0 3e 00 00 a0 40 9a 99 39 c0 00 00 40 3f   # 880 .375 5 -2.9 .75
+00 00 c8 41 b0 aa 2a 3e 00 00 20 40 00 00 00 00   # 900 25 (letters land) 1/6 2.5 -
+b8 1e 05 3e cd cc 4c 3d 0a d7 23 3d 9a 99 19 3f   # 980 .13 .05 .04 .6
+ae 47 e1 bd 00 00 00 00 33 33 b3 3e b1 79 37 9e   # a00 -.11 - .35 hash x
+77 ca eb 85 3d ae b2 c2 9a 99 99 3e 00 00 80 3e   # a80 hash z, hash mix, bloom .3, .25
+0d 66 19 00 5f f3 6e 3c 00 a4 03 47 00 00 e0 42   # b00 random a, c, iris 33700, blinds 112
+ee 7c 7f 3f 00 00 00 00 00 00 00 00 00 00 00 00   # b80 sun disc .998
+68 4f 48 c1 00 00 80 38 66 66 e6 3e ff ff 00 00   # c00 note pitch base, duck rate, echo .45, ring mask
+f6 28 5c 3f 33 33 b3 3e 00 30 f2 46 00 00 80 37   # c80 reverb .86, wet .35, 31000, fade 2^-16
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # d00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # d80
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # e00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # e80
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # f00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # f80
+# ---- 0x600 instruments, 64 bytes: gain attack decay cutoff | cutoff swing, its decay, damping, sine |
+#      noise, highpass, detune, pitch swing | its decay, send, release, phase spread ----
+34 80 b7 39 00 00 80 38 00 00 80 3f 8f c2 75 3d   # 0 pad
+8f c2 75 3d a2 fe 7f 3f cd cc 4c 3f 00 00 00 00
+00 00 00 00 00 00 00 00 0a d7 23 3b 00 00 00 00
+00 00 80 3f 33 33 b3 3e 00 00 00 39 a4 70 bd 3e
+34 80 37 3a 00 00 80 3c 2c f9 7f 3f cd cc 4c 3d   # 1 pluck
+00 00 00 3f b2 e4 7f 3f 00 00 00 3f 00 00 00 00
+00 00 00 00 00 00 00 00 6f 12 03 3b 00 00 00 00
+00 00 80 3f 9a 99 19 3f 00 00 80 3a a4 70 bd 3e
+6f 12 03 3a 00 00 80 3c 45 fd 7f 3f 0a d7 23 3d   # 2 bass
+9a 99 19 3e 59 f2 7f 3f 33 33 33 3f 00 00 00 3f
+00 00 00 00 00 00 00 00 17 b7 51 3a 00 00 00 00
+00 00 80 3f 00 00 00 00 00 00 00 3b cd cc 4c 3d
+6f 12 03 3b 00 00 00 3d 2c f9 7f 3f 00 00 80 3f   # 3 kick
+00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 80 3f
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 a0 40
+7d d2 7f 3f 00 00 00 00 00 00 80 3a 00 00 00 00
+04 e7 8c 3b 00 00 00 3d 59 f2 7f 3f 00 00 00 3f   # 4 snare
+00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 80 3f
+33 33 33 3f 00 00 00 3f 00 00 00 00 00 00 80 3f
+bc bb 7f 3f cd cc cc 3e 00 00 80 3a 00 00 00 00
+a6 9b c4 3a 00 00 00 3d 7d d2 7f 3f 00 00 80 3f   # 5 hat
+00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00
+00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00
+00 00 80 3f cd cc 4c 3d 00 00 80 3a 00 00 00 00
+6f 12 03 3a 00 00 00 3b a2 fe 7f 3f 9a 99 19 3e   # 6 lead
+00 00 80 3e 73 fb 7f 3f 9a 99 19 3f 9a 99 99 3e
+00 00 00 00 00 00 00 00 a6 9b 44 3b 00 00 00 00
+00 00 80 3f 33 33 33 3f 00 00 80 39 a4 70 bd 3e
+52 49 1d 3a 00 00 80 3c 45 fd 7f 3f 00 00 80 3f   # 7 bell
+00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 80 3f
+00 00 00 00 00 00 00 00 6f 12 83 3a 00 00 00 00
+00 00 80 3f cd cc 4c 3f 00 00 80 3a 00 00 00 00
+
+# ---- 0x800 shots, 48 bytes: start, frames | scene, transition frames, packets, flags(1=ease) |
+#      A: pos xyz, target xyz, zoom | B: same | aperture, exposure, fog, -, -, -   (all /256) ----
+00 00 18 00 00 00 03 00                     # 0: the card, camera at rest
+00 00 00 01 33 fc 00 00 00 01 33 00 00 01
+00 00 00 01 33 fc 00 00 00 01 33 00 00 01
+00 00 00 01 00 00 00 40 00 00 00 00
+18 00 90 00 00 00 01 01                   # 1: the box wakes up
+00 00 00 01 33 fc 00 00 00 01 33 00 00 01
+9a 00 1a 01 1a fd 00 00 e6 00 33 00 00 01
+00 00 20 01 00 00 00 40 00 00 00 00
+a8 00 78 00 00 00 01 01                   # 2: inside the box
+40 ff 9a 00 66 fe 00 00 e6 00 00 00 00 01
+b3 00 66 01 1a fe 00 00 00 01 00 00 00 01
+08 00 20 01 00 00 00 40 00 00 00 00
+20 01 c0 00 01 0c 01 01                   # 3: title
+66 fe b3 00 cd fa 00 00 cd 00 00 00 2c 01
+e6 00 1a 01 9a fb 00 00 cd 00 00 00 26 01
+00 00 c8 00 04 00 00 18 00 00 00 00
+e0 01 c0 00 02 00 01 01                   # 4: pulse field
+00 00 80 03 00 f7 00 00 00 01 00 00 00 01
+00 02 e6 01 00 fd 00 00 cd 00 00 04 00 01
+00 00 20 01 0a 00 00 28 00 00 00 00
+a0 02 c0 00 02 08 01 02                   # 5: pulse field, low flight
+00 fa 33 02 00 06 00 00 cd 00 00 02 00 01
+00 05 9a 02 00 09 00 00 cd 00 00 01 00 01
+00 00 20 01 0a 00 00 28 00 00 00 00
+60 03 90 00 03 0c 01 02                   # 6: fractal
+00 01 e6 00 80 fd 00 00 4d 00 80 00 00 01
+00 01 5a 00 cd fe 80 ff 66 00 80 00 00 01
+00 00 40 01 12 00 00 08 00 00 00 00
+f0 03 90 00 03 00 01 00                   # 7: fractal
+66 fd 80 00 00 01 80 00 66 00 00 00 00 01
+66 fe 80 00 00 01 80 00 66 00 00 00 00 01
+00 00 20 01 12 00 00 08 00 00 00 00
+80 04 90 00 04 0c 01 01                   # 8: sea
+80 fd 9a 01 00 f7 00 00 00 01 00 00 00 01
+80 00 33 01 80 f8 00 00 e6 00 00 00 00 01
+00 00 00 01 03 00 00 40 00 00 00 00
+10 05 90 00 04 00 01 01                   # 9: sea, close
+80 02 e6 00 00 fb 33 00 cd 00 00 00 26 01
+80 ff 00 01 80 fa 00 00 cd 00 00 00 00 01
+00 00 00 01 03 00 00 40 00 00 00 00
+ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 # end marker
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
+# ---- 0xa00 instruments 16..19 ----
+a6 9b 44 3b 3e c3 ae 36 00 00 80 3f cd cc 4c 3d   # 16 riser
+0a d7 a3 3c a2 00 80 3f 33 33 33 3f 00 00 00 00
+00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 80 3f 9a 99 99 3e 00 00 80 3a 00 00 00 00
+a6 9b c4 3a 00 00 00 3c a2 fe 7f 3f 66 66 66 3f   # 17 crash
+00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00
+00 00 80 3f cd cc 4c 3f 00 00 00 00 00 00 00 00
+00 00 80 3f 00 00 00 3f 00 00 80 3a 00 00 00 00
+34 80 37 3a 00 00 80 3c 73 fb 7f 3f 0a d7 a3 3d   # 18 stab
+00 00 00 3f 59 f2 7f 3f 00 00 00 3f 00 00 00 00
+00 00 00 00 00 00 00 00 a6 9b 44 3b 00 00 00 00
+00 00 80 3f 00 00 00 3f 00 00 00 3a a4 70 bd 3e
+6f 12 03 3b 00 00 80 3c a2 fe 7f 3f 00 00 80 3f   # 19 boom
+00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 80 3f
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 40 40
+59 f2 7f 3f 9a 99 99 3e 00 00 80 3a 00 00 00 00
+
+# ---- 0xb00 box animation: ramp (start beat*16, speed*256), then rows of base, swing, turns per beat, phase (/256) ----
+20 00 20 00
+00 00 80 00 20 00 00 00   # ball A x y z r
+00 01 4d 00 30 00 00 00
+1a 00 66 00 20 00 40 00
+61 00 00 00 00 00 00 00
+00 00 80 00 20 00 55 00   # ball B
+00 01 4d 00 30 00 55 00
+1a 00 66 00 20 00 95 00
+57 00 00 00 00 00 00 00
+00 00 80 00 20 00 ab 00   # ball C
+00 01 4d 00 30 00 ab 00
+1a 00 66 00 20 00 eb 00
+4d 00 00 00 00 00 00 00
+00 00 5a 00 10 00 00 00   # lamp x z, red green blue
+00 00 4d 00 10 00 40 00
+00 01 80 00 10 00 00 00
+cd 00 66 00 10 00 55 00
+e6 00 80 00 10 00 aa 00
+# ---- 0xb8c spare ----
+00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+# ---- 0xbe0 more function pointers ----
+17 3a 40 00 00 00 00 00   # be0 shade_orb
+2f 3c 40 00 00 00 00 00   # be8 textset
+a7 2e 40 00 00 00 00 00   # bf0 denoise
+00 00 00 00 00 00 00 00
+
+# ---- 0xc00 tracks, 20 bytes: bars, steps, instrument, length | tone per step (4 bits) | transpose, volume, mode, - ----
+#      mode 1 = whole chord, 2 = fixed note, 80 = first drum track (duck everything before it)
+ff ff ff 3f 01 00 00 11 00 00 00 00 00 00 00 00 00 64 01 00   # pad
+3e 00 fc 00 49 24 07 08 07 30 00 02 00 03 60 00 0c 64 00 00   # bell
+f0 ff c3 1f ff ff 01 02 10 32 38 12 20 93 38 12 0c 46 00 00   # pluck
+00 fc 03 1f ee ee 02 01 44 c4 44 c4 44 c4 44 54 00 78 00 00   # bass
+c0 03 fc 00 01 00 02 10 04 00 00 00 00 00 00 00 00 6e 00 00   # long bass
+00 c0 03 0f 49 49 06 03 07 60 00 03 06 70 00 06 00 64 00 00   # lead
+40 00 00 00 10 11 12 04 00 00 00 00 00 00 00 00 00 78 01 00   # stabs, one per letter
+80 00 00 00 11 00 12 04 00 00 00 00 00 00 00 00 00 78 01 00
+00 00 00 20 01 00 12 10 00 00 00 00 00 00 00 00 00 64 01 00   # last chord
+00 01 40 00 01 00 10 20 00 00 00 00 00 00 00 00 3c 50 02 00   # riser
+00 fc 03 1f 11 11 03 04 00 00 00 00 00 00 00 00 1e 64 82 00   # kick
+c0 00 00 00 11 11 03 04 00 00 00 00 00 00 00 00 1e 50 02 00   # kick under the title
+00 fc 03 1f 10 10 04 04 00 00 00 00 00 00 00 00 37 64 02 00   # snare
+00 02 80 00 55 fd 04 02 00 00 00 00 00 00 00 00 37 3c 02 00   # snare roll
+00 fc 03 1f 44 44 05 02 00 00 00 00 00 00 00 00 3c 6e 02 00   # hat
+00 f0 03 1e bb bb 05 01 00 00 00 00 00 00 00 00 3c 32 02 00   # hat, sixteenths
+00 44 04 01 01 00 11 20 00 00 00 00 00 00 00 00 3c 64 02 00   # crash
+00 00 f0 00 01 01 13 08 00 00 00 00 00 00 00 00 1e 50 02 00   # heartbeat
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+# ---- 0xd80 chords: four tones, bass, fifth, two melody notes ----
+39 3c 40 45 21 28 48 4c   # A minor
+39 3c 41 45 1d 24 48 4d   # F
+37 3c 40 43 24 2b 4c 4f   # C
+37 3b 3e 43 1f 26 4a 4f   # G
+00 00 00 00 00 00 00 00
+# ---- 0xda8 chord of each bar ----
+00 01 02 03 00 01 02 03 00 01 02 03 00 01 02 03
+00 01 02 03 00 01 02 03 00 01 02 03 01 02 00 00
+00 fc 03 1f               # dc8 bars that duck
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+b8 30 00 00 d7 44 00 00 b6 5a 00 00 b5 70 00 00   # de0 reverb delays*8 - lane
+a4 3a 00 00 e3 4f 00 00 92 65 00 00 a1 7c 00 00
+
+# ---- 0xe00 more animation rows: base, swing, turns per beat, phase (/256) ----
+00 00 00 03 08 00 00 00   # title lamp x y z, radius, -, radius^2, red green blue
+9a 02 4d 00 10 00 00 00
+66 fe 80 00 08 00 40 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+10 00 00 00 00 00 00 00
+00 2d 00 00 00 00 00 00
+00 26 00 00 00 00 00 00
+00 1e 00 00 00 00 00 00
+00 00 00 fb 10 00 00 00   # e48 field lamp
+cd 02 80 00 20 00 00 00
+00 03 00 03 10 00 c0 00
+4d 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+17 00 00 00 00 00 00 00
+00 64 00 00 00 00 00 00
+00 40 00 00 00 00 00 00
+00 2c 00 00 00 00 00 00
+00 00 00 01 10 00 00 00   # e90 fractal lamp
+80 00 1a 00 20 00 00 00
+00 00 00 01 10 00 40 00
+1a 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+03 00 00 00 00 00 00 00
+00 50 00 24 80 00 40 00   # (beats with the heartbeat drum)
+00 38 00 19 80 00 40 00
+00 24 00 10 80 00 40 00
+33 01 14 00 08 00 00 00   # ed8 fractal shape
+10 00 00 00 00 00 00 00   # ee0 fractal fog colour
+14 00 00 00 00 00 00 00
+40 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+40 00 00 00 00 00 00 00   # f20 field sky: horizon, zenith
+1a 00 00 00 00 00 00 00
+4d 00 00 00 00 00 00 00
+05 00 00 00 00 00 00 00
+08 00 00 00 00 00 00 00
+1a 00 00 00 00 00 00 00
+b3 00 00 00 00 00 00 00   # f50 sea sky
+48 00 00 00 00 00 00 00
+28 00 00 00 00 00 00 00
+0f 00 00 00 00 00 00 00
+14 00 00 00 00 00 00 00
+4d 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00   # f80 sun direction, softness, -, strength, colour
+26 00 00 00 00 00 00 00
+fd 00 00 00 00 00 00 00
+0d 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 01 00 00 00 00 00 00
+80 02 00 00 00 00 00 00
+80 01 00 00 00 00 00 00
+cd 00 00 00 00 00 00 00
+00 00 1a 00 20 00 00 00   # fc8 letters' height; ball height, radius
+cd 00 33 00 20 00 40 00
+cd 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
+# ============================ code, 0x401000 ============================
+41 bf 30 01 40 00             # FN main: mov r15d,0x400130 (function table)
+bb 00 00 00 01                # mov ebx,0x1000000
+31 ed                         # xor ebp,ebp
+31 c0                         # rd: xor eax,eax (read)
+31 ff                         # xor edi,edi
+48 8d b4 2b 00 40 00 00       # lea rsi,[rbx+rbp+0x4000]
+6a 38                         # push 56
+5a                            # pop rdx
+29 ea                         # sub edx,ebp
+0f 05                         # syscall
+85 c0                         # test eax,eax
+7e 07                         # jle on
+01 c5                         # add ebp,eax
+83 fd 38                      # cmp ebp,56
+72 e2                         # jb rd
+be 00 04 40 00                # on: mov esi,0x400400
+89 df                         # mov edi,ebx
+b9 00 01 00 00                # mov ecx,256
+c4 e2 7d 18 06                # vbroadcastss ymm0,[rsi]
+c5 fc 29 07                   # vmovaps [rdi],ymm0
+48 83 c6 04                   # add rsi,4
+48 83 c7 20                   # add rdi,32
+e2 ed                         # loop
+b9 ff 03 00 00                # mov ecx,1023  (gamma table)
+89 8b 50 40 00 00             # g: mov [rbx+4050],ecx
+d9 83 c0 03 00 00             # fld 2/2.2
+db 83 50 40 00 00             # fild ecx
+d8 b3 e0 03 00 00             # fdiv 1023
+d9 f1                         # fyl2x
+41 ff 57 b8                   # call exp2
+d8 8b 00 04 00 00             # fmul 255
+d9 9c 8b 00 20 00 00          # fstp [rbx+rcx*4+2000]
+ff c9                         # dec ecx
+75 d1                         # jnz g
+41 ff 57 d8                   # call synth
+41 bc 07 00 00 00             # mov r12d,7
+44 89 e6                      # s: mov esi,r12d
+83 c6 09                      # add esi,9
+c1 e6 18                      # shl esi,24 (stack top)
+bf 00 0f 05 00                # mov edi,0x50f00 (clone flags)
+31 d2                         # xor edx,edx
+45 31 d2                      # xor r10d,r10d
+45 31 c0                      # xor r8d,r8d
+6a 38                         # push 56
+58                            # pop rax
+0f 05                         # syscall
+85 c0                         # test eax,eax
+74 0a                         # jz worker
+41 ff cc                      # dec r12d
+75 dc                         # jnz s
+bc 00 00 00 09                # mov esp,0x9000000
+44 89 e5                      # worker: mov ebp,r12d
+83 c5 08                      # add ebp,8
+c1 e5 18                      # shl ebp,24
+68 c0 9f 00 00                # push 0x9fc0
+0f ae 14 24                   # ldmxcsr [rsp]  (denormals to zero)
+58                            # pop rax
+6a 01                         # W: push 1
+58                            # pop rax
+f0 0f c1 83 40 40 00 00       # lock xadd [rbx+4040],eax (ticket)
+89 85 50 14 00 00             # mov [rbp+1450],eax
+0f af 83 34 40 00 00          # imul eax,step
+03 83 30 40 00 00             # add eax,start
+89 85 0c 14 00 00             # mov [rbp+140c],eax (frame)
+3d a0 05 00 00                # cmp eax,1440
+73 23                         # jae V
+41 ff 57 d0                   # call render
+69 b5 0c 14 00 00 40 1f 00 00 # imul esi,[rbp+140c],8000
+81 c6 00 00 00 06             # add esi,0x6000000
+48 8d bd 00 a3 e2 00          # lea rdi,[rbp+e2a300]
+b9 e8 03 00 00                # mov ecx,1000
+f3 48 a5                      # rep movsq
+8b 85 50 14 00 00             # V: mov eax,[rbp+1450]
+3b 83 44 40 00 00             # cmp eax,[rbx+4044] (whose turn)
+74 17                         # je GO
+68 20 a1 07 00                # push 500000
+6a 00                         # push 0
+48 89 e7                      # mov rdi,rsp
+31 f6                         # xor esi,esi
+6a 23                         # push 35
+58                            # pop rax (nanosleep)
+0f 05                         # syscall
+48 83 c4 10                   # add rsp,16
+eb db                         # jmp V
+81 bd 0c 14 00 00 a0 05 00 00 # GO: cmp [rbp+140c],1440
+73 2a                         # jae EXIT
+48 8d b5 00 00 e0 00          # lea rsi,[rbp+e00000]
+ba 40 c2 02 00                # mov edx,180800
+6a 01                         # O: push 1
+58                            # pop rax
+89 c7                         # mov edi,eax
+0f 05                         # syscall write
+48 85 c0                      # test rax,rax
+7e 12                         # jle EXIT
+48 01 c6                      # add rsi,rax
+29 c2                         # sub edx,eax
+75 ed                         # jnz O
+ff 83 44 40 00 00             # inc [rbx+4044]
+e9 57 ff ff ff                # jmp W
+31 ff                         # EXIT: xor edi,edi
+b8 e7 00 00 00                # mov eax,231
+0f 05                         # syscall exit_group
+
+# --- exp2: st0 -> 2^st0
+d9 c0                         # FN exp2: fld st0
+d9 fc                         # frndint
+dc e9                         # fsub st1,st0
+d9 c9                         # fxch
+d9 f0                         # f2xm1
+d9 e8                         # fld1
+de c1                         # faddp
+d9 fd                         # fscale
+dd d9                         # fstp st1
+c3                            # ret
+
+# --- rnd2: two uniform numbers per lane in ymm0, ymm1 (random shift + R2 sequence)
+69 85 00 08 00 00 0d 66 19 00 # FN rnd2: imul eax,[rbp+800],0x19660d
+05 5f f3 6e 3c                # add eax,0x3c6ef35f
+c5 f9 6e c0                   # vmovd xmm0,eax
+69 c0 0d 66 19 00             # imul eax,eax,0x19660d
+05 5f f3 6e 3c                # add eax,0x3c6ef35f
+89 85 00 08 00 00             # mov [rbp+800],eax
+c5 f9 6e c8                   # vmovd xmm1,eax
+c4 e2 7d 58 c0                # vpbroadcastd ymm0,xmm0
+c4 e2 7d 58 c9                # vpbroadcastd ymm1,xmm1
+c5 fd fe 85 40 05 00 00       # vpaddd ymm0,ymm0,[rbp+540]
+c5 f5 fe 8d 60 05 00 00       # vpaddd ymm1,ymm1,[rbp+560]
+c5 fd 72 d0 09                # vpsrld ymm0,ymm0,9
+c5 f5 72 d1 09                # vpsrld ymm1,ymm1,9
+c5 fd eb 43 20                # vpor ymm0,ymm0,[rbx+20]
+c5 f5 eb 4b 20                # vpor ymm1,ymm1,[rbx+20]
+c5 fc 5c 43 20                # vsubps ymm0,ymm0,[rbx+20]
+c5 f4 5c 4b 20                # vsubps ymm1,ymm1,[rbx+20]
+c3                            # ret
+
+# --- vsin: ymm0 (turns) -> sin(2 pi ymm0), clobbers ymm3 ymm4
+c4 e3 7d 08 d8 00             # FN vsin: vroundps ymm3,ymm0,0
+c5 fc 5c c3                   # vsubps ymm0,ymm0,ymm3
+c5 fc 54 1b                   # vandps ymm3,ymm0,[rbx]
+c5 fc 28 63 40                # vmovaps ymm4,[rbx+40]
+c5 dc 5c db                   # vsubps ymm3,ymm4,ymm3
+c5 fc 59 c3                   # vmulps ymm0,ymm0,ymm3
+c5 fc 59 83 80 00 00 00       # vmulps ymm0,ymm0,[rbx+80]
+c5 fc 54 1b                   # vandps ymm3,ymm0,[rbx]
+c5 e4 59 9b a0 00 00 00       # vmulps ymm3,ymm3,[rbx+a0]
+c5 e4 58 9b c0 00 00 00       # vaddps ymm3,ymm3,[rbx+c0]
+c5 fc 59 c3                   # vmulps ymm0,ymm0,ymm3
+c3                            # ret
+
+# --- norm3: normalise ymm0-2, ymm3 = 1/length
+c5 fc 59 d8                   # FN norm3: vmulps ymm3,ymm0,ymm0
+c4 e2 75 b8 d9                # vfmadd231ps ymm3,ymm1,ymm1
+c4 e2 6d b8 da                # vfmadd231ps ymm3,ymm2,ymm2
+c5 e4 58 9b c0 02 00 00       # vaddps ymm3,ymm3,[rbx+2c0]
+c5 fc 52 db                   # vrsqrtps ymm3,ymm3
+c5 fc 59 c3                   # vmulps ymm0,ymm0,ymm3
+c5 f4 59 cb                   # vmulps ymm1,ymm1,ymm3
+c5 ec 59 d3                   # vmulps ymm2,ymm2,ymm3
+c3                            # ret
+
+# --- rndsphere: random unit vector in ymm0-2
+41 ff 57 80                   # FN rndsphere: call rnd2
+c5 fc 58 e8                   # vaddps ymm5,ymm0,ymm0
+c5 fc 28 73 20                # vmovaps ymm6,[rbx+20]
+c5 cc 5c ed                   # vsubps ymm5,ymm6,ymm5
+c4 e2 55 bc f5                # vfnmadd231ps ymm6,ymm5,ymm5
+c5 fc 51 f6                   # vsqrtps ymm6,ymm6
+c5 fc 28 c1                   # vmovaps ymm0,ymm1
+41 ff 57 88                   # call vsin
+c5 fc 59 fe                   # vmulps ymm7,ymm0,ymm6
+c5 f4 58 83 e0 00 00 00       # vaddps ymm0,ymm1,[rbx+e0]
+41 ff 57 88                   # call vsin
+c5 fc 59 c6                   # vmulps ymm0,ymm0,ymm6
+c5 fc 28 cf                   # vmovaps ymm1,ymm7
+c5 fc 28 d5                   # vmovaps ymm2,ymm5
+c3                            # ret
+
+# During tracing rsi = thread block (scene, camera, settings) and rbp = one packet of 8 paths ("ctx", 0x820 bytes).
+# --- stream: march every ray whose lane is set in ctx+580; a lane that finishes takes the next ray.
+#     results: t -> ctx+e0, hit mask -> ctx+120
+48 8d ae 00 00 01 00          # FN stream: lea rbp,[rsi+10000]
+45 31 d2                      # xor r10d,r10d
+41 bc 03 00 00 00             # mov r12d,3 (refill when 3 lanes are done)
+c5 fc 57 c0                   # vxorps ymm0,ymm0,ymm0
+c5 fc 29 86 40 17 00 00       # vmovaps [rsi+1740],ymm0 lane owners
+c5 fc 29 86 60 17 00 00       # vmovaps [rsi+1760],ymm0
+c4 41 04 57 ff                # vxorps ymm15,ymm15,ymm15
+c4 41 14 57 ed                # vxorps ymm13,ymm13,ymm13
+c4 41 0c 57 f6                # vxorps ymm14,ymm14,ymm14
+b8 ff 00 00 00                # mov eax,255
+e9 bf 00 00 00                # jmp REFILL
+c5 fc 28 86 60 16 00 00       # LOOP: vmovaps ymm0,[rsi+1660]
+c5 fc 28 8e 80 16 00 00       # vmovaps ymm1,[rsi+1680]
+c5 fc 28 96 a0 16 00 00       # vmovaps ymm2,[rsi+16a0]
+c4 e2 05 a8 86 00 16 00 00    # vfmadd213ps ymm0,ymm15,[rsi+1600]
+c4 e2 05 a8 8e 20 16 00 00    # vfmadd213ps ymm1,ymm15,[rsi+1620]
+c4 e2 05 a8 96 40 16 00 00    # vfmadd213ps ymm2,ymm15,[rsi+1640]
+ff 96 20 14 00 00             # call map
+c5 fc 59 86 e0 16 00 00       # vmulps ymm0,ymm0,[rsi+16e0] side
+c5 fc 28 8e 60 15 00 00       # vmovaps ymm1,[rsi+1560]
+c4 e2 05 a8 8b 40 01 00 00    # vfmadd213ps ymm1,ymm15,[rbx+140]
+c5 fc c2 d1 01                # vcmpps ymm2,ymm0,ymm1,1
+c5 8c 54 d2                   # vandps ymm2,ymm14,ymm2
+c5 fd 6f 9e 20 17 00 00       # vmovdqa ymm3,[rsi+1720] steps left
+c5 dd 76 e4                   # vpcmpeqd ymm4,ymm4,ymm4
+c5 e5 fe dc                   # vpaddd ymm3,ymm3,ymm4
+c5 fd 7f 9e 20 17 00 00       # vmovdqa [rsi+1720],ymm3
+c5 e5 72 e3 1f                # vpsrad ymm3,ymm3,31
+c5 8c 54 db                   # vandps ymm3,ymm14,ymm3
+c5 ec 56 d3                   # vorps ymm2,ymm2,ymm3
+c5 14 56 ea                   # vorps ymm13,ymm13,ymm2
+c4 41 6c 55 f6                # vandnps ymm14,ymm2,ymm14
+c5 8c 54 c0                   # vandps ymm0,ymm14,ymm0
+c5 04 58 f8                   # vaddps ymm15,ymm15,ymm0
+c5 84 c2 a6 c0 16 00 00 01    # vcmpps ymm4,ymm15,[rsi+16c0],1
+c5 0c 54 f4                   # vandps ymm14,ymm14,ymm4
+c4 c1 7c 50 c6                # vmovmskps eax,ymm14
+35 ff 00 00 00                # xor eax,255
+f3 0f b8 c8                   # popcnt ecx,eax
+44 29 d9                      # sub ecx,r11d (idle lanes)
+44 39 e1                      # cmp ecx,r12d
+73 0b                         # jae REFILL
+3d ff 00 00 00                # cmp eax,255
+0f 85 41 ff ff ff             # jne LOOP
+c5 7c 29 be 00 17 00 00       # REFILL: vmovaps [rsi+1700],ymm15
+c5 7c 29 ae a0 17 00 00       # vmovaps [rsi+17a0],ymm13
+c5 7c 29 b6 c0 17 00 00       # vmovaps [rsi+17c0],ymm14
+85 c0                         # RL: test eax,eax
+0f 84 12 01 00 00             # jz RDONE
+0f bc c8                      # bsf ecx,eax
+8d 50 ff                      # lea edx,[rax-1]
+21 d0                         # and eax,edx
+48 8b bc ce 40 17 00 00       # mov rdi,[rsi+rcx*8+1740]
+48 85 ff                      # test rdi,rdi
+74 1a                         # jz F1
+8b 94 8e 00 17 00 00          # mov edx,[rsi+rcx*4+1700]
+89 97 e0 00 00 00             # mov [rdi+e0],edx
+8b 94 8e a0 17 00 00          # mov edx,[rsi+rcx*4+17a0]
+89 97 20 01 00 00             # mov [rdi+120],edx
+45 85 d2                      # F1: test r10d,r10d
+75 25                         # jnz HAVE
+48 3b ae 98 15 00 00          # cmp rbp,[rsi+1598]
+0f 83 b5 00 00 00             # jae NONE
+c5 fc 28 85 80 05 00 00       # vmovaps ymm0,[rbp+580]
+c5 7c 50 d0                   # vmovmskps r10d,ymm0
+49 89 e8                      # mov r8,rbp
+48 81 c5 20 08 00 00          # add rbp,0x820
+eb d6                         # jmp F1
+41 0f bc d2                   # HAVE: bsf edx,r10d
+41 8d 7a ff                   # lea edi,[r10-1]
+41 21 fa                      # and r10d,edi
+49 8d 3c 90                   # lea rdi,[r8+rdx*4]
+48 89 bc ce 40 17 00 00       # mov [rsi+rcx*8+1740],rdi
+8b 17                         # mov edx,[rdi]
+89 94 8e 00 16 00 00          # mov [rsi+rcx*4+1600],edx
+8b 57 20                      # mov edx,[rdi+20]
+89 94 8e 20 16 00 00          # mov [rsi+rcx*4+1620],edx
+8b 57 40                      # mov edx,[rdi+40]
+89 94 8e 40 16 00 00          # mov [rsi+rcx*4+1640],edx
+8b 57 60                      # mov edx,[rdi+60]
+89 94 8e 60 16 00 00          # mov [rsi+rcx*4+1660],edx
+8b 97 80 00 00 00             # mov edx,[rdi+80]
+89 94 8e 80 16 00 00          # mov [rsi+rcx*4+1680],edx
+8b 97 a0 00 00 00             # mov edx,[rdi+a0]
+89 94 8e a0 16 00 00          # mov [rsi+rcx*4+16a0],edx
+8b 97 c0 00 00 00             # mov edx,[rdi+c0]
+89 94 8e c0 16 00 00          # mov [rsi+rcx*4+16c0],edx
+8b 97 20 05 00 00             # mov edx,[rdi+520]
+89 94 8e e0 16 00 00          # mov [rsi+rcx*4+16e0],edx
+31 d2                         # xor edx,edx
+89 94 8e 00 17 00 00          # mov [rsi+rcx*4+1700],edx t=0
+89 94 8e a0 17 00 00          # mov [rsi+rcx*4+17a0],edx hit=0
+ff ca                         # dec edx
+89 94 8e c0 17 00 00          # mov [rsi+rcx*4+17c0],edx live
+8b 96 1c 14 00 00             # mov edx,[rsi+141c]
+89 94 8e 20 17 00 00          # mov [rsi+rcx*4+1720],edx steps
+e9 02 ff ff ff                # jmp RL
+31 d2                         # NONE: xor edx,edx
+48 89 94 ce 40 17 00 00       # mov [rsi+rcx*8+1740],rdx
+89 94 8e c0 17 00 00          # mov [rsi+rcx*4+17c0],edx
+41 bc 09 00 00 00             # mov r12d,9 (no more refills)
+e9 e6 fe ff ff                # jmp RL
+c5 7c 28 be 00 17 00 00       # RDONE: vmovaps ymm15,[rsi+1700]
+c5 7c 28 ae a0 17 00 00       # vmovaps ymm13,[rsi+17a0]
+c5 7c 28 b6 c0 17 00 00       # vmovaps ymm14,[rsi+17c0]
+c4 c1 7c 50 c6                # vmovmskps eax,ymm14
+35 ff 00 00 00                # xor eax,255
+f3 44 0f b8 d8                # popcnt r11d,eax
+3d ff 00 00 00                # cmp eax,255
+0f 85 dd fd ff ff             # jne LOOP
+c3                            # ret
+
+# --- normal: gradient of map at P, material of P
+c5 fc 28 85 60 01 00 00       # FN normal: vmovaps ymm0,[rbp+160]
+c5 fc 28 8d 80 01 00 00       # vmovaps ymm1,[rbp+180]
+c5 fc 28 95 a0 01 00 00       # vmovaps ymm2,[rbp+1a0]
+ff 96 48 15 00 00             # call full map
+c5 fc 29 85 60 07 00 00       # vmovaps [rbp+760],ymm0
+c5 fc 29 8d 40 01 00 00       # vmovaps [rbp+140],ymm1 (material)
+c5 fc 28 85 60 01 00 00       # vmovaps ymm0,[rbp+160]
+c5 fc 58 83 80 01 00 00       # vaddps ymm0,ymm0,[rbx+180]
+c5 fc 28 8d 80 01 00 00       # vmovaps ymm1,[rbp+180]
+c5 fc 28 95 a0 01 00 00       # vmovaps ymm2,[rbp+1a0]
+ff 96 48 15 00 00             # call full map
+c5 fc 5c 85 60 07 00 00       # vsubps ymm0,ymm0,[rbp+760]
+c5 fc 29 85 c0 01 00 00       # vmovaps [rbp+1c0],ymm0
+c5 fc 28 85 60 01 00 00       # vmovaps ymm0,[rbp+160]
+c5 fc 28 8d 80 01 00 00       # vmovaps ymm1,[rbp+180]
+c5 f4 58 8b 80 01 00 00       # vaddps ymm1,ymm1,[rbx+180]
+c5 fc 28 95 a0 01 00 00       # vmovaps ymm2,[rbp+1a0]
+ff 96 48 15 00 00             # call full map
+c5 fc 5c 85 60 07 00 00       # vsubps ymm0,ymm0,[rbp+760]
+c5 fc 29 85 e0 01 00 00       # vmovaps [rbp+1e0],ymm0
+c5 fc 28 85 60 01 00 00       # vmovaps ymm0,[rbp+160]
+c5 fc 28 8d 80 01 00 00       # vmovaps ymm1,[rbp+180]
+c5 fc 28 95 a0 01 00 00       # vmovaps ymm2,[rbp+1a0]
+c5 ec 58 93 80 01 00 00       # vaddps ymm2,ymm2,[rbx+180]
+ff 96 48 15 00 00             # call full map
+c5 fc 5c 85 60 07 00 00       # vsubps ymm0,ymm0,[rbp+760]
+c5 fc 28 d0                   # vmovaps ymm2,ymm0
+c5 fc 28 85 c0 01 00 00       # vmovaps ymm0,[rbp+1c0]
+c5 fc 28 8d e0 01 00 00       # vmovaps ymm1,[rbp+1e0]
+41 ff 57 e0                   # call norm3
+c5 fc 59 85 20 05 00 00       # vmulps ymm0,ymm0,[rbp+520]
+c5 f4 59 8d 20 05 00 00       # vmulps ymm1,ymm1,[rbp+520]
+c5 ec 59 95 20 05 00 00       # vmulps ymm2,ymm2,[rbp+520]
+c5 fc 29 85 c0 01 00 00       # vmovaps [rbp+1c0],ymm0
+c5 fc 29 8d e0 01 00 00       # vmovaps [rbp+1e0],ymm1
+c5 fc 29 95 00 02 00 00       # vmovaps [rbp+200],ymm2
+c3                            # ret
+
+# --- primary: camera rays with pixel jitter and lens
+41 ff 57 80                   # FN primary: call rnd2
+c5 fc 58 86 80 14 00 00       # vaddps ymm0,ymm0,[rsi+1480]
+c5 fc 59 86 80 0a 00 00       # vmulps ymm0,ymm0,[rsi+a80]
+c5 fc 29 85 60 07 00 00       # vmovaps [rbp+760],ymm0
+c5 fc 28 96 a0 14 00 00       # vmovaps ymm2,[rsi+14a0]
+c5 ec 5c d1                   # vsubps ymm2,ymm2,ymm1
+c5 ec 59 96 80 0a 00 00       # vmulps ymm2,ymm2,[rsi+a80]
+c5 fc 29 95 80 07 00 00       # vmovaps [rbp+780],ymm2
+41 ff 57 b0                   # call rndsphere
+c5 fc 59 86 40 0a 00 00       # vmulps ymm0,ymm0,[rsi+a40]
+c5 f4 59 8e 40 0a 00 00       # vmulps ymm1,ymm1,[rsi+a40]
+c5 fc 28 9e 60 0a 00 00       # vmovaps ymm3,[rsi+a60]
+c5 fc 28 a5 60 07 00 00       # vmovaps ymm4,[rbp+760]
+c4 e2 65 bc e0                # vfnmadd231ps ymm4,ymm3,ymm0
+c5 fc 28 ad 80 07 00 00       # vmovaps ymm5,[rbp+780]
+c4 e2 65 bc e9                # vfnmadd231ps ymm5,ymm3,ymm1
+c5 fc 28 96 c0 08 00 00       # vmovaps ymm2,[rsi+8c0]
+c4 e2 7d b8 96 20 09 00 00    # vfmadd231ps ymm2,ymm0,[rsi+920]
+c4 e2 75 b8 96 80 09 00 00    # vfmadd231ps ymm2,ymm1,[rsi+980]
+c5 fc 29 55 00                # vmovaps [rbp+0],ymm2
+c5 fc 28 96 e0 08 00 00       # vmovaps ymm2,[rsi+8e0]
+c4 e2 7d b8 96 40 09 00 00    # vfmadd231ps ymm2,ymm0,[rsi+940]
+c4 e2 75 b8 96 a0 09 00 00    # vfmadd231ps ymm2,ymm1,[rsi+9a0]
+c5 fc 29 55 20                # vmovaps [rbp+20],ymm2
+c5 fc 28 96 00 09 00 00       # vmovaps ymm2,[rsi+900]
+c4 e2 7d b8 96 60 09 00 00    # vfmadd231ps ymm2,ymm0,[rsi+960]
+c4 e2 75 b8 96 c0 09 00 00    # vfmadd231ps ymm2,ymm1,[rsi+9c0]
+c5 fc 29 55 40                # vmovaps [rbp+40],ymm2
+c5 fc 28 86 e0 09 00 00       # vmovaps ymm0,[rsi+9e0]
+c4 e2 5d b8 86 20 09 00 00    # vfmadd231ps ymm0,ymm4,[rsi+920]
+c4 e2 55 b8 86 80 09 00 00    # vfmadd231ps ymm0,ymm5,[rsi+980]
+c5 fc 28 8e 00 0a 00 00       # vmovaps ymm1,[rsi+a00]
+c4 e2 5d b8 8e 40 09 00 00    # vfmadd231ps ymm1,ymm4,[rsi+940]
+c4 e2 55 b8 8e a0 09 00 00    # vfmadd231ps ymm1,ymm5,[rsi+9a0]
+c5 fc 28 96 20 0a 00 00       # vmovaps ymm2,[rsi+a20]
+c4 e2 5d b8 96 60 09 00 00    # vfmadd231ps ymm2,ymm4,[rsi+960]
+c4 e2 55 b8 96 c0 09 00 00    # vfmadd231ps ymm2,ymm5,[rsi+9c0]
+41 ff 57 e0                   # call norm3
+c5 fc 29 45 60                # vmovaps [rbp+60],ymm0
+c5 fc 29 8d 80 00 00 00       # vmovaps [rbp+80],ymm1
+c5 fc 29 95 a0 00 00 00       # vmovaps [rbp+a0],ymm2
+c3                            # ret
+
+# --- glass: ymm0 reflect lanes, ymm1 glass lanes; writes refracted directions, refraction mask, side
+c5 fc 55 f1                   # FN glass: vandnps ymm6,ymm0,ymm1
+c5 fc 28 95 20 05 00 00       # vmovaps ymm2,[rbp+520]
+c5 fc 28 9b 80 03 00 00       # vmovaps ymm3,[rbx+380]
+c4 e3 65 4a 9b a0 03 00 00 20 # vblendvps ymm3,ymm3,[rbx+3a0],ymm2
+c5 fc 28 a5 80 07 00 00       # vmovaps ymm4,[rbp+780]
+c5 dc 59 ec                   # vmulps ymm5,ymm4,ymm4
+c5 fc 28 7b 20                # vmovaps ymm7,[rbx+20]
+c5 c4 5c ed                   # vsubps ymm5,ymm7,ymm5
+c5 d4 59 eb                   # vmulps ymm5,ymm5,ymm3
+c5 d4 59 eb                   # vmulps ymm5,ymm5,ymm3
+c5 c4 5c ed                   # vsubps ymm5,ymm7,ymm5
+c5 d4 55 f6                   # vandnps ymm6,ymm5,ymm6
+c5 fc 29 b5 e0 07 00 00       # vmovaps [rbp+7e0],ymm6
+c5 fc 51 ed                   # vsqrtps ymm5,ymm5
+c4 e2 65 a8 e5                # vfmadd213ps ymm4,ymm3,ymm5
+c5 e4 59 45 60                # vmulps ymm0,ymm3,[rbp+60]
+c4 e2 5d bc 85 c0 01 00 00    # vfnmadd231ps ymm0,ymm4,[rbp+1c0]
+c5 fc 28 8d c0 06 00 00       # vmovaps ymm1,[rbp+6c0]
+c4 e3 75 4a c8 60             # vblendvps ymm1,ymm1,ymm0,ymm6
+c5 fc 29 8d c0 06 00 00       # vmovaps [rbp+6c0],ymm1
+c5 e4 59 85 80 00 00 00       # vmulps ymm0,ymm3,[rbp+80]
+c4 e2 5d bc 85 e0 01 00 00    # vfnmadd231ps ymm0,ymm4,[rbp+1e0]
+c5 fc 28 8d e0 06 00 00       # vmovaps ymm1,[rbp+6e0]
+c4 e3 75 4a c8 60             # vblendvps ymm1,ymm1,ymm0,ymm6
+c5 fc 29 8d e0 06 00 00       # vmovaps [rbp+6e0],ymm1
+c5 e4 59 85 a0 00 00 00       # vmulps ymm0,ymm3,[rbp+a0]
+c4 e2 5d bc 85 00 02 00 00    # vfnmadd231ps ymm0,ymm4,[rbp+200]
+c5 fc 28 8d 00 07 00 00       # vmovaps ymm1,[rbp+700]
+c4 e3 75 4a c8 60             # vblendvps ymm1,ymm1,ymm0,ymm6
+c5 fc 29 8d 00 07 00 00       # vmovaps [rbp+700],ymm1
+c5 cc 54 b3 00 01 00 00       # vandps ymm6,ymm6,[rbx+100]
+c5 ec 57 d6                   # vxorps ymm2,ymm2,ymm6
+c5 fc 29 95 20 05 00 00       # vmovaps [rbp+520],ymm2
+c3                            # ret
+
+# --- begin: fresh packet; channels I E A P N F L2 m live at rbp+280..4e0
+c5 fd 76 c0                   # FN begin: vpcmpeqd ymm0,ymm0,ymm0
+c5 fc 29 85 00 01 00 00       # vmovaps [rbp+100],ymm0 active
+c5 fc 29 85 80 05 00 00       # vmovaps [rbp+580],ymm0 lanes to march
+c5 fc 29 85 00 05 00 00       # vmovaps [rbp+500],ymm0 specular
+c5 f4 57 c9                   # vxorps ymm1,ymm1,ymm1
+c5 fc 29 8d 40 07 00 00       # vmovaps [rbp+740],ymm1 featured
+b9 60 02 00 00                # mov ecx,0x260
+c5 fc 29 8c 0d 80 02 00 00    # vmovaps [rbp+rcx+280],ymm1
+83 e9 20                      # sub ecx,32
+79 f2                         # jns
+c5 fc 28 43 20                # vmovaps ymm0,[rbx+20]
+c5 fc 29 85 20 02 00 00       # vmovaps [rbp+220],ymm0 throughput
+c5 fc 29 85 40 02 00 00       # vmovaps [rbp+240],ymm0
+c5 fc 29 85 60 02 00 00       # vmovaps [rbp+260],ymm0
+c5 fc 29 85 20 05 00 00       # vmovaps [rbp+520],ymm0 side
+ff a6 40 15 00 00             # jmp bound (flat walls: their distance goes in Tmax)
+
+# --- shade: after the march: emission, material choice, first-hit features, shadow ray towards the light
+c5 fc 28 8d 00 01 00 00       # FN shade: vmovaps ymm1,[rbp+100]
+c5 fc 50 c1                   # vmovmskps eax,ymm1
+85 c0                         # test eax,eax
+75 09                         # jnz go
+c5 fc 29 8d 80 05 00 00       # vmovaps [rbp+580],ymm1
+c3                            # ret
+c5 fc 28 85 20 01 00 00       # go: vmovaps ymm0,[rbp+120]
+c5 fc 28 95 c0 00 00 00       # vmovaps ymm2,[rbp+c0]
+c5 fc 28 9d e0 00 00 00       # vmovaps ymm3,[rbp+e0]
+c4 e3 6d 4a fb 00             # vblendvps ymm7,ymm2,ymm3,ymm0
+c5 ec c2 a6 00 13 00 00 01    # vcmpps ymm4,ymm2,[rsi+1300],1
+c5 fc 56 c4                   # vorps ymm0,ymm0,ymm4
+c5 fc 54 c1                   # vandps ymm0,ymm0,ymm1
+c5 fc 29 85 20 01 00 00       # vmovaps [rbp+120],ymm0
+c5 fc 29 bd e0 00 00 00       # vmovaps [rbp+e0],ymm7
+c5 fc 28 45 60                # vmovaps ymm0,[rbp+60]
+c4 e2 45 a8 45 00             # vfmadd213ps ymm0,ymm7,[rbp+0]
+c5 fc 29 85 60 01 00 00       # vmovaps [rbp+160],ymm0
+c5 fc 28 8d 80 00 00 00       # vmovaps ymm1,[rbp+80]
+c4 e2 45 a8 4d 20             # vfmadd213ps ymm1,ymm7,[rbp+20]
+c5 fc 29 8d 80 01 00 00       # vmovaps [rbp+180],ymm1
+c5 fc 28 95 a0 00 00 00       # vmovaps ymm2,[rbp+a0]
+c4 e2 45 a8 55 40             # vfmadd213ps ymm2,ymm7,[rbp+40]
+c5 fc 29 95 a0 01 00 00       # vmovaps [rbp+1a0],ymm2
+c5 fc 28 85 20 01 00 00       # vmovaps ymm0,[rbp+120]
+c5 fc 55 85 00 01 00 00       # vandnps ymm0,ymm0,[rbp+100] missed
+c5 fc 29 85 60 07 00 00       # vmovaps [rbp+760],ymm0
+c5 fc 50 c0                   # vmovmskps eax,ymm0
+85 c0                         # test eax,eax
+0f 84 e6 00 00 00             # jz nomiss
+c5 fc 28 bd 40 07 00 00       # vmovaps ymm7,[rbp+740]
+c5 c4 55 bd 60 07 00 00       # vandnps ymm7,ymm7,[rbp+760]  first thing seen is the sky: that is the feature
+b9 40 00 00 00                # mov ecx,0x40
+c5 fc 28 84 0d a0 03 00 00    # M: vmovaps ymm0,[rbp+rcx+3a0]
+c4 e3 7d 4a 84 0d 60 01 00 00 70 # vblendvps ymm0,ymm0,[rbp+rcx+160],ymm7
+c5 fc 29 84 0d a0 03 00 00    # vmovaps [rbp+rcx+3a0],ymm0
+c5 fc 28 4c 0d 60             # vmovaps ymm1,[rbp+rcx+60]
+c5 f4 57 8b 00 01 00 00       # vxorps ymm1,ymm1,[rbx+100]
+c5 fc 28 84 0d 00 04 00 00    # vmovaps ymm0,[rbp+rcx+400]
+c4 e3 7d 4a c1 70             # vblendvps ymm0,ymm0,ymm1,ymm7
+c5 fc 29 84 0d 00 04 00 00    # vmovaps [rbp+rcx+400],ymm0
+83 e9 20                      # sub ecx,32
+79 b8                         # jns M
+c5 fc 28 85 e0 04 00 00       # vmovaps ymm0,[rbp+4e0]
+c4 e3 7d 4a 43 20 70          # vblendvps ymm0,ymm0,[rbx+20],ymm7
+c5 fc 29 85 e0 04 00 00       # vmovaps [rbp+4e0],ymm0
+c5 c4 56 bd 40 07 00 00       # vorps ymm7,ymm7,[rbp+740]
+c5 fc 29 bd 40 07 00 00       # vmovaps [rbp+740],ymm7
+ff 96 30 14 00 00             # call sky
+c5 fc 28 9d 60 07 00 00       # vmovaps ymm3,[rbp+760]
+c5 fc 54 c3                   # vandps ymm0,ymm0,ymm3
+c5 fc 59 85 20 02 00 00       # vmulps ymm0,ymm0,[rbp+220]
+c5 fc 58 85 80 02 00 00       # vaddps ymm0,ymm0,[rbp+280]
+c5 fc 29 85 80 02 00 00       # vmovaps [rbp+280],ymm0
+c5 f4 54 cb                   # vandps ymm1,ymm1,ymm3
+c5 f4 59 8d 40 02 00 00       # vmulps ymm1,ymm1,[rbp+240]
+c5 f4 58 8d a0 02 00 00       # vaddps ymm1,ymm1,[rbp+2a0]
+c5 fc 29 8d a0 02 00 00       # vmovaps [rbp+2a0],ymm1
+c5 ec 54 d3                   # vandps ymm2,ymm2,ymm3
+c5 ec 59 95 60 02 00 00       # vmulps ymm2,ymm2,[rbp+260]
+c5 ec 58 95 c0 02 00 00       # vaddps ymm2,ymm2,[rbp+2c0]
+c5 fc 29 95 c0 02 00 00       # vmovaps [rbp+2c0],ymm2
+c5 fc 28 85 20 01 00 00       # nomiss: vmovaps ymm0,[rbp+120]
+c5 fc 29 85 00 01 00 00       # vmovaps [rbp+100],ymm0
+c5 fc 50 c0                   # vmovmskps eax,ymm0
+85 c0                         # test eax,eax
+75 09                         # jnz +9
+c5 fc 29 85 80 05 00 00       # vmovaps [rbp+580],ymm0
+c3                            # ret
+41 ff 57 98                   # call normal
+c5 fc 28 bd 40 01 00 00       # vmovaps ymm7,[rbp+140]
+c4 e2 45 16 86 00 08 00 00    # vpermps ymm0,ymm7,[rsi+800]
+c4 e2 45 16 8e 20 08 00 00    # vpermps ymm1,ymm7,[rsi+820]
+c4 e2 45 16 96 40 08 00 00    # vpermps ymm2,ymm7,[rsi+840]
+c4 e2 45 16 9e 60 08 00 00    # vpermps ymm3,ymm7,[rsi+860]
+c5 fc 29 85 80 05 00 00       # vmovaps [rbp+580],ymm0
+c5 fc 29 8d a0 05 00 00       # vmovaps [rbp+5a0],ymm1
+c5 fc 29 95 c0 05 00 00       # vmovaps [rbp+5c0],ymm2
+c5 fc 59 e3                   # vmulps ymm4,ymm0,ymm3
+c5 fc 29 a5 e0 05 00 00       # vmovaps [rbp+5e0],ymm4
+c5 f4 59 e3                   # vmulps ymm4,ymm1,ymm3
+c5 fc 29 a5 00 06 00 00       # vmovaps [rbp+600],ymm4
+c5 ec 59 e3                   # vmulps ymm4,ymm2,ymm3
+c5 fc 29 a5 20 06 00 00       # vmovaps [rbp+620],ymm4
+c4 e2 45 16 86 80 08 00 00    # vpermps ymm0,ymm7,[rsi+880]
+c5 fc 29 85 40 06 00 00       # vmovaps [rbp+640],ymm0
+c4 e2 45 16 86 a0 08 00 00    # vpermps ymm0,ymm7,[rsi+8a0]
+c5 fc 29 85 60 06 00 00       # vmovaps [rbp+660],ymm0
+ff 96 28 14 00 00             # call the scene's shade hook
+c5 fd 6f 9d 40 01 00 00       # vmovdqa ymm3,[rbp+140]
+c5 e5 76 9b 80 02 00 00       # vpcmpeqd ymm3,ymm3,[rbx+280]
+c5 fc 28 a5 00 05 00 00       # vmovaps ymm4,[rbp+500]
+c5 dc 55 db                   # vandnps ymm3,ymm4,ymm3
+c5 e4 55 9d 00 01 00 00       # vandnps ymm3,ymm3,[rbp+100]
+c5 e4 54 85 e0 05 00 00       # vandps ymm0,ymm3,[rbp+5e0]
+c5 fc 59 85 20 02 00 00       # vmulps ymm0,ymm0,[rbp+220]
+c5 fc 58 85 80 02 00 00       # vaddps ymm0,ymm0,[rbp+280]
+c5 fc 29 85 80 02 00 00       # vmovaps [rbp+280],ymm0
+c5 e4 54 85 00 06 00 00       # vandps ymm0,ymm3,[rbp+600]
+c5 fc 59 85 40 02 00 00       # vmulps ymm0,ymm0,[rbp+240]
+c5 fc 58 85 a0 02 00 00       # vaddps ymm0,ymm0,[rbp+2a0]
+c5 fc 29 85 a0 02 00 00       # vmovaps [rbp+2a0],ymm0
+c5 e4 54 85 20 06 00 00       # vandps ymm0,ymm3,[rbp+620]
+c5 fc 59 85 60 02 00 00       # vmulps ymm0,ymm0,[rbp+260]
+c5 fc 58 85 c0 02 00 00       # vaddps ymm0,ymm0,[rbp+2c0]
+c5 fc 29 85 c0 02 00 00       # vmovaps [rbp+2c0],ymm0
+c5 fc 28 45 60                # vmovaps ymm0,[rbp+60]
+c5 fc 59 85 c0 01 00 00       # vmulps ymm0,ymm0,[rbp+1c0]
+c5 fc 28 8d 80 00 00 00       # vmovaps ymm1,[rbp+80]
+c4 e2 75 b8 85 e0 01 00 00    # vfmadd231ps ymm0,ymm1,[rbp+1e0]
+c5 fc 28 8d a0 00 00 00       # vmovaps ymm1,[rbp+a0]
+c4 e2 75 b8 85 00 02 00 00    # vfmadd231ps ymm0,ymm1,[rbp+200]
+c5 fc 29 85 80 07 00 00       # vmovaps [rbp+780],ymm0  D.N
+c5 fc 58 4b 20                # vaddps ymm1,ymm0,[rbx+20]
+c5 ec 57 d2                   # vxorps ymm2,ymm2,ymm2
+c5 f4 5f ca                   # vmaxps ymm1,ymm1,ymm2
+c5 f4 59 d1                   # vmulps ymm2,ymm1,ymm1
+c5 ec 59 d2                   # vmulps ymm2,ymm2,ymm2
+c5 f4 59 ca                   # vmulps ymm1,ymm1,ymm2
+c5 fc 28 a5 40 06 00 00       # vmovaps ymm4,[rbp+640]
+c5 fc 28 5b 20                # vmovaps ymm3,[rbx+20]
+c5 e4 5c ec                   # vsubps ymm5,ymm3,ymm4
+c5 dc 59 b3 80 00 00 00       # vmulps ymm6,ymm4,[rbx+80]
+c5 d4 5d ee                   # vminps ymm5,ymm5,ymm6
+c4 e2 55 a8 cc                # vfmadd213ps ymm1,ymm5,ymm4
+c5 fc 29 8d a0 07 00 00       # vmovaps [rbp+7a0],ymm1  Fresnel
+41 ff 57 80                   # call rnd2
+c5 fc c2 85 a0 07 00 00 01    # vcmpps ymm0,ymm0,[rbp+7a0],1
+c5 fc 29 85 c0 07 00 00       # vmovaps [rbp+7c0],ymm0
+41 ff 57 b0                   # call rndsphere
+c5 fc 28 bd 80 07 00 00       # vmovaps ymm7,[rbp+780]
+c5 c4 58 ff                   # vaddps ymm7,ymm7,ymm7
+c5 fc 28 b5 60 06 00 00       # vmovaps ymm6,[rbp+660]
+c5 fc 59 c6                   # vmulps ymm0,ymm0,ymm6
+c5 fc 58 45 60                # vaddps ymm0,ymm0,[rbp+60]
+c4 e2 45 bc 85 c0 01 00 00    # vfnmadd231ps ymm0,ymm7,[rbp+1c0]
+c5 f4 59 ce                   # vmulps ymm1,ymm1,ymm6
+c5 f4 58 8d 80 00 00 00       # vaddps ymm1,ymm1,[rbp+80]
+c4 e2 45 bc 8d e0 01 00 00    # vfnmadd231ps ymm1,ymm7,[rbp+1e0]
+c5 ec 59 d6                   # vmulps ymm2,ymm2,ymm6
+c5 ec 58 95 a0 00 00 00       # vaddps ymm2,ymm2,[rbp+a0]
+c4 e2 45 bc 95 00 02 00 00    # vfnmadd231ps ymm2,ymm7,[rbp+200]
+41 ff 57 e0                   # call norm3
+c5 fc 29 85 c0 06 00 00       # vmovaps [rbp+6c0],ymm0
+c5 fc 29 8d e0 06 00 00       # vmovaps [rbp+6e0],ymm1
+c5 fc 29 95 00 07 00 00       # vmovaps [rbp+700],ymm2
+c5 ec 57 d2                   # vxorps ymm2,ymm2,ymm2
+c5 fc 29 95 e0 07 00 00       # vmovaps [rbp+7e0],ymm2
+c5 fd 6f 8d 40 01 00 00       # vmovdqa ymm1,[rbp+140]
+c5 f5 76 8b a0 02 00 00       # vpcmpeqd ymm1,ymm1,[rbx+2a0]
+c5 fc 28 85 c0 07 00 00       # vmovaps ymm0,[rbp+7c0]
+c5 fc 56 d1                   # vorps ymm2,ymm0,ymm1
+c5 ec 55 95 00 01 00 00       # vandnps ymm2,ymm2,[rbp+100]
+c5 fc 29 95 c0 07 00 00       # vmovaps [rbp+7c0],ymm2  diffuse lanes
+c5 fc 50 c1                   # vmovmskps eax,ymm1
+85 c0                         # test eax,eax
+74 04                         # jz +4
+41 ff 57 f8                   # call glass
+c5 fc 28 b5 40 06 00 00       # vmovaps ymm6,[rbp+640]
+c5 cc c2 73 40 0e             # vcmpps ymm6,ymm6,[rbx+40],14
+c5 fd 6f ad 40 01 00 00       # vmovdqa ymm5,[rbp+140]
+c5 d5 76 ab a0 02 00 00       # vpcmpeqd ymm5,ymm5,[rbx+2a0]
+c5 cc 56 f5                   # vorps ymm6,ymm6,ymm5  mirror or glass
+c5 fc 28 bd c0 07 00 00       # vmovaps ymm7,[rbp+7c0]
+c5 c4 55 ee                   # vandnps ymm5,ymm7,ymm6
+c5 cc 56 f7                   # vorps ymm6,ymm6,ymm7  tinted by the surface
+c5 d4 56 ad 40 07 00 00       # vorps ymm5,ymm5,[rbp+740]
+c5 d4 55 bd 00 01 00 00       # vandnps ymm7,ymm5,[rbp+100]  first surface that is not a mirror
+c5 fc 28 63 20                # vmovaps ymm4,[rbx+20]
+c5 fc 28 85 20 02 00 00       # vmovaps ymm0,[rbp+220]
+c5 fc 59 8d 80 05 00 00       # vmulps ymm1,ymm0,[rbp+580]
+c4 e3 7d 4a c1 60             # vblendvps ymm0,ymm0,ymm1,ymm6
+c5 fc 29 85 20 02 00 00       # vmovaps [rbp+220],ymm0
+c5 fc 28 85 40 02 00 00       # vmovaps ymm0,[rbp+240]
+c5 fc 59 8d a0 05 00 00       # vmulps ymm1,ymm0,[rbp+5a0]
+c4 e3 7d 4a c1 60             # vblendvps ymm0,ymm0,ymm1,ymm6
+c5 fc 29 85 40 02 00 00       # vmovaps [rbp+240],ymm0
+c5 fc 28 85 60 02 00 00       # vmovaps ymm0,[rbp+260]
+c5 fc 59 8d c0 05 00 00       # vmulps ymm1,ymm0,[rbp+5c0]
+c4 e3 7d 4a c1 60             # vblendvps ymm0,ymm0,ymm1,ymm6
+c5 fc 29 85 60 02 00 00       # vmovaps [rbp+260],ymm0
+b9 a0 00 00 00                # mov ecx,0xa0
+c5 fc 28 84 0d a0 03 00 00    # vmovaps ymm0,[rbp+rcx+3a0]
+c4 e3 7d 4a 84 0d 60 01 00 00 70 # vblendvps ymm0,ymm0,[rbp+rcx+160],ymm7
+c5 fc 29 84 0d a0 03 00 00    # vmovaps [rbp+rcx+3a0],ymm0
+83 e9 20                      # sub ecx,32
+79 de                         # jns
+c5 fc 28 85 e0 04 00 00       # vmovaps ymm0,[rbp+4e0]
+c4 e3 7d 4a c4 70             # vblendvps ymm0,ymm0,ymm4,ymm7
+c5 fc 29 85 e0 04 00 00       # vmovaps [rbp+4e0],ymm0
+c5 c4 56 bd 40 07 00 00       # vorps ymm7,ymm7,[rbp+740]
+c5 fc 29 bd 40 07 00 00       # vmovaps [rbp+740],ymm7
+c5 fc 28 9b a0 01 00 00       # vmovaps ymm3,[rbx+1a0]
+c5 fc 28 85 60 01 00 00       # vmovaps ymm0,[rbp+160]
+c4 e2 65 b8 85 c0 01 00 00    # vfmadd231ps ymm0,ymm3,[rbp+1c0]
+c5 fc 29 45 00                # vmovaps [rbp+0],ymm0
+c5 fc 28 85 80 01 00 00       # vmovaps ymm0,[rbp+180]
+c4 e2 65 b8 85 e0 01 00 00    # vfmadd231ps ymm0,ymm3,[rbp+1e0]
+c5 fc 29 45 20                # vmovaps [rbp+20],ymm0
+c5 fc 28 85 a0 01 00 00       # vmovaps ymm0,[rbp+1a0]
+c4 e2 65 b8 85 00 02 00 00    # vfmadd231ps ymm0,ymm3,[rbp+200]
+c5 fc 29 45 40                # vmovaps [rbp+40],ymm0
+c5 fc 28 85 c0 07 00 00       # vmovaps ymm0,[rbp+7c0]
+c5 fc 50 c0                   # vmovmskps eax,ymm0
+85 c0                         # test eax,eax
+75 11                         # jnz +17
+c5 fc 29 85 80 05 00 00       # vmovaps [rbp+580],ymm0
+c5 fc 29 85 20 07 00 00       # vmovaps [rbp+720],ymm0
+c3                            # ret
+ff 96 38 14 00 00             # call light
+c5 fc 28 8d c0 01 00 00       # vmovaps ymm1,[rbp+1c0]
+c5 f4 59 4d 60                # vmulps ymm1,ymm1,[rbp+60]
+c5 fc 28 95 e0 01 00 00       # vmovaps ymm2,[rbp+1e0]
+c4 e2 6d b8 8d 80 00 00 00    # vfmadd231ps ymm1,ymm2,[rbp+80]
+c5 fc 28 95 00 02 00 00       # vmovaps ymm2,[rbp+200]
+c4 e2 6d b8 8d a0 00 00 00    # vfmadd231ps ymm1,ymm2,[rbp+a0]
+c5 fc 59 c1                   # vmulps ymm0,ymm0,ymm1
+c5 fc 54 85 c0 07 00 00       # vandps ymm0,ymm0,[rbp+7c0]
+c5 ec 57 d2                   # vxorps ymm2,ymm2,ymm2
+c5 6c c2 f0 01                # vcmpps ymm14,ymm2,ymm0,1
+c5 8c 54 c0                   # vandps ymm0,ymm14,ymm0
+c5 fc 29 85 20 07 00 00       # vmovaps [rbp+720],ymm0
+c5 7c 29 b5 80 05 00 00       # vmovaps [rbp+580],ymm14
+c3                            # ret
+
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # (66 unused bytes)
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00
+# --- bounce: after the shadow march: add the light, choose the next direction
+c5 fc 28 8d 00 01 00 00       # FN bounce: vmovaps ymm1,[rbp+100]
+c5 fc 50 c1                   # vmovmskps eax,ymm1
+85 c0                         # test eax,eax
+75 09                         # jnz go
+c5 fc 29 8d 80 05 00 00       # vmovaps [rbp+580],ymm1
+c3                            # ret
+c5 fc 28 bd 20 01 00 00       # go: vmovaps ymm7,[rbp+120]
+c5 c4 55 bd 20 07 00 00       # vandnps ymm7,ymm7,[rbp+720]
+c5 c4 59 85 20 02 00 00       # vmulps ymm0,ymm7,[rbp+220]
+c5 fc 59 86 60 0b 00 00       # vmulps ymm0,ymm0,[rsi+b60]
+c5 fc 58 85 80 02 00 00       # vaddps ymm0,ymm0,[rbp+280]
+c5 fc 29 85 80 02 00 00       # vmovaps [rbp+280],ymm0
+c5 c4 59 85 40 02 00 00       # vmulps ymm0,ymm7,[rbp+240]
+c5 fc 59 86 80 0b 00 00       # vmulps ymm0,ymm0,[rsi+b80]
+c5 fc 58 85 a0 02 00 00       # vaddps ymm0,ymm0,[rbp+2a0]
+c5 fc 29 85 a0 02 00 00       # vmovaps [rbp+2a0],ymm0
+c5 c4 59 85 60 02 00 00       # vmulps ymm0,ymm7,[rbp+260]
+c5 fc 59 86 a0 0b 00 00       # vmulps ymm0,ymm0,[rsi+ba0]
+c5 fc 58 85 c0 02 00 00       # vaddps ymm0,ymm0,[rbp+2c0]
+c5 fc 29 85 c0 02 00 00       # vmovaps [rbp+2c0],ymm0
+41 ff 57 b0                   # call rndsphere
+c5 fc 58 85 c0 01 00 00       # vaddps ymm0,ymm0,[rbp+1c0]
+c5 f4 58 8d e0 01 00 00       # vaddps ymm1,ymm1,[rbp+1e0]
+c5 ec 58 95 00 02 00 00       # vaddps ymm2,ymm2,[rbp+200]
+41 ff 57 e0                   # call norm3
+c5 fc 28 bd c0 07 00 00       # vmovaps ymm7,[rbp+7c0]
+c5 fc 28 9d c0 06 00 00       # vmovaps ymm3,[rbp+6c0]
+c4 e3 65 4a c0 70             # vblendvps ymm0,ymm3,ymm0,ymm7
+c5 fc 29 45 60                # vmovaps [rbp+60],ymm0
+c5 fc 28 9d e0 06 00 00       # vmovaps ymm3,[rbp+6e0]
+c4 e3 65 4a c9 70             # vblendvps ymm1,ymm3,ymm1,ymm7
+c5 fc 29 8d 80 00 00 00       # vmovaps [rbp+80],ymm1
+c5 fc 28 9d 00 07 00 00       # vmovaps ymm3,[rbp+700]
+c4 e3 65 4a d2 70             # vblendvps ymm2,ymm3,ymm2,ymm7
+c5 fc 29 95 a0 00 00 00       # vmovaps [rbp+a0],ymm2
+c5 fc 28 b5 e0 07 00 00       # vmovaps ymm6,[rbp+7e0]
+c5 fc 50 c6                   # vmovmskps eax,ymm6
+85 c0                         # test eax,eax
+74 47                         # jz +71
+c5 e4 57 db                   # vxorps ymm3,ymm3,ymm3
+c4 e3 65 4a 9b 00 07 00 00 60 # vblendvps ymm3,ymm3,[rbx+700],ymm6
+c5 fc 28 45 00                # vmovaps ymm0,[rbp+0]
+c4 e2 65 bc 85 c0 01 00 00    # vfnmadd231ps ymm0,ymm3,[rbp+1c0]
+c5 fc 29 45 00                # vmovaps [rbp+0],ymm0
+c5 fc 28 45 20                # vmovaps ymm0,[rbp+20]
+c4 e2 65 bc 85 e0 01 00 00    # vfnmadd231ps ymm0,ymm3,[rbp+1e0]
+c5 fc 29 45 20                # vmovaps [rbp+20],ymm0
+c5 fc 28 45 40                # vmovaps ymm0,[rbp+40]
+c4 e2 65 bc 85 00 02 00 00    # vfnmadd231ps ymm0,ymm3,[rbp+200]
+c5 fc 29 45 40                # vmovaps [rbp+40],ymm0
+c5 fd 76 c0                   # vpcmpeqd ymm0,ymm0,ymm0
+c5 c4 57 c0                   # vxorps ymm0,ymm7,ymm0
+c5 fc 29 85 00 05 00 00       # vmovaps [rbp+500],ymm0
+c5 fc 28 85 00 01 00 00       # vmovaps ymm0,[rbp+100]
+c5 fc 29 85 80 05 00 00       # vmovaps [rbp+580],ymm0
+ff a6 40 15 00 00             # jmp bound
+
+# --- finish: clamp, squared brightness
+c5 fc 28 85 80 02 00 00       # FN finish: vmovaps ymm0,[rbp+280]
+c5 fc 5d 83 60 05 00 00       # vminps ymm0,ymm0,[rbx+560]
+c5 fc 29 85 80 02 00 00       # vmovaps [rbp+280],ymm0
+c5 fc 28 85 a0 02 00 00       # vmovaps ymm0,[rbp+2a0]
+c5 fc 5d 83 60 05 00 00       # vminps ymm0,ymm0,[rbx+560]
+c5 fc 29 85 a0 02 00 00       # vmovaps [rbp+2a0],ymm0
+c5 fc 28 85 c0 02 00 00       # vmovaps ymm0,[rbp+2c0]
+c5 fc 5d 83 60 05 00 00       # vminps ymm0,ymm0,[rbx+560]
+c5 fc 29 85 c0 02 00 00       # vmovaps [rbp+2c0],ymm0
+c5 fc 58 85 a0 02 00 00       # vaddps ymm0,ymm0,[rbp+2a0]
+c5 fc 58 85 80 02 00 00       # vaddps ymm0,ymm0,[rbp+280]
+c5 fc 59 c0                   # vmulps ymm0,ymm0,ymm0
+c5 fc 29 85 c0 04 00 00       # vmovaps [rbp+4c0],ymm0
+c3                            # ret
+
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # (20 unused bytes)
+00 00 00 00
+# --- pixels: every pixel of the current layer, in strips of 32 pixels; K packets of 8 paths per pixel
+48 89 ee                      # FN pixels: mov rsi,rbp
+45 31 f6                      # xor r14d,r14d
+45 31 ed                      # Y: xor r13d,r13d
+48 8d ae 00 00 01 00          # X: lea rbp,[rsi+10000]
+45 89 ec                      # mov r12d,r13d
+83 be 58 14 00 00 00          # GP: cmp [rsi+1458],0
+74 10                         # je go
+41 ff 57 28                   # call wipe
+3b 86 58 14 00 00             # cmp eax,[rsi+1458]
+0f 85 32 01 00 00             # jne NEXTPX
+41 69 cc b1 79 37 9e          # go: imul ecx,r12d,0x9e3779b1
+41 69 c6 77 ca eb 85          # imul eax,r14d,0x85ebca77
+31 c8                         # xor eax,ecx
+89 c1                         # mov ecx,eax
+c1 e9 0f                      # shr ecx,15
+31 c8                         # xor eax,ecx
+69 c0 77 ca eb 85             # imul eax,eax,0x85ebca77
+89 c1                         # mov ecx,eax
+c1 e9 0d                      # shr ecx,13
+31 c8                         # xor eax,ecx
+41 89 c2                      # mov r10d,eax (pixel hash)
+41 69 c4 33 33 33 33          # imul eax,r12d,0x33333333 (screen lattice: x/5 + y/25, so that all four
+41 69 ce a4 70 3d 0a          # imul ecx,r14d,0x0a3d70a4  filter passes see 25 evenly spread values)
+01 c8                         # add eax,ecx
+c5 f9 6e c0                   # vmovd xmm0,eax
+c4 e2 7d 58 c0                # vpbroadcastd ymm0,xmm0
+c5 fd 7f 86 c0 15 00 00       # vmovdqa [rsi+15c0],ymm0
+41 69 c4 a4 70 3d 0a          # imul eax,r12d,0x0a3d70a4  x/25 + y/5
+41 69 ce 33 33 33 33          # imul ecx,r14d,0x33333333
+01 c8                         # add eax,ecx
+c5 f9 6e c0                   # vmovd xmm0,eax
+c4 e2 7d 58 c0                # vpbroadcastd ymm0,xmm0
+c5 fd 7f 86 e0 15 00 00       # vmovdqa [rsi+15e0],ymm0
+c4 c1 7a 2a c4                # vcvtsi2ss xmm0,xmm0,r12d
+c5 fa 5c 83 e0 04 00 00       # vsubss xmm0,xmm0,[rbx+4e0]
+c4 e2 7d 18 c0                # vbroadcastss ymm0,xmm0
+c5 fc 29 86 80 14 00 00       # vmovaps [rsi+1480],ymm0
+c4 c1 7a 2a ce                # vcvtsi2ss xmm1,xmm0,r14d
+c5 fa 10 83 00 05 00 00       # vmovss xmm0,[rbx+500]
+c5 fa 5c c1                   # vsubss xmm0,xmm0,xmm1
+c4 e2 7d 18 c0                # vbroadcastss ymm0,xmm0
+c5 fc 29 86 a0 14 00 00       # vmovaps [rsi+14a0],ymm0
+45 31 db                      # xor r11d,r11d
+8b 86 0c 14 00 00             # GK: mov eax,[rsi+140c]
+0f af 86 10 14 00 00          # imul eax,[rsi+1410]
+44 01 d8                      # add eax,r11d
+c1 e0 03                      # shl eax,3
+c5 f9 6e c0                   # vmovd xmm0,eax
+c4 e2 7d 58 c0                # vpbroadcastd ymm0,xmm0
+c5 fd fe 04 25 50 02 40 00    # vpaddd ymm0,ymm0,[0x400250]
+c4 e2 7d 40 8b 80 04 00 00    # vpmulld ymm1,ymm0,[rbx+480]
+c5 f5 fe 8e c0 15 00 00       # vpaddd ymm1,ymm1,[rsi+15c0]
+c5 fd 7f 8d 40 05 00 00       # vmovdqa [rbp+540],ymm1
+c4 e2 7d 40 8b a0 04 00 00    # vpmulld ymm1,ymm0,[rbx+4a0]
+c5 f5 fe 8e e0 15 00 00       # vpaddd ymm1,ymm1,[rsi+15e0]
+c5 fd 7f 8d 60 05 00 00       # vmovdqa [rbp+560],ymm1
+c7 85 00 08 00 00 39 30 00 00 # mov [rbp+800],12345 (shift per dimension)
+44 89 95 04 08 00 00          # mov [rbp+804],r10d
+44 89 a5 08 08 00 00          # mov [rbp+808],r12d
+41 ff 57 a8                   # call primary
+41 ff 57 a0                   # call begin
+48 81 c5 20 08 00 00          # add rbp,0x820
+41 ff c3                      # inc r11d
+44 3b 9e 10 14 00 00          # cmp r11d,[rsi+1410]
+0f 82 72 ff ff ff             # jb GK
+41 ff c4                      # NEXTPX: inc r12d
+41 8d 45 20                   # lea eax,[r13+32]
+41 39 c4                      # cmp r12d,eax
+0f 82 a5 fe ff ff             # jb GP
+48 89 ae 98 15 00 00          # mov [rsi+1598],rbp end of packets
+48 8d 86 00 00 01 00          # lea rax,[rsi+10000]
+48 39 c5                      # cmp rbp,rax
+0f 84 8e 01 00 00             # je NEXTCHUNK
+c5 fc 28 83 60 01 00 00       # vmovaps ymm0,[rbx+160]  first march: fine
+c5 fc 29 86 60 15 00 00       # vmovaps [rsi+1560],ymm0
+8b 86 74 14 00 00             # mov eax,[rsi+1474]
+89 86 1c 14 00 00             # mov [rsi+141c],eax
+45 31 c9                      # xor r9d,r9d
+41 ff 57 90                   # B: call stream
+c5 fc 28 83 00 07 00 00       # vmovaps ymm0,[rbx+700]  later ones: coarse, at most 48 steps
+c5 fc 29 86 60 15 00 00       # vmovaps [rsi+1560],ymm0
+c7 86 1c 14 00 00 30 00 00 00 # mov [rsi+141c],48
+45 85 c9                      # test r9d,r9d
+75 0d                         # jne +13
+83 be c0 0b 00 00 00          # cmp [rsi+bc0],0
+74 04                         # je +4
+41 ff 57 00                   # call fog
+48 8d ae 00 00 01 00          # lea rbp,[rsi+10000]
+41 ff 57 38                   # T1: call shade
+48 81 c5 20 08 00 00          # add rbp,0x820
+48 3b ae 98 15 00 00          # cmp rbp,[rsi+1598]
+72 ec                         # jb T1
+41 ff 57 90                   # call stream (shadows)
+48 8d ae 00 00 01 00          # lea rbp,[rsi+10000]
+41 ff 57 40                   # T2: call bounce
+8b 85 04 08 00 00             # mov eax,[rbp+804]
+01 85 00 08 00 00             # add [rbp+800],eax
+48 81 c5 20 08 00 00          # add rbp,0x820
+48 3b ae 98 15 00 00          # cmp rbp,[rsi+1598]
+72 e0                         # jb T2
+41 ff c1                      # inc r9d
+44 3b 8e 70 14 00 00          # cmp r9d,[rsi+1470]
+0f 82 7a ff ff ff             # jb B
+48 8d ae 00 00 01 00          # lea rbp,[rsi+10000]
+c5 fc 57 c0                   # RP: vxorps ymm0,ymm0,ymm0
+b9 60 02 00 00                # mov ecx,0x260
+c5 fc 29 84 0e 00 10 00 00    # vmovaps [rsi+rcx+1000],ymm0
+83 e9 20                      # sub ecx,32
+79 f2                         # jns
+45 31 db                      # xor r11d,r11d
+41 ff 57 48                   # RK: call finish
+b9 60 02 00 00                # mov ecx,0x260
+c5 fc 28 84 0e 00 10 00 00    # vmovaps ymm0,[rsi+rcx+1000]
+c5 fc 58 84 0d 80 02 00 00    # vaddps ymm0,ymm0,[rbp+rcx+280]
+c5 fc 29 84 0e 00 10 00 00    # vmovaps [rsi+rcx+1000],ymm0
+83 e9 20                      # sub ecx,32
+79 e0                         # jns
+44 8b 95 08 08 00 00          # mov r10d,[rbp+808]
+48 81 c5 20 08 00 00          # add rbp,0x820
+41 ff c3                      # inc r11d
+44 3b 9e 10 14 00 00          # cmp r11d,[rsi+1410]
+72 bd                         # jb RK
+41 8d 46 20                   # lea eax,[r14+32]
+69 c0 80 01 00 00             # imul eax,eax,384
+42 8d 44 10 20                # lea eax,[rax+r10+32]
+48 8d bc 86 00 00 10 00       # lea rdi,[rsi+rax*4+100000]
+b9 13 00 00 00                # mov ecx,19
+89 c8                         # H: mov eax,ecx
+c1 e0 05                      # shl eax,5
+c5 fc 28 84 06 00 10 00 00    # vmovaps ymm0,[rsi+rax+1000]
+c4 e3 7d 19 c1 01             # vextractf128 xmm1,ymm0,1
+c5 f8 58 c1                   # vaddps xmm0,xmm0,xmm1
+c5 fb 7c c0                   # vhaddps xmm0,xmm0,xmm0
+c5 fb 7c c0                   # vhaddps xmm0,xmm0,xmm0
+83 f9 13                      # cmp ecx,19
+75 0e                         # jne +14
+c5 fa 5f 4b 20                # vmaxss xmm1,xmm0,[rbx+20]
+c5 fa 10 53 20                # vmovss xmm2,[rbx+20]
+c5 ea 5e d1                   # vdivss xmm2,xmm2,xmm1
+c5 fa 10 9e 60 14 00 00       # vmovss xmm3,[rsi+1460]
+b8 00 7e 00 00                # mov eax,0x7e00 (P and N: mean over the paths that have them)
+0f a3 c8                      # bt eax,ecx
+73 04                         # jnc +4
+c5 f8 28 da                   # vmovaps xmm3,xmm2
+c5 fa 59 c3                   # vmulss xmm0,xmm0,xmm3
+69 c1 00 00 06 00             # imul eax,ecx,0x60000
+c5 fa 11 04 07                # vmovss [rdi+rax],xmm0
+ff c9                         # dec ecx
+79 a4                         # jns H
+48 3b ae 98 15 00 00          # cmp rbp,[rsi+1598]
+0f 82 1e ff ff ff             # jb RP
+41 83 c5 20                   # NEXTCHUNK: add r13d,32
+41 81 fd 40 01 00 00          # cmp r13d,320
+0f 82 e5 fc ff ff             # jb X
+41 ff c6                      # inc r14d
+41 81 fe b4 00 00 00          # cmp r14d,180
+0f 82 d2 fc ff ff             # jb Y
+48 89 f5                      # mov rbp,rsi
+c3                            # ret
+
+# --- setup: rsi = shot record; camera, materials, time, then the scene's own setup
+0f b6 46 04                   # FN setup: movzx eax,byte [rsi+4]
+c1 e0 05                      # shl eax,5
+48 8d b8 b0 01 40 00          # lea rdi,[rax+0x4001b0]
+8b 07                         # mov eax,[rdi]
+48 89 85 20 14 00 00          # mov [rbp+1420],rax map
+8b 47 04                      # mov eax,[rdi+4]
+48 89 85 28 14 00 00          # mov [rbp+1428],rax shade
+8b 47 08                      # mov eax,[rdi+8]
+48 89 85 30 14 00 00          # mov [rbp+1430],rax sky
+8b 47 0c                      # mov eax,[rdi+12]
+48 89 85 38 14 00 00          # mov [rbp+1438],rax light
+8b 47 10                      # mov eax,[rdi+16]
+48 89 85 40 14 00 00          # mov [rbp+1440],rax setup
+0f b6 47 18                   # movzx eax,byte [rdi+24]
+89 85 74 14 00 00             # mov [rbp+1474],eax steps
+0f b6 47 19                   # movzx eax,byte [rdi+25]
+89 85 70 14 00 00             # mov [rbp+1470],eax bounces
+8b 47 14                      # mov eax,[rdi+20]
+48 89 85 48 15 00 00          # mov [rbp+1548],rax full map
+8b 47 1c                      # mov eax,[rdi+28]
+48 89 85 40 15 00 00          # mov [rbp+1540],rax bound
+0f b6 56 04                   # movzx edx,byte [rsi+4]
+6b d2 30                      # imul edx,edx,48
+81 c2 70 02 40 00             # add edx,0x400270 (materials)
+31 c9                         # xor ecx,ecx
+4c 8d 85 00 08 00 00          # lea r8,[rbp+800]
+c4 e2 7d 31 04 ca             # M: vpmovzxbd ymm0,[rdx+rcx*8]
+c5 fc 5b c0                   # vcvtdq2ps ymm0,ymm0
+c5 fc 59 83 80 06 00 00       # vmulps ymm0,ymm0,[rbx+680]
+c4 c1 7c 29 00                # vmovaps [r8],ymm0
+49 83 c0 20                   # add r8,32
+ff c1                         # inc ecx
+83 f9 06                      # cmp ecx,6
+72 de                         # jb M
+c5 fc 28 85 60 08 00 00       # vmovaps ymm0,[rbp+860]
+c5 fc 59 83 60 06 00 00       # vmulps ymm0,ymm0,[rbx+660]
+c5 fc 29 85 60 08 00 00       # vmovaps [rbp+860],ymm0
+0f b6 46 06                   # movzx eax,byte [rsi+6]
+89 85 10 14 00 00             # mov [rbp+1410],eax packets
+c1 e0 03                      # shl eax,3
+89 85 60 14 00 00             # mov [rbp+1460],eax
+d9 e8                         # fld1
+da b5 60 14 00 00             # fidiv [rbp+1460]
+d9 9d 60 14 00 00             # fstp [rbp+1460]
+8b 85 0c 14 00 00             # mov eax,[rbp+140c]
+0f b7 0e                      # movzx ecx,word [rsi]
+29 c8                         # sub eax,ecx
+89 85 64 14 00 00             # mov [rbp+1464],eax
+0f b7 4e 02                   # movzx ecx,word [rsi+2]
+89 8d 68 14 00 00             # mov [rbp+1468],ecx
+db 85 64 14 00 00             # fild [rbp+1464]
+da b5 68 14 00 00             # fidiv [rbp+1468]
+d9 9d 64 14 00 00             # fstp [rbp+1464]
+c4 e2 7d 18 95 64 14 00 00    # vbroadcastss ymm2,[rbp+1464]
+f6 46 07 01                   # test byte [rsi+7],1
+74 18                         # jz +24
+c5 ec 58 da                   # vaddps ymm3,ymm2,ymm2
+c5 fc 28 a3 40 04 00 00       # vmovaps ymm4,[rbx+440]
+c5 dc 5c db                   # vsubps ymm3,ymm4,ymm3
+c5 ec 59 d2                   # vmulps ymm2,ymm2,ymm2
+c5 ec 59 d3                   # vmulps ymm2,ymm2,ymm3
+c4 e2 7d 23 46 08             # vpmovsxwd ymm0,[rsi+8]
+c4 e2 7d 23 4e 16             # vpmovsxwd ymm1,[rsi+16h]
+c5 fc 5b c0                   # vcvtdq2ps ymm0,ymm0
+c5 fc 5b c9                   # vcvtdq2ps ymm1,ymm1
+c5 f4 5c c8                   # vsubps ymm1,ymm1,ymm0
+c4 e2 6d b8 c1                # vfmadd231ps ymm0,ymm2,ymm1
+c5 fc 59 83 20 04 00 00       # vmulps ymm0,ymm0,[rbx+420]
+c5 fc 29 85 c0 14 00 00       # vmovaps [rbp+14c0],ymm0
+c4 e2 7d 23 46 24             # vpmovsxwd ymm0,[rsi+24h]
+c5 fc 5b c0                   # vcvtdq2ps ymm0,ymm0
+c5 fc 59 83 20 04 00 00       # vmulps ymm0,ymm0,[rbx+420]
+c5 fc 29 85 e0 14 00 00       # vmovaps [rbp+14e0],ymm0
+c4 e2 7d 18 85 c0 14 00 00    # vbroadcastss ymm0,[rbp+14c0]
+c5 fc 29 85 c0 08 00 00       # vmovaps [rbp+8c0],ymm0
+c4 e2 7d 18 85 c4 14 00 00    # vbroadcastss ymm0,[rbp+14c4]
+c5 fc 29 85 e0 08 00 00       # vmovaps [rbp+8e0],ymm0
+c4 e2 7d 18 85 c8 14 00 00    # vbroadcastss ymm0,[rbp+14c8]
+c5 fc 29 85 00 09 00 00       # vmovaps [rbp+900],ymm0
+c4 e2 7d 18 85 cc 14 00 00    # vbroadcastss ymm0,[rbp+14cc]
+c5 fc 5c 85 c0 08 00 00       # vsubps ymm0,ymm0,[rbp+8c0]
+c4 e2 7d 18 8d d0 14 00 00    # vbroadcastss ymm1,[rbp+14d0]
+c5 f4 5c 8d e0 08 00 00       # vsubps ymm1,ymm1,[rbp+8e0]
+c4 e2 7d 18 95 d4 14 00 00    # vbroadcastss ymm2,[rbp+14d4]
+c5 ec 5c 95 00 09 00 00       # vsubps ymm2,ymm2,[rbp+900]
+41 ff 57 e0                   # call norm3
+c5 fc 29 9d 60 0a 00 00       # vmovaps [rbp+a60],ymm3  1/focus
+c5 fc 29 85 e0 09 00 00       # vmovaps [rbp+9e0],ymm0  forward
+c5 fc 29 8d 00 0a 00 00       # vmovaps [rbp+a00],ymm1
+c5 fc 29 95 20 0a 00 00       # vmovaps [rbp+a20],ymm2
+c5 fc 57 9b 00 01 00 00       # vxorps ymm3,ymm0,[rbx+100]
+c5 fc 28 c2                   # vmovaps ymm0,ymm2
+c5 fc 28 d3                   # vmovaps ymm2,ymm3
+c5 f4 57 c9                   # vxorps ymm1,ymm1,ymm1
+41 ff 57 e0                   # call norm3
+c5 fc 29 85 20 09 00 00       # vmovaps [rbp+920],ymm0  right
+c5 fc 29 8d 40 09 00 00       # vmovaps [rbp+940],ymm1
+c5 fc 29 95 60 09 00 00       # vmovaps [rbp+960],ymm2
+c5 fc 28 a5 00 0a 00 00       # vmovaps ymm4,[rbp+a00]
+c5 dc 59 da                   # vmulps ymm3,ymm4,ymm2
+c5 fc 29 9d 80 09 00 00       # vmovaps [rbp+980],ymm3  up
+c5 dc 59 d8                   # vmulps ymm3,ymm4,ymm0
+c5 e4 57 9b 00 01 00 00       # vxorps ymm3,ymm3,[rbx+100]
+c5 fc 29 9d c0 09 00 00       # vmovaps [rbp+9c0],ymm3
+c5 fc 59 85 20 0a 00 00       # vmulps ymm0,ymm0,[rbp+a20]
+c5 ec 59 95 e0 09 00 00       # vmulps ymm2,ymm2,[rbp+9e0]
+c5 fc 5c c2                   # vsubps ymm0,ymm0,ymm2
+c5 fc 29 85 a0 09 00 00       # vmovaps [rbp+9a0],ymm0
+c4 e2 7d 18 85 d8 14 00 00    # vbroadcastss ymm0,[rbp+14d8]
+c5 fc 59 83 20 05 00 00       # vmulps ymm0,ymm0,[rbx+520]
+c5 fc 29 85 80 0a 00 00       # vmovaps [rbp+a80],ymm0  pixel scale
+c4 e2 7d 18 85 e0 14 00 00    # vbroadcastss ymm0,[rbp+14e0]
+c5 fc 29 85 40 0a 00 00       # vmovaps [rbp+a40],ymm0  aperture
+c4 e2 7d 18 85 e4 14 00 00    # vbroadcastss ymm0,[rbp+14e4]
+c5 fc 29 85 00 15 00 00       # vmovaps [rbp+1500],ymm0  exposure
+c4 e2 7d 18 85 e8 14 00 00    # vbroadcastss ymm0,[rbp+14e8]
+c5 fc 29 85 c0 0b 00 00       # vmovaps [rbp+bc0],ymm0  fog
+c4 e2 7d 18 85 ec 14 00 00    # vbroadcastss ymm0,[rbp+14ec]
+c5 fc 29 85 00 13 00 00       # vmovaps [rbp+1300],ymm0  how far rays go
+db 85 0c 14 00 00             # fild [rbp+140c]
+d8 8b c0 04 00 00             # fmul 1/12
+d9 9d 64 14 00 00             # fstp [rbp+1464]
+c4 e2 7d 18 85 64 14 00 00    # vbroadcastss ymm0,[rbp+1464]
+c5 fc 29 85 40 0c 00 00       # vmovaps [rbp+c40],ymm0  beats
+c5 fc 59 43 40                # vmulps ymm0,ymm0,[rbx+40]
+c5 fc 5c 43 20                # vsubps ymm0,ymm0,[rbx+20]
+c5 fc 5d 43 20                # vminps ymm0,ymm0,[rbx+20]
+c5 f4 57 c9                   # vxorps ymm1,ymm1,ymm1
+c5 fc 5f c1                   # vmaxps ymm0,ymm0,ymm1
+c5 fc 29 85 20 15 00 00       # vmovaps [rbp+1520],ymm0  film look 0..1
+b8 a0 05 00 00                # mov eax,1440
+2b 85 0c 14 00 00             # sub eax,[rbp+140c]
+c5 fa 2a c0                   # vcvtsi2ss xmm0,xmm0,eax
+c5 fa 59 83 00 03 00 00       # vmulss xmm0,xmm0,[rbx+300]
+c5 fa 5d 43 20                # vminss xmm0,xmm0,[rbx+20]
+c4 e2 7d 18 c0                # vbroadcastss ymm0,xmm0  fade over the last 32 frames
+c5 fc 59 85 00 15 00 00       # vmulps ymm0,ymm0,[rbp+1500]
+c5 fc 29 85 00 15 00 00       # vmovaps [rbp+1500],ymm0
+ff a5 40 14 00 00             # jmp [rbp+1440]
+
+# --- render: one frame
+be 00 08 40 00                # FN render: mov esi,0x400800
+8b 85 0c 14 00 00             # mov eax,[rbp+140c]
+0f b7 4e 30                   # S: movzx ecx,word [rsi+48]
+39 c8                         # cmp eax,ecx
+72 06                         # jb found
+48 83 c6 30                   # add rsi,48
+eb f2                         # jmp S
+48 89 b5 48 14 00 00          # found: mov [rbp+1448],rsi
+0f b7 0e                      # movzx ecx,word [rsi]
+29 c8                         # sub eax,ecx
+0f b6 4e 05                   # movzx ecx,byte [rsi+5]
+39 c8                         # cmp eax,ecx
+73 4d                         # jae single
+8d 44 00 01                   # lea eax,[rax+rax+1]
+89 85 64 14 00 00             # mov [rbp+1464],eax
+01 c9                         # add ecx,ecx
+89 8d 68 14 00 00             # mov [rbp+1468],ecx
+db 85 64 14 00 00             # fild [rbp+1464]
+da b5 68 14 00 00             # fidiv [rbp+1468]
+d9 9d 78 14 00 00             # fstp [rbp+1478]  wipe progress
+c7 85 58 14 00 00 01 00 00 00 # mov [rbp+1458],1
+48 83 ee 30                   # sub rsi,48
+41 ff 57 e8                   # call setup
+41 ff 57 f0                   # call pixels
+c7 85 58 14 00 00 02 00 00 00 # mov [rbp+1458],2
+48 8b b5 48 14 00 00          # mov rsi,[rbp+1448]
+eb 0a                         # jmp both
+c7 85 58 14 00 00 00 00 00 00 # single: mov [rbp+1458],0
+41 ff 57 e8                   # both: call setup
+41 ff 57 f0                   # call pixels
+41 ff 57 c0                   # call denoise
+41 ff 57 50                   # call fogblur
+41 ff 57 20                   # call compose
+41 ff 57 68                   # call bloom
+41 ff 57 c8                   # call post
+c3                            # ret
+
+# --- compose: add the fog light
+48 8d bd 00 00 10 00          # FN compose: lea rdi,[rbp+100000]
+b9 00 90 00 00                # mov ecx,36864
+c5 fc 28 07                   # vmovaps ymm0,[rdi]
+c5 fc 58 87 00 00 5a 00       # vaddps ymm0,ymm0,[rdi+5a0000]
+c5 fc 29 07                   # vmovaps [rdi],ymm0
+48 83 c7 20                   # add rdi,32
+ff c9                         # dec ecx
+75 e8                         # jnz
+c3                            # ret
+
+# --- post: vignette, tone curve, gamma, dither, bytes
+48 8d b5 80 c0 10 00          # FN post: lea rsi,[rbp+10c080]
+48 8d bd 00 00 e0 00          # lea rdi,[rbp+e00000]
+44 8b 95 0c 14 00 00          # mov r10d,[rbp+140c]
+45 31 c0                      # xor r8d,r8d
+45 31 c9                      # Y: xor r9d,r9d
+c4 c1 7a 2a c1                # X: vcvtsi2ss xmm0,xmm0,r9d
+c5 fa 5c 83 e0 04 00 00       # vsubss xmm0,xmm0,[rbx+4e0]
+c4 c1 72 2a c8                # vcvtsi2ss xmm1,xmm1,r8d
+c5 f2 5c 8b 00 05 00 00       # vsubss xmm1,xmm1,[rbx+500]
+c5 fa 59 c0                   # vmulss xmm0,xmm0,xmm0
+c4 e2 71 b9 c1                # vfmadd231ss xmm0,xmm1,xmm1
+c5 fa 59 83 20 06 00 00       # vmulss xmm0,xmm0,[rbx+620]
+c5 fa 59 85 20 15 00 00       # vmulss xmm0,xmm0,[rbp+1520]
+c5 fa 10 7b 20                # vmovss xmm7,[rbx+20]
+c5 c2 5c f8                   # vsubss xmm7,xmm7,xmm0
+c5 c2 59 bd 00 15 00 00       # vmulss xmm7,xmm7,[rbp+1500]
+31 d2                         # xor edx,edx
+c5 fa 10 04 16                # C: vmovss xmm0,[rsi+rdx]
+c5 fa 59 c7                   # vmulss xmm0,xmm0,xmm7
+c5 fa 5f 83 c0 01 00 00       # vmaxss xmm0,xmm0,[rbx+1c0]
+c5 fa 5d 4b 20                # vminss xmm1,xmm0,[rbx+20]
+c5 fa 59 93 80 05 00 00       # vmulss xmm2,xmm0,[rbx+580]
+c5 ea 58 93 a0 05 00 00       # vaddss xmm2,xmm2,[rbx+5a0]
+c5 ea 59 d0                   # vmulss xmm2,xmm2,xmm0
+c5 fa 59 9b c0 05 00 00       # vmulss xmm3,xmm0,[rbx+5c0]
+c5 e2 58 9b e0 05 00 00       # vaddss xmm3,xmm3,[rbx+5e0]
+c5 e2 59 d8                   # vmulss xmm3,xmm3,xmm0
+c5 e2 58 9b 00 06 00 00       # vaddss xmm3,xmm3,[rbx+600]
+c5 ea 5e d3                   # vdivss xmm2,xmm2,xmm3
+c5 ea 5d 53 20                # vminss xmm2,xmm2,[rbx+20]
+c5 ea 5c d1                   # vsubss xmm2,xmm2,xmm1
+c4 e2 69 b9 8d 20 15 00 00    # vfmadd231ss xmm1,xmm2,[rbp+1520]
+c5 f2 51 c9                   # vsqrtss xmm1,xmm1,xmm1
+c5 f2 59 8b e0 03 00 00       # vmulss xmm1,xmm1,[rbx+3e0]
+c5 fa 2d c1                   # vcvtss2si eax,xmm1
+c5 fa 10 8c 83 00 20 00 00    # vmovss xmm1,[rbx+rax*4+2000]
+45 69 d2 0d 66 19 00          # imul r10d,r10d,0x19660d
+41 81 c2 5f f3 6e 3c          # add r10d,0x3c6ef35f
+c4 c1 7a 2a d2                # vcvtsi2ss xmm2,xmm0,r10d
+c5 ea 59 93 40 06 00 00       # vmulss xmm2,xmm2,[rbx+640]
+c4 e2 69 b9 8d 20 15 00 00    # vfmadd231ss xmm1,xmm2,[rbp+1520]
+c5 fa 2d c1                   # vcvtss2si eax,xmm1
+aa                            # stosb
+81 c2 00 00 06 00             # add edx,0x60000
+81 fa 00 00 12 00             # cmp edx,0x120000
+0f 82 50 ff ff ff             # jb C
+48 83 c6 04                   # add rsi,4
+41 ff c1                      # inc r9d
+41 81 f9 40 01 00 00          # cmp r9d,320
+0f 82 f6 fe ff ff             # jb X
+48 81 c6 00 01 00 00          # add rsi,256
+41 ff c0                      # inc r8d
+41 81 f8 b4 00 00 00          # cmp r8d,180
+0f 82 dc fe ff ff             # jb Y
+c3                            # ret
+
+# --- wipe: which shot owns pixel r12,r14 -> eax 1 (old) or 2 (new); iris, or diagonal blinds (flag 2)
+48 8b 8e 48 14 00 00          # FN wipe: mov rcx,[rsi+1448]
+f6 41 07 02                   # test byte [rcx+7],2
+75 2a                         # jnz stripes
+41 8d 84 24 60 ff ff ff       # lea eax,[r12-160]
+0f af c0                      # imul eax,eax
+41 8d 4e a6                   # lea ecx,[r14-90]
+0f af c9                      # imul ecx,ecx
+01 c8                         # add eax,ecx
+c5 fa 10 8e 78 14 00 00       # vmovss xmm1,[rsi+1478]
+c5 f2 59 c9                   # vmulss xmm1,xmm1,xmm1
+c5 f2 59 8b 40 0b 00 00       # vmulss xmm1,xmm1,[rbx+b40]
+eb 1f                         # jmp cmp
+43 8d 04 34                   # stripes: lea eax,[r12+r14]
+83 e0 1f                      # and eax,31
+44 89 e1                      # mov ecx,r12d
+c1 e9 02                      # shr ecx,2
+01 c8                         # add eax,ecx
+c5 fa 10 8e 78 14 00 00       # vmovss xmm1,[rsi+1478]
+c5 f2 59 8b 60 0b 00 00       # vmulss xmm1,xmm1,[rbx+b60]
+c5 fa 2a c0                   # cmp: vcvtsi2ss xmm0,xmm0,eax
+31 c0                         # xor eax,eax
+c5 f8 2e c8                   # vucomiss xmm1,xmm0
+0f 97 c0                      # seta al
+ff c0                         # inc eax
+c3                            # ret
+
+# --- scene 0: the box
+c5 fc 54 1b                   # FN map_box: vandps ymm3,ymm0,[rbx]
+c5 fc 28 63 20                # vmovaps ymm4,[rbx+20]
+c5 dc 5c db                   # vsubps ymm3,ymm4,ymm3  1-|x|
+c5 fc 28 ab 00 02 00 00       # vmovaps ymm5,[rbx+200]
+c4 e3 55 4a ab e0 01 00 00 00 # vblendvps ymm5,ymm5,[rbx+1e0],ymm0
+c5 f4 5c f4                   # vsubps ymm6,ymm1,ymm4
+c5 cc 54 33                   # vandps ymm6,ymm6,[rbx]
+c5 dc 5c f6                   # vsubps ymm6,ymm4,ymm6  1-|y-1|
+c5 dc 5c fa                   # vsubps ymm7,ymm4,ymm2  1-z
+c5 cc 5d f7                   # vminps ymm6,ymm6,ymm7
+c5 cc c2 fb 01                # vcmpps ymm7,ymm6,ymm3,1
+c5 e4 5d de                   # vminps ymm3,ymm3,ymm6
+c4 e3 55 4a ab c0 01 00 00 70 # vblendvps ymm5,ymm5,[rbx+1c0],ymm7
+ff 96 20 14 00 00             # call map_balls
+c5 fc c2 fb 01                # vcmpps ymm7,ymm0,ymm3,1
+c5 fc 5d c3                   # vminps ymm0,ymm0,ymm3
+c4 e3 55 4a c9 70             # vblendvps ymm1,ymm5,ymm1,ymm7
+c3                            # ret
+
+c5 fc 28 45 60                # FN bound_box: vmovaps ymm0,[rbp+60]
+c5 fc 54 8b 00 01 00 00       # vandps ymm1,ymm0,[rbx+100]
+c5 f4 56 4b 20                # vorps ymm1,ymm1,[rbx+20]
+c5 f4 5c 4d 00                # vsubps ymm1,ymm1,[rbp+0]
+c5 f4 5e e8                   # vdivps ymm5,ymm1,ymm0
+c5 fc 28 85 80 00 00 00       # vmovaps ymm0,[rbp+80]
+c5 fc 54 8b 00 01 00 00       # vandps ymm1,ymm0,[rbx+100]
+c5 f4 56 4b 20                # vorps ymm1,ymm1,[rbx+20]
+c5 f4 58 4b 20                # vaddps ymm1,ymm1,[rbx+20]
+c5 f4 5c 4d 20                # vsubps ymm1,ymm1,[rbp+20]
+c5 f4 5e c8                   # vdivps ymm1,ymm1,ymm0
+c5 f4 5d ed                   # vminps ymm5,ymm1,ymm5
+c5 fc 28 85 a0 00 00 00       # vmovaps ymm0,[rbp+a0]
+c5 fc 28 4b 20                # vmovaps ymm1,[rbx+20]
+c5 f4 5c 4d 40                # vsubps ymm1,ymm1,[rbp+40]
+c5 f4 5e c8                   # vdivps ymm1,ymm1,ymm0
+c5 fc 28 93 60 03 00 00       # vmovaps ymm2,[rbx+360]
+c4 e3 75 4a ca 00             # vblendvps ymm1,ymm1,ymm2,ymm0
+c5 f4 5d ed                   # vminps ymm5,ymm1,ymm5
+c5 d4 59 c8                   # vmulps ymm1,ymm5,ymm0
+c5 f4 58 4d 40                # vaddps ymm1,ymm1,[rbp+40]
+c5 f4 58 4b 20                # vaddps ymm1,ymm1,[rbx+20]
+c4 e3 55 4a ea 10             # vblendvps ymm5,ymm5,ymm2,ymm1  left through the front
+c5 fc 29 ad c0 00 00 00       # vmovaps [rbp+c0],ymm5
+c3                            # ret
+
+c5 7c 28 8b 60 03 00 00       # FN map_balls: vmovaps ymm9,[rbx+360]
+c5 7c 28 93 20 02 00 00       # vmovaps ymm10,[rbx+220]
+31 c9                         # xor ecx,ecx
+c5 fc 5c b4 0e 80 0c 00 00    # L: vsubps ymm6,ymm0,[rsi+rcx+c80]
+c5 f4 5c bc 0e a0 0c 00 00    # vsubps ymm7,ymm1,[rsi+rcx+ca0]
+c5 6c 5c 84 0e c0 0c 00 00    # vsubps ymm8,ymm2,[rsi+rcx+cc0]
+c5 cc 59 f6                   # vmulps ymm6,ymm6,ymm6
+c4 e2 45 b8 f7                # vfmadd231ps ymm6,ymm7,ymm7
+c4 c2 3d b8 f0                # vfmadd231ps ymm6,ymm8,ymm8
+c5 fc 51 f6                   # vsqrtps ymm6,ymm6
+c5 cc 5c b4 0e e0 0c 00 00    # vsubps ymm6,ymm6,[rsi+rcx+ce0]
+c5 b4 5c fe                   # vsubps ymm7,ymm9,ymm6
+c5 c4 54 3b                   # vandps ymm7,ymm7,[rbx]
+c5 7c 28 86 80 0e 00 00       # vmovaps ymm8,[rsi+e80]
+c5 bc 5c ff                   # vsubps ymm7,ymm8,ymm7
+c4 41 3c 57 c0                # vxorps ymm8,ymm8,ymm8
+c5 bc 5f ff                   # vmaxps ymm7,ymm8,ymm7
+c5 c4 59 ff                   # vmulps ymm7,ymm7,ymm7
+c4 41 4c c2 c1 01             # vcmpps ymm8,ymm6,ymm9,1
+89 c8                         # mov eax,ecx
+c1 e8 02                      # shr eax,2
+c4 63 2d 4a 94 03 20 02 00 00 80 # vblendvps ymm10,ymm10,[rbx+rax+220],ymm8
+c5 34 5d ce                   # vminps ymm9,ymm9,ymm6
+c4 62 45 bc 8e a0 0e 00 00    # vfnmadd231ps ymm9,ymm7,[rsi+ea0]
+83 e9 80                      # sub ecx,-128
+81 f9 80 01 00 00             # cmp ecx,0x180
+0f 82 77 ff ff ff             # jb L
+c4 c1 7c 28 c1                # vmovaps ymm0,ymm9
+c4 c1 7c 28 ca                # vmovaps ymm1,ymm10
+c3                            # ret
+
+c5 fc 28 85 60 01 00 00       # FN shade_box: vmovaps ymm0,[rbp+160]
+c5 fc 5c 86 a0 0a 00 00       # vsubps ymm0,ymm0,[rsi+aa0]
+c5 fc 54 03                   # vandps ymm0,ymm0,[rbx]
+c5 fc c2 86 00 0b 00 00 01    # vcmpps ymm0,ymm0,[rsi+b00],1
+c5 fc 28 8d a0 01 00 00       # vmovaps ymm1,[rbp+1a0]
+c5 f4 5c 8e e0 0a 00 00       # vsubps ymm1,ymm1,[rsi+ae0]
+c5 f4 54 0b                   # vandps ymm1,ymm1,[rbx]
+c5 f4 c2 8e 20 0b 00 00 01    # vcmpps ymm1,ymm1,[rsi+b20],1
+c5 fc 54 c1                   # vandps ymm0,ymm0,ymm1
+c5 fc 28 8d 80 01 00 00       # vmovaps ymm1,[rbp+180]
+c5 f4 c2 8b a0 03 00 00 0e    # vcmpps ymm1,ymm1,[rbx+3a0],14
+c5 fc 54 c1                   # vandps ymm0,ymm0,ymm1
+c5 fd 6f 8d 40 01 00 00       # vmovdqa ymm1,[rbp+140]
+c5 f5 76 8b c0 01 00 00       # vpcmpeqd ymm1,ymm1,[rbx+1c0]
+c5 fc 54 c1                   # vandps ymm0,ymm0,ymm1
+c5 fc 28 8d 40 01 00 00       # vmovaps ymm1,[rbp+140]
+c4 e3 75 4a 8b 80 02 00 00 00 # vblendvps ymm1,ymm1,[rbx+280],ymm0
+c5 fc 29 8d 40 01 00 00       # vmovaps [rbp+140],ymm1
+c5 fc 55 8d 80 05 00 00       # vandnps ymm1,ymm0,[rbp+580]
+c5 fc 29 8d 80 05 00 00       # vmovaps [rbp+580],ymm1
+c5 fc 55 8d a0 05 00 00       # vandnps ymm1,ymm0,[rbp+5a0]
+c5 fc 29 8d a0 05 00 00       # vmovaps [rbp+5a0],ymm1
+c5 fc 55 8d c0 05 00 00       # vandnps ymm1,ymm0,[rbp+5c0]
+c5 fc 29 8d c0 05 00 00       # vmovaps [rbp+5c0],ymm1
+c5 fc 28 8d e0 05 00 00       # vmovaps ymm1,[rbp+5e0]
+c4 e3 75 4a 8e 60 0b 00 00 00 # vblendvps ymm1,ymm1,[rsi+b60],ymm0
+c5 fc 29 8d e0 05 00 00       # vmovaps [rbp+5e0],ymm1
+c5 fc 28 8d 00 06 00 00       # vmovaps ymm1,[rbp+600]
+c4 e3 75 4a 8e 80 0b 00 00 00 # vblendvps ymm1,ymm1,[rsi+b80],ymm0
+c5 fc 29 8d 00 06 00 00       # vmovaps [rbp+600],ymm1
+c5 fc 28 8d 20 06 00 00       # vmovaps ymm1,[rbp+620]
+c4 e3 75 4a 8e a0 0b 00 00 00 # vblendvps ymm1,ymm1,[rsi+ba0],ymm0
+c5 fc 29 8d 20 06 00 00       # vmovaps [rbp+620],ymm1
+c3                            # ret
+
+c5 fc 57 c0                   # FN sky_black: vxorps ymm0,ymm0,ymm0
+c5 f4 57 c9                   # vxorps ymm1,ymm1,ymm1
+c5 ec 57 d2                   # vxorps ymm2,ymm2,ymm2
+c3                            # ret
+
+41 ff 57 80                   # FN light_quad: call rnd2
+c5 fc 58 c0                   # vaddps ymm0,ymm0,ymm0
+c5 fc 5c 43 20                # vsubps ymm0,ymm0,[rbx+20]
+c5 f4 58 d1                   # vaddps ymm2,ymm1,ymm1
+c5 ec 5c 53 20                # vsubps ymm2,ymm2,[rbx+20]
+c5 fc 59 86 00 0b 00 00       # vmulps ymm0,ymm0,[rsi+b00]
+c5 fc 58 86 a0 0a 00 00       # vaddps ymm0,ymm0,[rsi+aa0]
+c5 fc 5c 45 00                # vsubps ymm0,ymm0,[rbp+0]
+c5 fc 28 8e c0 0a 00 00       # vmovaps ymm1,[rsi+ac0]
+c5 f4 5c 4d 20                # vsubps ymm1,ymm1,[rbp+20]
+c5 ec 59 96 20 0b 00 00       # vmulps ymm2,ymm2,[rsi+b20]
+c5 ec 58 96 e0 0a 00 00       # vaddps ymm2,ymm2,[rsi+ae0]
+c5 ec 5c 55 40                # vsubps ymm2,ymm2,[rbp+40]
+41 ff 57 e0                   # call norm3
+c5 fc 53 e3                   # vrcpps ymm4,ymm3
+c5 dc 5c a3 00 03 00 00       # vsubps ymm4,ymm4,[rbx+300]
+c5 fc 29 a5 c0 00 00 00       # vmovaps [rbp+c0],ymm4
+c5 fc 29 45 60                # vmovaps [rbp+60],ymm0
+c5 fc 29 8d 80 00 00 00       # vmovaps [rbp+80],ymm1
+c5 fc 29 95 a0 00 00 00       # vmovaps [rbp+a0],ymm2
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c5 e4 59 9e 40 0b 00 00       # vmulps ymm3,ymm3,[rsi+b40]
+c5 e4 59 c1                   # vmulps ymm0,ymm3,ymm1
+c3                            # ret
+
+c4 e2 7d 18 83 0c 40 00 00    # FN setup_box: vbroadcastss ymm0,[rbx+400c] ax
+c5 fc 29 85 80 0c 00 00       # vmovaps [rbp+c80],ymm0
+c4 e2 7d 18 83 10 40 00 00    # vbroadcastss ymm0,[rbx+4010] az
+c5 fc 29 85 c0 0c 00 00       # vmovaps [rbp+cc0],ymm0
+c4 e2 7d 18 83 14 40 00 00    # vbroadcastss ymm0,[rbx+4014] ar
+c5 fc 29 85 a0 0c 00 00       # vmovaps [rbp+ca0],ymm0
+c5 fc 29 85 e0 0c 00 00       # vmovaps [rbp+ce0],ymm0
+c4 e2 7d 18 83 18 40 00 00    # vbroadcastss ymm0,[rbx+4018] bx
+c5 fc 29 85 00 0d 00 00       # vmovaps [rbp+d00],ymm0
+c4 e2 7d 18 83 1c 40 00 00    # vbroadcastss ymm0,[rbx+401c] bz
+c5 fc 29 85 40 0d 00 00       # vmovaps [rbp+d40],ymm0
+c4 e2 7d 18 83 20 40 00 00    # vbroadcastss ymm0,[rbx+4020] br
+c5 fc 29 85 20 0d 00 00       # vmovaps [rbp+d20],ymm0
+c5 fc 29 85 60 0d 00 00       # vmovaps [rbp+d60],ymm0
+c5 fc 28 83 e0 06 00 00       # vmovaps ymm0,[rbx+6e0] -1
+c5 fc 29 85 e0 0d 00 00       # vmovaps [rbp+de0],ymm0  third ball hidden
+c5 fc 28 83 80 01 00 00       # vmovaps ymm0,[rbx+180] 2^-9
+c5 fc 29 85 80 0e 00 00       # vmovaps [rbp+e80],ymm0  blend k
+c5 fc 28 83 a0 06 00 00       # vmovaps ymm0,[rbx+6a0] 128
+c5 fc 29 85 a0 0e 00 00       # vmovaps [rbp+ea0],ymm0  1/(4k)
+c4 e2 7d 18 83 00 40 00 00    # vbroadcastss ymm0,[rbx+4000] lx
+c5 fc 29 85 a0 0a 00 00       # vmovaps [rbp+aa0],ymm0
+c4 e2 7d 18 83 04 40 00 00    # vbroadcastss ymm0,[rbx+4004] lz
+c5 fc 29 85 e0 0a 00 00       # vmovaps [rbp+ae0],ymm0
+c4 e2 7d 18 83 08 40 00 00    # vbroadcastss ymm0,[rbx+4008] h
+c5 fc 29 85 00 0b 00 00       # vmovaps [rbp+b00],ymm0
+c5 fc 29 85 20 0b 00 00       # vmovaps [rbp+b20],ymm0
+c5 fc 59 c0                   # vmulps ymm0,ymm0,ymm0
+c5 fc 59 83 c0 06 00 00       # vmulps ymm0,ymm0,[rbx+6c0] 4/pi
+c5 fc 29 85 40 0b 00 00       # vmovaps [rbp+b40],ymm0
+c5 fc 28 43 60                # vmovaps ymm0,[rbx+60]
+c5 fc 29 85 c0 0a 00 00       # vmovaps [rbp+ac0],ymm0 light height 2
+c4 e2 7d 18 83 24 40 00 00    # vbroadcastss ymm0,[rbx+4024]
+c5 fc 29 85 60 0b 00 00       # vmovaps [rbp+b60],ymm0
+c4 e2 7d 18 83 28 40 00 00    # vbroadcastss ymm0,[rbx+4028]
+c5 fc 29 85 80 0b 00 00       # vmovaps [rbp+b80],ymm0
+c4 e2 7d 18 83 2c 40 00 00    # vbroadcastss ymm0,[rbx+402c]
+c5 fc 29 85 a0 0b 00 00       # vmovaps [rbp+ba0],ymm0
+ba 00 0b 40 00                # mov edx,0x400b00
+41 ff 57 70                   # call ramp  (0 during the card)
+c5 fc 29 85 60 0c 00 00       # vmovaps [rbp+c60],ymm0
+48 8d bd 00 0f 00 00          # lea rdi,[rbp+f00]
+b9 11 00 00 00                # mov ecx,17
+41 ff 57 08                   # call lfo
+c5 fc 28 ad 60 0c 00 00       # vmovaps ymm5,[rbp+c60]
+b9 60 01 00 00                # mov ecx,0x160
+c5 fc 28 84 0d 80 0c 00 00    # L: vmovaps ymm0,[rbp+rcx+c80]  balls glide from the card to their orbits
+c5 fc 28 8c 0d 00 0f 00 00    # vmovaps ymm1,[rbp+rcx+f00]
+c5 f4 5c c8                   # vsubps ymm1,ymm1,ymm0
+c4 e2 55 b8 c1                # vfmadd231ps ymm0,ymm5,ymm1
+c5 fc 29 84 0d 80 0c 00 00    # vmovaps [rbp+rcx+c80],ymm0
+83 e9 20                      # sub ecx,32
+79 d7                         # jns L
+c5 fc 28 85 a0 0a 00 00       # vmovaps ymm0,[rbp+aa0]
+c4 e2 55 b8 85 80 10 00 00    # vfmadd231ps ymm0,ymm5,[rbp+1080]
+c5 fc 29 85 a0 0a 00 00       # vmovaps [rbp+aa0],ymm0
+c5 fc 28 85 e0 0a 00 00       # vmovaps ymm0,[rbp+ae0]
+c4 e2 55 b8 85 a0 10 00 00    # vfmadd231ps ymm0,ymm5,[rbp+10a0]
+c5 fc 29 85 e0 0a 00 00       # vmovaps [rbp+ae0],ymm0
+b9 40 00 00 00                # mov ecx,0x40
+c5 fc 28 8c 0d c0 10 00 00    # R: vmovaps ymm1,[rbp+rcx+10c0]  lamp colour
+c5 f4 5c 4b 20                # vsubps ymm1,ymm1,[rbx+20]
+c5 f4 59 cd                   # vmulps ymm1,ymm1,ymm5
+c5 f4 58 4b 20                # vaddps ymm1,ymm1,[rbx+20]
+c5 f4 59 8c 0d 60 0b 00 00    # vmulps ymm1,ymm1,[rbp+rcx+b60]
+c5 fc 29 8c 0d 60 0b 00 00    # vmovaps [rbp+rcx+b60],ymm1
+83 e9 20                      # sub ecx,32
+79 d2                         # jns R
+c5 fc 28 85 80 0e 00 00       # vmovaps ymm0,[rbp+e80]  soft joins
+c4 e2 55 b8 83 40 0a 00 00    # vfmadd231ps ymm0,ymm5,[rbx+a40]
+c5 fc 29 85 80 0e 00 00       # vmovaps [rbp+e80],ymm0
+c5 fc 28 8b e0 00 00 00       # vmovaps ymm1,[rbx+e0]
+c5 f4 5e c8                   # vdivps ymm1,ymm1,ymm0
+c5 fc 29 8d a0 0e 00 00       # vmovaps [rbp+ea0],ymm1
+c5 d4 59 85 80 08 00 00       # vmulps ymm0,ymm5,[rbp+880]  shine
+c5 fc 29 85 80 08 00 00       # vmovaps [rbp+880],ymm0
+c3                            # ret
+
+# --- denoise: variance and plane tolerance, then four edge-stopped filter passes (steps 1 2 4 8)
+48 8d bd 00 00 10 00          # FN denoise: lea rdi,[rbp+100000]
+c4 e2 7d 18 bd 60 14 00 00    # vbroadcastss ymm7,[rbp+1460]
+b9 00 30 00 00                # mov ecx,0x3000
+c5 fc 28 07                   # P: vmovaps ymm0,[rdi]
+c5 fc 58 87 00 00 06 00       # vaddps ymm0,ymm0,[rdi+60000]
+c5 fc 58 87 00 00 0c 00       # vaddps ymm0,ymm0,[rdi+c0000]
+c5 fc 28 8f 00 00 6c 00       # vmovaps ymm1,[rdi+6c0000]
+c4 e2 7d bc c8                # vfnmadd231ps ymm1,ymm0,ymm0
+c5 ec 57 d2                   # vxorps ymm2,ymm2,ymm2
+c5 f4 5f ca                   # vmaxps ymm1,ymm1,ymm2
+c5 f4 59 cf                   # vmulps ymm1,ymm1,ymm7
+c5 fc 29 8f 00 00 6c 00       # vmovaps [rdi+6c0000],ymm1  variance of the mean
+c5 fc 28 87 00 00 36 00       # vmovaps ymm0,[rdi+360000]
+c5 fc 5c 85 c0 08 00 00       # vsubps ymm0,ymm0,[rbp+8c0]
+c5 fc 28 8f 00 00 3c 00       # vmovaps ymm1,[rdi+3c0000]
+c5 f4 5c 8d e0 08 00 00       # vsubps ymm1,ymm1,[rbp+8e0]
+c5 fc 28 97 00 00 42 00       # vmovaps ymm2,[rdi+420000]
+c5 ec 5c 95 00 09 00 00       # vsubps ymm2,ymm2,[rbp+900]
+41 ff 57 e0                   # call norm3
+c5 e4 59 9b c0 07 00 00       # vmulps ymm3,ymm3,[rbx+7c0]
+c5 fc 29 9f 00 00 90 00       # vmovaps [rdi+900000],ymm3  plane tolerance
+48 83 c7 20                   # add rdi,32
+e2 81                         # loop P
+48 8d b5 00 00 10 00          # lea rsi,[rbp+100000]
+48 8d bd 00 00 88 00          # lea rdi,[rbp+880000]
+4c 8d 95 00 00 7c 00          # lea r10,[rbp+7c0000]
+4c 8d 9d 00 00 9a 00          # lea r11,[rbp+9a0000]
+41 be 01 00 00 00             # mov r14d,1
+41 ff 57 30                   # PL: call atrous
+48 87 fe                      # xchg rsi,rdi
+4d 87 da                      # xchg r10,r11
+45 01 f6                      # add r14d,r14d
+41 83 fe 10                   # cmp r14d,16
+72 ed                         # jb PL
+c3                            # ret
+
+# --- atrous: one 5x5 pass, rsi -> rdi, variance r10 -> r11, spacing r14d
+45 31 c0                      # FN atrous: xor r8d,r8d
+b8 80 c0 00 00                # mov eax,0xc080
+45 31 c9                      # Y: xor r9d,r9d
+c5 7c 28 84 05 00 00 58 00    # X: vmovaps ymm8,[rbp+rax+580000]
+c5 7c 28 8c 05 00 00 5e 00    # vmovaps ymm9,[rbp+rax+5e0000]
+c5 7c 28 94 05 00 00 64 00    # vmovaps ymm10,[rbp+rax+640000]
+c5 3c 59 9c 05 00 00 46 00    # vmulps ymm11,ymm8,[rbp+rax+460000]
+c4 62 35 b8 9c 05 00 00 4c 00 # vfmadd231ps ymm11,ymm9,[rbp+rax+4c0000]
+c4 62 2d b8 9c 05 00 00 52 00 # vfmadd231ps ymm11,ymm10,[rbp+rax+520000]
+c5 7c 28 a4 05 00 00 a0 00    # vmovaps ymm12,[rbp+rax+a00000]
+c5 fc 28 24 06                # vmovaps ymm4,[rsi+rax]
+c5 fc 28 ac 06 00 00 06 00    # vmovaps ymm5,[rsi+rax+60000]
+c5 fc 28 b4 06 00 00 0c 00    # vmovaps ymm6,[rsi+rax+c0000]
+c5 5c 58 ed                   # vaddps ymm13,ymm4,ymm5
+c5 14 58 ee                   # vaddps ymm13,ymm13,ymm6
+c4 41 7c 28 3c 02             # vmovaps ymm15,[r10+rax]
+c4 c1 7c 10 44 02 fc          # vmovups ymm0,[r10+rax-4]
+c4 c1 7c 58 44 02 04          # vaddps ymm0,ymm0,[r10+rax+4]
+c4 c1 7c 58 84 02 00 fa ff ff # vaddps ymm0,ymm0,[r10+rax-600]
+c4 c1 7c 58 84 02 00 06 00 00 # vaddps ymm0,ymm0,[r10+rax+600]
+c5 84 58 c0                   # vaddps ymm0,ymm15,ymm0
+c5 fc 59 83 e0 07 00 00       # vmulps ymm0,ymm0,[rbx+7e0]
+c5 fc 51 c0                   # vsqrtps ymm0,ymm0
+c5 fc 59 83 60 05 00 00       # vmulps ymm0,ymm0,[rbx+560]
+c5 fc 58 83 20 03 00 00       # vaddps ymm0,ymm0,[rbx+320]
+c5 7c 53 f0                   # vrcpps ymm14,ymm0
+c5 fc 28 7b 20                # vmovaps ymm7,[rbx+20]
+41 bc fe ff ff ff             # mov r12d,-2
+41 bd fe ff ff ff             # DY: mov r13d,-2
+44 89 e2                      # DX: mov edx,r12d
+44 09 ea                      # or edx,r13d
+0f 84 09 01 00 00             # jz NEXT
+41 69 d4 00 06 00 00          # imul edx,r12d,1536
+42 8d 14 aa                   # lea edx,[rdx+r13*4]
+41 0f af d6                   # imul edx,r14d
+48 63 d2                      # movsxd rdx,edx
+48 01 c2                      # add rdx,rax
+44 89 e1                      # mov ecx,r12d
+c1 e1 05                      # shl ecx,5
+48 63 c9                      # movsxd rcx,ecx
+c5 fc 28 84 0b 60 07 00 00    # vmovaps ymm0,[rbx+rcx+760]
+44 89 e9                      # mov ecx,r13d
+c1 e1 05                      # shl ecx,5
+48 63 c9                      # movsxd rcx,ecx
+c5 fc 59 84 0b 60 07 00 00    # vmulps ymm0,ymm0,[rbx+rcx+760]
+c5 bc 59 8c 15 00 00 58 00    # vmulps ymm1,ymm8,[rbp+rdx+580000]
+c4 e2 35 b8 8c 15 00 00 5e 00 # vfmadd231ps ymm1,ymm9,[rbp+rdx+5e0000]
+c4 e2 2d b8 8c 15 00 00 64 00 # vfmadd231ps ymm1,ymm10,[rbp+rdx+640000]
+c5 ec 57 d2                   # vxorps ymm2,ymm2,ymm2
+c5 f4 5f ca                   # vmaxps ymm1,ymm1,ymm2
+c5 f4 59 c9                   # vmulps ymm1,ymm1,ymm1
+c5 f4 59 c9                   # vmulps ymm1,ymm1,ymm1
+c5 f4 59 c9                   # vmulps ymm1,ymm1,ymm1
+c5 f4 59 c9                   # vmulps ymm1,ymm1,ymm1
+c5 f4 59 c9                   # vmulps ymm1,ymm1,ymm1  cos^32
+c5 fc 59 c1                   # vmulps ymm0,ymm0,ymm1
+c5 bc 59 8c 15 00 00 46 00    # vmulps ymm1,ymm8,[rbp+rdx+460000]
+c4 e2 35 b8 8c 15 00 00 4c 00 # vfmadd231ps ymm1,ymm9,[rbp+rdx+4c0000]
+c4 e2 2d b8 8c 15 00 00 52 00 # vfmadd231ps ymm1,ymm10,[rbp+rdx+520000]
+c4 c1 74 5c cb                # vsubps ymm1,ymm1,ymm11
+c5 f4 54 0b                   # vandps ymm1,ymm1,[rbx]
+c5 9c 59 c9                   # vmulps ymm1,ymm12,ymm1
+c5 fc 28 5b 20                # vmovaps ymm3,[rbx+20]
+c5 e4 5c c9                   # vsubps ymm1,ymm3,ymm1
+c5 f4 5f ca                   # vmaxps ymm1,ymm1,ymm2
+c5 fc 59 c1                   # vmulps ymm0,ymm0,ymm1
+c5 fc 10 0c 16                # vmovups ymm1,[rsi+rdx]
+c5 f4 58 8c 16 00 00 06 00    # vaddps ymm1,ymm1,[rsi+rdx+60000]
+c5 f4 58 8c 16 00 00 0c 00    # vaddps ymm1,ymm1,[rsi+rdx+c0000]
+c4 c1 74 5c cd                # vsubps ymm1,ymm1,ymm13
+c5 f4 54 0b                   # vandps ymm1,ymm1,[rbx]
+c5 8c 59 c9                   # vmulps ymm1,ymm14,ymm1
+c5 e4 5c c9                   # vsubps ymm1,ymm3,ymm1
+c5 f4 5f ca                   # vmaxps ymm1,ymm1,ymm2
+c5 fc 59 c1                   # vmulps ymm0,ymm0,ymm1
+c4 e2 7d b8 24 16             # vfmadd231ps ymm4,ymm0,[rsi+rdx]
+c4 e2 7d b8 ac 16 00 00 06 00 # vfmadd231ps ymm5,ymm0,[rsi+rdx+60000]
+c4 e2 7d b8 b4 16 00 00 0c 00 # vfmadd231ps ymm6,ymm0,[rsi+rdx+c0000]
+c5 c4 58 f8                   # vaddps ymm7,ymm7,ymm0
+c5 fc 59 c8                   # vmulps ymm1,ymm0,ymm0
+c4 42 75 b8 3c 12             # vfmadd231ps ymm15,ymm1,[r10+rdx]
+41 ff c5                      # NEXT: inc r13d
+41 83 fd 02                   # cmp r13d,2
+0f 8e de fe ff ff             # jle DX
+41 ff c4                      # inc r12d
+41 83 fc 02                   # cmp r12d,2
+0f 8e cb fe ff ff             # jle DY
+c5 fc 28 5b 20                # vmovaps ymm3,[rbx+20]
+c5 e4 5e c7                   # vdivps ymm0,ymm3,ymm7
+c5 dc 59 e0                   # vmulps ymm4,ymm4,ymm0
+c5 d4 59 e8                   # vmulps ymm5,ymm5,ymm0
+c5 cc 59 f0                   # vmulps ymm6,ymm6,ymm0
+c5 fc 29 24 07                # vmovaps [rdi+rax],ymm4
+c5 fc 29 ac 07 00 00 06 00    # vmovaps [rdi+rax+60000],ymm5
+c5 fc 29 b4 07 00 00 0c 00    # vmovaps [rdi+rax+c0000],ymm6
+c5 fc 59 c0                   # vmulps ymm0,ymm0,ymm0
+c5 04 59 f8                   # vmulps ymm15,ymm15,ymm0
+c4 41 7c 29 3c 03             # vmovaps [r11+rax],ymm15
+48 83 c0 20                   # add rax,32
+41 83 c1 08                   # add r9d,8
+41 81 f9 40 01 00 00          # cmp r9d,320
+0f 82 c5 fd ff ff             # jb X
+48 05 00 01 00 00             # add rax,256
+41 ff c0                      # inc r8d
+41 81 f8 b4 00 00 00          # cmp r8d,180
+0f 82 ac fd ff ff             # jb Y
+c3                            # ret
+
+# --- fog: single scattering on the first segment: a random point per path, its own shadow ray
+48 8d ae 00 00 01 00          # FN fog: lea rbp,[rsi+10000]
+c5 fc 28 45 60                # F1: vmovaps ymm0,[rbp+60]  (save ray and result)
+c5 fc 29 85 c0 06 00 00       # vmovaps [rbp+6c0],ymm0
+c5 fc 28 85 80 00 00 00       # vmovaps ymm0,[rbp+80]
+c5 fc 29 85 e0 06 00 00       # vmovaps [rbp+6e0],ymm0
+c5 fc 28 85 a0 00 00 00       # vmovaps ymm0,[rbp+a0]
+c5 fc 29 85 00 07 00 00       # vmovaps [rbp+700],ymm0
+c5 fc 28 45 00                # vmovaps ymm0,[rbp+0]
+c5 fc 29 85 e0 05 00 00       # vmovaps [rbp+5e0],ymm0
+c5 fc 28 45 20                # vmovaps ymm0,[rbp+20]
+c5 fc 29 85 00 06 00 00       # vmovaps [rbp+600],ymm0
+c5 fc 28 45 40                # vmovaps ymm0,[rbp+40]
+c5 fc 29 85 20 06 00 00       # vmovaps [rbp+620],ymm0
+c5 fc 28 8d c0 00 00 00       # vmovaps ymm1,[rbp+c0]
+c5 fc 29 8d a0 06 00 00       # vmovaps [rbp+6a0],ymm1
+c5 fc 28 95 e0 00 00 00       # vmovaps ymm2,[rbp+e0]
+c5 fc 29 95 40 06 00 00       # vmovaps [rbp+640],ymm2
+c5 fc 28 9d 20 01 00 00       # vmovaps ymm3,[rbp+120]
+c5 fc 29 9d 60 06 00 00       # vmovaps [rbp+660],ymm3
+c4 e3 75 4a ca 30             # vblendvps ymm1,ymm1,ymm2,ymm3
+c5 f4 5d 8b 80 00 00 00       # vminps ymm1,ymm1,[rbx+80]
+c5 fc 29 8d 60 07 00 00       # vmovaps [rbp+760],ymm1  segment length
+41 ff 57 80                   # call rnd2
+c5 fc 59 85 60 07 00 00       # vmulps ymm0,ymm0,[rbp+760]
+c5 fc 29 85 80 07 00 00       # vmovaps [rbp+780],ymm0
+c5 fc 28 4d 60                # vmovaps ymm1,[rbp+60]
+c4 e2 7d a8 4d 00             # vfmadd213ps ymm1,ymm0,[rbp+0]
+c5 fc 29 4d 00                # vmovaps [rbp+0],ymm1
+c5 fc 28 8d 80 00 00 00       # vmovaps ymm1,[rbp+80]
+c4 e2 7d a8 4d 20             # vfmadd213ps ymm1,ymm0,[rbp+20]
+c5 fc 29 4d 20                # vmovaps [rbp+20],ymm1
+c5 fc 28 8d a0 00 00 00       # vmovaps ymm1,[rbp+a0]
+c4 e2 7d a8 4d 40             # vfmadd213ps ymm1,ymm0,[rbp+40]
+c5 fc 29 4d 40                # vmovaps [rbp+40],ymm1
+ff 96 38 14 00 00             # call light
+c5 fc 28 8e c0 0b 00 00       # vmovaps ymm1,[rsi+bc0]
+c5 f4 59 95 80 07 00 00       # vmulps ymm2,ymm1,[rbp+780]
+c5 ec 59 93 e0 00 00 00       # vmulps ymm2,ymm2,[rbx+e0]
+c5 ec 58 53 20                # vaddps ymm2,ymm2,[rbx+20]
+c5 fc 53 d2                   # vrcpps ymm2,ymm2
+c5 ec 59 d2                   # vmulps ymm2,ymm2,ymm2
+c5 ec 59 d2                   # vmulps ymm2,ymm2,ymm2
+c5 fc 59 c1                   # vmulps ymm0,ymm0,ymm1
+c5 fc 59 85 60 07 00 00       # vmulps ymm0,ymm0,[rbp+760]
+c5 fc 59 c2                   # vmulps ymm0,ymm0,ymm2
+c5 fc 54 85 00 01 00 00       # vandps ymm0,ymm0,[rbp+100]
+c5 fc 29 85 20 07 00 00       # vmovaps [rbp+720],ymm0
+c5 fc 28 85 00 01 00 00       # vmovaps ymm0,[rbp+100]
+c5 fc 29 85 80 05 00 00       # vmovaps [rbp+580],ymm0
+48 81 c5 20 08 00 00          # add rbp,0x820
+48 3b ae 98 15 00 00          # cmp rbp,[rsi+1598]
+0f 82 a9 fe ff ff             # jb F1
+41 ff 57 90                   # call stream
+48 8d ae 00 00 01 00          # lea rbp,[rsi+10000]
+c5 fc 28 bd 20 01 00 00       # F2: vmovaps ymm7,[rbp+120]
+c5 c4 55 bd 20 07 00 00       # vandnps ymm7,ymm7,[rbp+720]
+c5 fc 28 95 60 07 00 00       # vmovaps ymm2,[rbp+760]
+c5 ec 59 96 c0 0b 00 00       # vmulps ymm2,ymm2,[rsi+bc0]
+c5 ec 59 93 e0 00 00 00       # vmulps ymm2,ymm2,[rbx+e0]
+c5 ec 58 53 20                # vaddps ymm2,ymm2,[rbx+20]
+c5 fc 53 d2                   # vrcpps ymm2,ymm2
+c5 ec 59 d2                   # vmulps ymm2,ymm2,ymm2
+c5 ec 59 d2                   # vmulps ymm2,ymm2,ymm2  transmittance
+c5 fc 28 5b 20                # vmovaps ymm3,[rbx+20]
+c5 e4 5c da                   # vsubps ymm3,ymm3,ymm2
+c5 e4 54 9d 00 01 00 00       # vandps ymm3,ymm3,[rbp+100]
+c5 c4 59 86 60 0b 00 00       # vmulps ymm0,ymm7,[rsi+b60]
+c4 e2 65 b8 86 e0 0b 00 00    # vfmadd231ps ymm0,ymm3,[rsi+be0]
+c5 fc 29 85 60 04 00 00       # vmovaps [rbp+460],ymm0
+c5 ec 59 85 20 02 00 00       # vmulps ymm0,ymm2,[rbp+220]
+c5 fc 29 85 20 02 00 00       # vmovaps [rbp+220],ymm0
+c5 c4 59 86 80 0b 00 00       # vmulps ymm0,ymm7,[rsi+b80]
+c4 e2 65 b8 86 00 0c 00 00    # vfmadd231ps ymm0,ymm3,[rsi+c00]
+c5 fc 29 85 80 04 00 00       # vmovaps [rbp+480],ymm0
+c5 ec 59 85 40 02 00 00       # vmulps ymm0,ymm2,[rbp+240]
+c5 fc 29 85 40 02 00 00       # vmovaps [rbp+240],ymm0
+c5 c4 59 86 a0 0b 00 00       # vmulps ymm0,ymm7,[rsi+ba0]
+c4 e2 65 b8 86 20 0c 00 00    # vfmadd231ps ymm0,ymm3,[rsi+c20]
+c5 fc 29 85 a0 04 00 00       # vmovaps [rbp+4a0],ymm0
+c5 ec 59 85 60 02 00 00       # vmulps ymm0,ymm2,[rbp+260]
+c5 fc 29 85 60 02 00 00       # vmovaps [rbp+260],ymm0
+c5 fc 28 85 c0 06 00 00       # vmovaps ymm0,[rbp+6c0]  (restore)
+c5 fc 29 45 60                # vmovaps [rbp+60],ymm0
+c5 fc 28 85 e0 06 00 00       # vmovaps ymm0,[rbp+6e0]
+c5 fc 29 85 80 00 00 00       # vmovaps [rbp+80],ymm0
+c5 fc 28 85 00 07 00 00       # vmovaps ymm0,[rbp+700]
+c5 fc 29 85 a0 00 00 00       # vmovaps [rbp+a0],ymm0
+c5 fc 28 85 e0 05 00 00       # vmovaps ymm0,[rbp+5e0]
+c5 fc 29 45 00                # vmovaps [rbp+0],ymm0
+c5 fc 28 85 00 06 00 00       # vmovaps ymm0,[rbp+600]
+c5 fc 29 45 20                # vmovaps [rbp+20],ymm0
+c5 fc 28 85 20 06 00 00       # vmovaps ymm0,[rbp+620]
+c5 fc 29 45 40                # vmovaps [rbp+40],ymm0
+c5 fc 28 85 a0 06 00 00       # vmovaps ymm0,[rbp+6a0]
+c5 fc 29 85 c0 00 00 00       # vmovaps [rbp+c0],ymm0
+c5 fc 28 85 40 06 00 00       # vmovaps ymm0,[rbp+640]
+c5 fc 29 85 e0 00 00 00       # vmovaps [rbp+e0],ymm0
+c5 fc 28 85 60 06 00 00       # vmovaps ymm0,[rbp+660]
+c5 fc 29 85 20 01 00 00       # vmovaps [rbp+120],ymm0
+48 81 c5 20 08 00 00          # add rbp,0x820
+48 3b ae 98 15 00 00          # cmp rbp,[rsi+1598]
+0f 82 a3 fe ff ff             # jb F2
+c3                            # ret
+
+# --- lfo: ecx table rows (base, swing, turns per beat, phase; int16/256) at rdx -> value slots at rdi
+c4 e2 79 23 0a                # FN lfo: vpmovsxwd xmm1,[rdx]
+c5 f8 5b c9                   # vcvtdq2ps xmm1,xmm1
+c5 f0 59 8b 20 04 00 00       # vmulps xmm1,xmm1,[rbx+420]
+c5 f9 70 d1 aa                # vpshufd xmm2,xmm1,0xaa
+c5 f9 70 c1 ff                # vpshufd xmm0,xmm1,0xff
+c4 e2 69 b9 85 40 0c 00 00    # vfmadd231ss xmm0,xmm2,[rbp+c40]
+41 ff 57 88                   # call vsin
+c5 f9 70 d1 55                # vpshufd xmm2,xmm1,0x55
+c4 e2 69 a9 c1                # vfmadd213ss xmm0,xmm2,xmm1
+c4 e2 7d 18 c0                # vbroadcastss ymm0,xmm0
+c5 fc 29 07                   # vmovaps [rdi],ymm0
+48 83 c2 08                   # add rdx,8
+48 83 c7 20                   # add rdi,32
+ff c9                         # dec ecx
+75 b9                         # jnz lfo
+c3                            # ret
+
+# --- ramp: (start beat*16, rate per beat*256) at rdx -> smooth 0..1 in ymm0, rdx += 4
+0f bf 02                      # FN ramp: movsx eax,word [rdx]
+c5 fa 2a c0                   # vcvtsi2ss xmm0,xmm0,eax
+c5 fa 59 83 60 08 00 00       # vmulss xmm0,xmm0,[rbx+860]
+c5 fa 10 8d 40 0c 00 00       # vmovss xmm1,[rbp+c40]
+c5 f2 5c c8                   # vsubss xmm1,xmm1,xmm0
+0f bf 42 02                   # movsx eax,word [rdx+2]
+c5 fa 2a c0                   # vcvtsi2ss xmm0,xmm0,eax
+c5 fa 59 83 20 04 00 00       # vmulss xmm0,xmm0,[rbx+420]
+c5 fa 59 c1                   # vmulss xmm0,xmm0,xmm1
+c5 fa 5d 43 20                # vminss xmm0,xmm0,[rbx+20]
+c5 fa 5f 83 c0 01 00 00       # vmaxss xmm0,xmm0,[rbx+1c0]
+c5 fa 58 c8                   # vaddss xmm1,xmm0,xmm0
+c5 fa 10 93 40 04 00 00       # vmovss xmm2,[rbx+440]
+c5 ea 5c c9                   # vsubss xmm1,xmm2,xmm1
+c5 fa 59 c0                   # vmulss xmm0,xmm0,xmm0
+c5 fa 59 c1                   # vmulss xmm0,xmm0,xmm1
+c4 e2 7d 18 c0                # vbroadcastss ymm0,xmm0
+48 83 c2 04                   # add rdx,4
+c3                            # ret
+
+# --- pad: repeat the picture edges of plane rdi 32 pixels outwards (keeps rdi)
+49 89 f8                      # FN pad: mov r8,rdi
+41 b9 b4 00 00 00             # mov r9d,180
+48 8d b7 00 c0 00 00          # lea rsi,[rdi+c000]
+c4 e2 7d 18 86 80 00 00 00    # R: vbroadcastss ymm0,[rsi+80]
+c5 fc 29 06                   # vmovaps [rsi],ymm0
+c5 fc 29 46 20                # vmovaps [rsi+20],ymm0
+c5 fc 29 46 40                # vmovaps [rsi+40],ymm0
+c5 fc 29 46 60                # vmovaps [rsi+60],ymm0
+c4 e2 7d 18 86 7c 05 00 00    # vbroadcastss ymm0,[rsi+57c]
+c5 fc 29 86 80 05 00 00       # vmovaps [rsi+580],ymm0
+c5 fc 29 86 a0 05 00 00       # vmovaps [rsi+5a0],ymm0
+c5 fc 29 86 c0 05 00 00       # vmovaps [rsi+5c0],ymm0
+c5 fc 29 86 e0 05 00 00       # vmovaps [rsi+5e0],ymm0
+48 81 c6 00 06 00 00          # add rsi,0x600
+41 ff c9                      # dec r9d
+75 af                         # jnz R
+41 b9 20 00 00 00             # mov r9d,32
+49 8d b0 00 c0 00 00          # T: lea rsi,[r8+c000]
+b9 c0 00 00 00                # mov ecx,192
+f3 48 a5                      # rep movsq
+41 ff c9                      # dec r9d
+75 ec                         # jnz T
+49 8d b8 00 f8 04 00          # lea rdi,[r8+4f800]
+41 b9 20 00 00 00             # mov r9d,32
+49 8d b0 00 f2 04 00          # U: lea rsi,[r8+4f200]
+b9 c0 00 00 00                # mov ecx,192
+f3 48 a5                      # rep movsq
+41 ff c9                      # dec r9d
+75 ec                         # jnz U
+4c 89 c7                      # mov rdi,r8
+c3                            # ret
+
+# --- blur: plane rdi, 1 4 6 4 1 both ways, taps r14d pixels apart
+41 ff 57 18                   # FN blur: call pad
+c4 e2 7d 18 ab 80 08 00 00    # vbroadcastss ymm5,[rbx+880] 6/16
+c4 e2 7d 18 b3 e0 00 00 00    # vbroadcastss ymm6,[rbx+e0] 4/16
+c4 e2 7d 18 bb 60 08 00 00    # vbroadcastss ymm7,[rbx+860] 1/16
+44 89 f0                      # mov eax,r14d
+c1 e0 02                      # shl eax,2
+48 89 c2                      # mov rdx,rax
+48 f7 da                      # neg rdx
+4c 8d 87 80 00 00 00          # lea r8,[rdi+80]
+4c 8d 8d 80 00 a0 00          # lea r9,[rbp+a00080]
+b9 b8 2d 00 00                # mov ecx,0x2db8
+e8 20 00 00 00                # call conv
+48 69 c0 80 01 00 00          # imul rax,rax,384
+48 89 c2                      # mov rdx,rax
+48 f7 da                      # neg rdx
+4c 8d 85 00 c0 a0 00          # lea r8,[rbp+a0c000]
+4c 8d 8f 00 c0 00 00          # lea r9,[rdi+c000]
+b9 c0 21 00 00                # mov ecx,0x21c0
+c4 c1 7c 10 04 00             # conv: vmovups ymm0,[r8+rax]
+c4 c1 7c 58 04 10             # vaddps ymm0,ymm0,[r8+rdx]
+c4 c1 7c 10 0c 40             # vmovups ymm1,[r8+rax*2]
+c4 c1 74 58 0c 50             # vaddps ymm1,ymm1,[r8+rdx*2]
+c4 c1 54 59 10                # vmulps ymm2,ymm5,[r8]
+c4 e2 4d b8 d0                # vfmadd231ps ymm2,ymm6,ymm0
+c4 e2 45 b8 d1                # vfmadd231ps ymm2,ymm7,ymm1
+c4 c1 7c 29 11                # vmovaps [r9],ymm2
+49 83 c0 20                   # add r8,32
+49 83 c1 20                   # add r9,32
+ff c9                         # dec ecx
+75 c8                         # jnz conv
+c3                            # ret
+
+41 be 01 00 00 00             # FN blurset: mov r14d,1  (steps 1,2,4.. up to r13d)
+41 ff 57 10                   # L: call blur
+45 01 f6                      # add r14d,r14d
+45 39 ee                      # cmp r14d,r13d
+76 f4                         # jbe L
+c3                            # ret
+
+83 bd c0 0b 00 00 00          # FN fogblur: cmp [rbp+bc0],0
+75 01                         # jne +1
+c3                            # ret
+41 bd 04 00 00 00             # mov r13d,4
+48 8d bd 00 00 6a 00          # lea rdi,[rbp+6a0000]
+41 ff 57 78                   # call blurset
+48 81 c7 00 00 06 00          # add rdi,0x60000
+41 ff 57 78                   # call blurset
+48 81 c7 00 00 06 00          # add rdi,0x60000
+41 ff 67 78                   # jmp blurset
+
+# --- bloom: light above 1 spreads over its surroundings
+83 bd 20 15 00 00 00          # FN bloom: cmp [rbp+1520],0
+75 01                         # jne +1
+c3                            # ret
+48 8d bd 00 00 10 00          # lea rdi,[rbp+100000]
+b9 00 90 00 00                # mov ecx,36864
+c5 ec 57 d2                   # vxorps ymm2,ymm2,ymm2
+c5 fc 28 07                   # B1: vmovaps ymm0,[rdi]
+c5 fc 5c 43 20                # vsubps ymm0,ymm0,[rbx+20]
+c5 fc 5f c2                   # vmaxps ymm0,ymm0,ymm2
+c5 fc 5d 83 60 04 00 00       # vminps ymm0,ymm0,[rbx+460]
+c5 fc 29 87 00 00 78 00       # vmovaps [rdi+780000],ymm0
+48 83 c7 20                   # add rdi,32
+ff c9                         # dec ecx
+75 db                         # jnz B1
+41 bd 08 00 00 00             # mov r13d,8
+48 8d bd 00 00 88 00          # lea rdi,[rbp+880000]
+41 ff 57 78                   # call blurset
+48 81 c7 00 00 06 00          # add rdi,0x60000
+41 ff 57 78                   # call blurset
+48 81 c7 00 00 06 00          # add rdi,0x60000
+41 ff 57 78                   # call blurset
+48 8d bd 00 00 10 00          # lea rdi,[rbp+100000]
+b9 00 90 00 00                # mov ecx,36864
+c5 fc 28 8d 20 15 00 00       # vmovaps ymm1,[rbp+1520]
+c5 f4 59 8b c0 0a 00 00       # vmulps ymm1,ymm1,[rbx+ac0]
+c5 fc 28 87 00 00 78 00       # B2: vmovaps ymm0,[rdi+780000]
+c4 e2 75 a8 07                # vfmadd213ps ymm0,ymm1,[rdi]
+c5 fc 29 07                   # vmovaps [rdi],ymm0
+48 83 c7 20                   # add rdi,32
+ff c9                         # dec ecx
+75 e7                         # jnz B2
+c3                            # ret
+
+# --- light_sphere: glowing ball at AA0.. radius B00; B40 = radius^2
+41 ff 57 b0                   # FN light_sphere: call rndsphere
+c5 fc 28 ae a0 0a 00 00       # vmovaps ymm5,[rsi+aa0]
+c5 d4 5c 6d 00                # vsubps ymm5,ymm5,[rbp+0]
+c5 fc 28 b6 c0 0a 00 00       # vmovaps ymm6,[rsi+ac0]
+c5 cc 5c 75 20                # vsubps ymm6,ymm6,[rbp+20]
+c5 fc 28 be e0 0a 00 00       # vmovaps ymm7,[rsi+ae0]
+c5 c4 5c 7d 40                # vsubps ymm7,ymm7,[rbp+40]
+c5 fc 59 dd                   # vmulps ymm3,ymm0,ymm5
+c4 e2 75 b8 de                # vfmadd231ps ymm3,ymm1,ymm6
+c4 e2 6d b8 df                # vfmadd231ps ymm3,ymm2,ymm7
+c5 e4 54 9b 00 01 00 00       # vandps ymm3,ymm3,[rbx+100]
+c5 e4 57 9b 00 01 00 00       # vxorps ymm3,ymm3,[rbx+100]
+c5 e4 57 c0                   # vxorps ymm0,ymm3,ymm0
+c5 e4 57 c9                   # vxorps ymm1,ymm3,ymm1
+c5 e4 57 d2                   # vxorps ymm2,ymm3,ymm2
+c5 fc 28 a6 00 0b 00 00       # vmovaps ymm4,[rsi+b00]
+c4 e2 5d a8 c5                # vfmadd213ps ymm0,ymm4,ymm5
+c4 e2 5d a8 ce                # vfmadd213ps ymm1,ymm4,ymm6
+c4 e2 5d a8 d7                # vfmadd213ps ymm2,ymm4,ymm7
+41 ff 57 e0                   # call norm3
+c5 fc 53 e3                   # vrcpps ymm4,ymm3
+c5 dc 5c a3 00 03 00 00       # vsubps ymm4,ymm4,[rbx+300]
+c5 fc 29 a5 c0 00 00 00       # vmovaps [rbp+c0],ymm4
+c5 fc 29 45 60                # vmovaps [rbp+60],ymm0
+c5 fc 29 8d 80 00 00 00       # vmovaps [rbp+80],ymm1
+c5 fc 29 95 a0 00 00 00       # vmovaps [rbp+a0],ymm2
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c5 e4 59 86 40 0b 00 00       # vmulps ymm0,ymm3,[rsi+b40]
+c3                            # ret
+
+# --- light_sun: direction AA0.., softness B00, strength B40
+41 ff 57 b0                   # FN light_sun: call rndsphere
+c5 fc 28 a6 00 0b 00 00       # vmovaps ymm4,[rsi+b00]
+c4 e2 5d a8 86 a0 0a 00 00    # vfmadd213ps ymm0,ymm4,[rsi+aa0]
+c4 e2 5d a8 8e c0 0a 00 00    # vfmadd213ps ymm1,ymm4,[rsi+ac0]
+c4 e2 5d a8 96 e0 0a 00 00    # vfmadd213ps ymm2,ymm4,[rsi+ae0]
+41 ff 57 e0                   # call norm3
+c5 fc 29 45 60                # vmovaps [rbp+60],ymm0
+c5 fc 29 8d 80 00 00 00       # vmovaps [rbp+80],ymm1
+c5 fc 29 95 a0 00 00 00       # vmovaps [rbp+a0],ymm2
+ff 96 40 15 00 00             # call bound (the ray leaves the scene at y=2)
+66 2e 0f 1f 84 00 00 00 00 00 # nop
+c5 fc 28 86 40 0b 00 00       # vmovaps ymm0,[rsi+b40]
+c3                            # ret
+
+# --- sky_grad: horizon E00.. to zenith E60..
+c5 ec 57 d2                   # FN sky_grad: vxorps ymm2,ymm2,ymm2
+c5 ec 5f 9d 80 00 00 00       # vmaxps ymm3,ymm2,[rbp+80]
+c5 fc 51 db                   # vsqrtps ymm3,ymm3
+c5 fc 28 86 60 0e 00 00       # vmovaps ymm0,[rsi+e60]
+c5 fc 5c 86 00 0e 00 00       # vsubps ymm0,ymm0,[rsi+e00]
+c4 e2 65 a8 86 00 0e 00 00    # vfmadd213ps ymm0,ymm3,[rsi+e00]
+c5 fc 28 8e 80 0e 00 00       # vmovaps ymm1,[rsi+e80]
+c5 f4 5c 8e 20 0e 00 00       # vsubps ymm1,ymm1,[rsi+e20]
+c4 e2 65 a8 8e 20 0e 00 00    # vfmadd213ps ymm1,ymm3,[rsi+e20]
+c5 fc 28 96 a0 0e 00 00       # vmovaps ymm2,[rsi+ea0]
+c5 ec 5c 96 40 0e 00 00       # vsubps ymm2,ymm2,[rsi+e40]
+c4 e2 65 a8 96 40 0e 00 00    # vfmadd213ps ymm2,ymm3,[rsi+e40]
+c3                            # ret
+
+# --- sky_sun: gradient, glow around the sun, and the disc itself for camera and mirror rays
+e8 9f ff ff ff                # FN sky_sun: call sky_grad
+c5 fc 28 5d 60                # vmovaps ymm3,[rbp+60]
+c5 e4 59 9e a0 0a 00 00       # vmulps ymm3,ymm3,[rsi+aa0]
+c5 fc 28 a5 80 00 00 00       # vmovaps ymm4,[rbp+80]
+c4 e2 5d b8 9e c0 0a 00 00    # vfmadd231ps ymm3,ymm4,[rsi+ac0]
+c5 fc 28 a5 a0 00 00 00       # vmovaps ymm4,[rbp+a0]
+c4 e2 5d b8 9e e0 0a 00 00    # vfmadd231ps ymm3,ymm4,[rsi+ae0]
+c5 dc 57 e4                   # vxorps ymm4,ymm4,ymm4
+c5 e4 5f dc                   # vmaxps ymm3,ymm3,ymm4
+c5 fc 28 ab 80 0b 00 00       # vmovaps ymm5,[rbx+b80]
+c5 d4 c2 eb 01                # vcmpps ymm5,ymm5,ymm3,1
+c5 d4 54 ad 00 05 00 00       # vandps ymm5,ymm5,[rbp+500]
+c5 d4 54 ab a0 08 00 00       # vandps ymm5,ymm5,[rbx+8a0]
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c5 e4 59 5b 40                # vmulps ymm3,ymm3,[rbx+40]
+c5 d4 58 eb                   # vaddps ymm5,ymm5,ymm3
+c4 e2 55 b8 86 60 0b 00 00    # vfmadd231ps ymm0,ymm5,[rsi+b60]
+c4 e2 55 b8 8e 80 0b 00 00    # vfmadd231ps ymm1,ymm5,[rsi+b80]
+c4 e2 55 b8 96 a0 0b 00 00    # vfmadd231ps ymm2,ymm5,[rsi+ba0]
+c3                            # ret
+
+# --- bound_floor: floor y=0 and a wall at z = [15a0]
+c5 fc 28 85 80 00 00 00       # FN bound_floor: vmovaps ymm0,[rbp+80]
+c5 ec 57 d2                   # vxorps ymm2,ymm2,ymm2
+c5 ec 5c 4d 20                # vsubps ymm1,ymm2,[rbp+20]
+c5 f4 5e c8                   # vdivps ymm1,ymm1,ymm0
+c5 fc 28 9e 00 13 00 00       # vmovaps ymm3,[rsi+1300]
+c4 e3 65 4a e9 00             # vblendvps ymm5,ymm3,ymm1,ymm0
+c5 fc 28 85 a0 00 00 00       # vmovaps ymm0,[rbp+a0]
+c5 fc 28 8e a0 15 00 00       # vmovaps ymm1,[rsi+15a0]
+c5 f4 5c 4d 40                # vsubps ymm1,ymm1,[rbp+40]
+c5 f4 5e c8                   # vdivps ymm1,ymm1,ymm0
+c4 e3 75 4a cb 00             # vblendvps ymm1,ymm1,ymm3,ymm0
+c5 f4 5d cd                   # vminps ymm1,ymm1,ymm5
+c5 f4 5d cb                   # vminps ymm1,ymm1,ymm3
+c5 fc 29 8d c0 00 00 00       # vmovaps [rbp+c0],ymm1
+c3                            # ret
+
+# --- full_floor: the scene's map plus floor (0) and wall (1); maps leave the point in ymm8-10
+ff 96 20 14 00 00             # FN full_floor: call map
+c5 b4 c2 f8 01                # vcmpps ymm7,ymm9,ymm0,1
+c5 b4 5d c0                   # vminps ymm0,ymm9,ymm0
+c4 e3 75 4a 8b c0 01 00 00 70 # vblendvps ymm1,ymm1,[rbx+1c0],ymm7
+c5 fc 28 9e a0 15 00 00       # vmovaps ymm3,[rsi+15a0]
+c4 c1 64 5c da                # vsubps ymm3,ymm3,ymm10
+c5 e4 c2 f8 01                # vcmpps ymm7,ymm3,ymm0,1
+c5 e4 5d c0                   # vminps ymm0,ymm3,ymm0
+c4 e3 75 4a 8b e0 01 00 00 70 # vblendvps ymm1,ymm1,[rbx+1e0],ymm7
+c3                            # ret
+
+# --- orb: join the light ball (material 6) to distance ymm0, material ymm1
+c5 bc 5c ae a0 0a 00 00       # FN orb: vsubps ymm5,ymm8,[rsi+aa0]
+c5 b4 5c b6 c0 0a 00 00       # vsubps ymm6,ymm9,[rsi+ac0]
+c5 ac 5c be e0 0a 00 00       # vsubps ymm7,ymm10,[rsi+ae0]
+c5 d4 59 ed                   # vmulps ymm5,ymm5,ymm5
+c4 e2 4d b8 ee                # vfmadd231ps ymm5,ymm6,ymm6
+c4 e2 45 b8 ef                # vfmadd231ps ymm5,ymm7,ymm7
+c5 fc 51 ed                   # vsqrtps ymm5,ymm5
+c5 d4 5c ae 00 0b 00 00       # vsubps ymm5,ymm5,[rsi+b00]
+c5 d4 c2 f0 01                # vcmpps ymm6,ymm5,ymm0,1
+c5 d4 5d c0                   # vminps ymm0,ymm5,ymm0
+c4 e3 75 4a 8b 80 02 00 00 60 # vblendvps ymm1,ymm1,[rbx+280],ymm6
+c3                            # ret
+
+# --- shade_orb: the light ball glows with the light's colour
+c5 fd 6f b5 40 01 00 00       # FN shade_orb: vmovdqa ymm6,[rbp+140]
+c5 cd 76 b3 80 02 00 00       # vpcmpeqd ymm6,ymm6,[rbx+280]
+c5 fc 28 8d e0 05 00 00       # vmovaps ymm1,[rbp+5e0]
+c4 e3 75 4a 8e 60 0b 00 00 60 # vblendvps ymm1,ymm1,[rsi+b60],ymm6
+c5 fc 29 8d e0 05 00 00       # vmovaps [rbp+5e0],ymm1
+c5 fc 28 8d 00 06 00 00       # vmovaps ymm1,[rbp+600]
+c4 e3 75 4a 8e 80 0b 00 00 60 # vblendvps ymm1,ymm1,[rsi+b80],ymm6
+c5 fc 29 8d 00 06 00 00       # vmovaps [rbp+600],ymm1
+c5 fc 28 8d 20 06 00 00       # vmovaps ymm1,[rbp+620]
+c4 e3 75 4a 8e a0 0b 00 00 60 # vblendvps ymm1,ymm1,[rsi+ba0],ymm6
+c5 fc 29 8d 20 06 00 00       # vmovaps [rbp+620],ymm1
+c3                            # ret
+
+# --- text: 32x8 letter bitmap [d00] as rounded cubes; cell C80/CA0, left edge CC0, half depth CE0 (cells), lift per letter [d40]
+c5 fc 5c 9e c0 0c 00 00       # FN text: vsubps ymm3,ymm0,[rsi+cc0]
+c5 fc 28 ae 80 0c 00 00       # vmovaps ymm5,[rsi+c80]
+c5 e4 59 dd                   # vmulps ymm3,ymm3,ymm5
+c4 e3 7d 08 fb 01             # vroundps ymm7,ymm3,1
+c5 e4 5c df                   # vsubps ymm3,ymm3,ymm7
+c5 c4 59 a3 20 09 00 00       # vmulps ymm4,ymm7,[rbx+920]
+c4 e3 7d 08 e4 01             # vroundps ymm4,ymm4,1
+c5 fd 5b e4                   # vcvtps2dq ymm4,ymm4
+c4 e2 5d 16 a6 40 0d 00 00    # vpermps ymm4,ymm4,[rsi+d40]
+c5 f4 5c e4                   # vsubps ymm4,ymm1,ymm4
+c5 dc 59 e5                   # vmulps ymm4,ymm4,ymm5
+c5 ec 54 13                   # vandps ymm2,ymm2,[rbx]
+c5 ec 59 d5                   # vmulps ymm2,ymm2,ymm5
+c5 ec 5c 96 e0 0c 00 00       # vsubps ymm2,ymm2,[rsi+ce0]
+c4 e3 7d 08 f4 01             # vroundps ymm6,ymm4,1
+c5 dc 5c e6                   # vsubps ymm4,ymm4,ymm6
+c5 e4 5c 5b 40                # vsubps ymm3,ymm3,[rbx+40]
+c5 e4 54 1b                   # vandps ymm3,ymm3,[rbx]
+c5 dc 5c 63 40                # vsubps ymm4,ymm4,[rbx+40]
+c5 dc 54 23                   # vandps ymm4,ymm4,[rbx]
+c5 fd 5b ff                   # vcvtps2dq ymm7,ymm7
+c5 fd 5b f6                   # vcvtps2dq ymm6,ymm6
+c5 d5 76 ed                   # vpcmpeqd ymm5,ymm5,ymm5
+c4 e2 4d 3d f5                # vpmaxsd ymm6,ymm6,ymm5
+c4 e2 4d 39 b3 a0 02 00 00    # vpminsd ymm6,ymm6,[rbx+2a0]
+c4 e2 4d 36 b6 00 0d 00 00    # vpermd ymm6,ymm6,[rsi+d00]
+c4 e2 4d 45 f7                # vpsrlvd ymm6,ymm6,ymm7
+c5 cd 72 f6 1f                # vpslld ymm6,ymm6,31  filled cell?
+c5 e4 5f fc                   # vmaxps ymm7,ymm3,ymm4
+c5 fc 28 8b 00 08 00 00       # vmovaps ymm1,[rbx+800]
+c5 f4 5c cf                   # vsubps ymm1,ymm1,ymm7
+c5 f4 5f ca                   # vmaxps ymm1,ymm1,ymm2  empty cell: to its border
+c5 fc 28 bb 20 08 00 00       # vmovaps ymm7,[rbx+820]
+c5 e4 5c df                   # vsubps ymm3,ymm3,ymm7
+c5 dc 5c e7                   # vsubps ymm4,ymm4,ymm7
+c5 ec 58 93 40 08 00 00       # vaddps ymm2,ymm2,[rbx+840]
+c5 c4 57 ff                   # vxorps ymm7,ymm7,ymm7
+c5 e4 5f df                   # vmaxps ymm3,ymm3,ymm7
+c5 dc 5f e7                   # vmaxps ymm4,ymm4,ymm7
+c5 ec 5f d7                   # vmaxps ymm2,ymm2,ymm7
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c4 e2 5d b8 dc                # vfmadd231ps ymm3,ymm4,ymm4
+c4 e2 6d b8 da                # vfmadd231ps ymm3,ymm2,ymm2
+c5 fc 51 db                   # vsqrtps ymm3,ymm3
+c5 e4 5c 9b 40 08 00 00       # vsubps ymm3,ymm3,[rbx+840]
+c4 e3 75 4a c3 60             # vblendvps ymm0,ymm1,ymm3,ymm6
+c5 fc 59 86 a0 0c 00 00       # vmulps ymm0,ymm0,[rsi+ca0]
+c5 fc 28 8b 20 02 00 00       # vmovaps ymm1,[rbx+220]
+c3                            # ret
+
+# --- scene 1: the title
+c5 7c 28 c0                   # FN map_title: vmovaps ymm8,ymm0
+c5 7c 28 c9                   # vmovaps ymm9,ymm1
+c5 7c 28 d2                   # vmovaps ymm10,ymm2
+41 ff 57 58                   # call text
+41 ff 67 60                   # jmp orb
+
+c5 fc 28 85 60 01 00 00       # FN shade_title: vmovaps ymm0,[rbp+160]
+c5 fc 5c 86 c0 0c 00 00       # vsubps ymm0,ymm0,[rsi+cc0]
+c5 fc 59 86 80 0c 00 00       # vmulps ymm0,ymm0,[rsi+c80]
+c5 fc 59 83 20 09 00 00       # vmulps ymm0,ymm0,[rbx+920]
+c4 e3 7d 08 c0 01             # vroundps ymm0,ymm0,1
+c5 fd 5b f8                   # vcvtps2dq ymm7,ymm0  letter number
+c5 fd 6f b5 40 01 00 00       # vmovdqa ymm6,[rbp+140]
+c5 cd 76 b3 20 02 00 00       # vpcmpeqd ymm6,ymm6,[rbx+220]
+c4 e2 45 16 86 80 0d 00 00    # vpermps ymm0,ymm7,[rsi+d80]
+c5 fc 28 8d e0 05 00 00       # vmovaps ymm1,[rbp+5e0]
+c4 e3 75 4a c8 60             # vblendvps ymm1,ymm1,ymm0,ymm6
+c5 fc 29 8d e0 05 00 00       # vmovaps [rbp+5e0],ymm1
+c4 e2 45 16 86 a0 0d 00 00    # vpermps ymm0,ymm7,[rsi+da0]
+c5 fc 28 8d 00 06 00 00       # vmovaps ymm1,[rbp+600]
+c4 e3 75 4a c8 60             # vblendvps ymm1,ymm1,ymm0,ymm6
+c5 fc 29 8d 00 06 00 00       # vmovaps [rbp+600],ymm1
+c4 e2 45 16 86 c0 0d 00 00    # vpermps ymm0,ymm7,[rsi+dc0]
+c5 fc 28 8d 20 06 00 00       # vmovaps ymm1,[rbp+620]
+c4 e3 75 4a c8 60             # vblendvps ymm1,ymm1,ymm0,ymm6
+c5 fc 29 8d 20 06 00 00       # vmovaps [rbp+620],ymm1
+ff 24 25 e0 0b 40 00          # jmp [400be0] shade_orb
+
+c5 fc 28 83 a0 08 00 00       # FN textset: vmovaps ymm0,[rbx+8a0]  (rdx = bitmap)
+c5 fc 29 85 80 0c 00 00       # vmovaps [rbp+c80],ymm0  5 cells per unit
+c5 fc 28 83 e0 07 00 00       # vmovaps ymm0,[rbx+7e0]
+c5 fc 29 85 a0 0c 00 00       # vmovaps [rbp+ca0],ymm0
+c5 fc 28 83 c0 08 00 00       # vmovaps ymm0,[rbx+8c0]
+c5 fc 29 85 c0 0c 00 00       # vmovaps [rbp+cc0],ymm0
+c5 fc 28 83 e0 08 00 00       # vmovaps ymm0,[rbx+8e0]
+c5 fc 29 85 e0 0c 00 00       # vmovaps [rbp+ce0],ymm0
+c5 fe 6f 02                   # vmovdqu ymm0,[rdx]
+c5 fc 29 85 00 0d 00 00       # vmovaps [rbp+d00],ymm0
+c3                            # ret
+
+ba 60 03 40 00                # FN setup_title: mov edx,0x400360
+ff 14 25 e8 0b 40 00          # call [400be8] textset
+c5 fc 28 83 40 09 00 00       # vmovaps ymm0,[rbx+940]
+c5 fc 29 85 a0 15 00 00       # vmovaps [rbp+15a0],ymm0  wall z
+c5 fc 5b 14 25 50 02 40 00    # vcvtdq2ps ymm2,[0x400250]
+c5 ec 58 93 00 09 00 00       # vaddps ymm2,ymm2,[rbx+900]
+c5 fc 28 8d 40 0c 00 00       # vmovaps ymm1,[rbp+c40]
+c5 f4 5c d2                   # vsubps ymm2,ymm1,ymm2  beats since each letter lands
+c5 ec 58 5b 20                # vaddps ymm3,ymm2,[rbx+20]
+c5 e4 5d 5b 20                # vminps ymm3,ymm3,[rbx+20]
+c5 dc 57 e4                   # vxorps ymm4,ymm4,ymm4
+c5 e4 5f dc                   # vmaxps ymm3,ymm3,ymm4
+c5 fc 28 6b 20                # vmovaps ymm5,[rbx+20]
+c4 e2 65 bc eb                # vfnmadd231ps ymm5,ymm3,ymm3
+c5 d4 59 ab 60 04 00 00       # vmulps ymm5,ymm5,[rbx+460]  fall from 4
+c5 ec 58 da                   # vaddps ymm3,ymm2,ymm2
+c5 e4 5d 5b 20                # vminps ymm3,ymm3,[rbx+20]
+c5 e4 5f dc                   # vmaxps ymm3,ymm3,ymm4
+c5 fc 28 73 20                # vmovaps ymm6,[rbx+20]
+c5 cc 5c f3                   # vsubps ymm6,ymm6,ymm3
+c4 e2 4d b8 eb                # vfmadd231ps ymm5,ymm6,ymm3  one small bounce
+c5 fc 29 ad 40 0d 00 00       # vmovaps [rbp+d40],ymm5
+c5 fc 28 73 20                # vmovaps ymm6,[rbx+20]
+c5 cc 5c f2                   # vsubps ymm6,ymm6,ymm2
+c5 cc 5f f4                   # vmaxps ymm6,ymm6,ymm4
+c5 cc 59 f6                   # vmulps ymm6,ymm6,ymm6
+c5 cc 59 b3 a0 08 00 00       # vmulps ymm6,ymm6,[rbx+8a0]
+c5 cc 58 73 20                # vaddps ymm6,ymm6,[rbx+20]
+c5 dc c2 fa 02                # vcmpps ymm7,ymm4,ymm2,2
+c5 cc 54 f7                   # vandps ymm6,ymm6,ymm7  brightness per letter
+c4 e2 7d 31 04 25 a0 03 40 00 # vpmovzxbd ymm0,[0x4003a0]
+c5 fc 5b c0                   # vcvtdq2ps ymm0,ymm0
+c5 fc 59 83 80 06 00 00       # vmulps ymm0,ymm0,[rbx+680]
+c5 fc 59 c6                   # vmulps ymm0,ymm0,ymm6
+c5 fc 29 85 80 0d 00 00       # vmovaps [rbp+d80],ymm0
+c4 e2 7d 31 04 25 a8 03 40 00 # vpmovzxbd ymm0,[0x4003a8]
+c5 fc 5b c0                   # vcvtdq2ps ymm0,ymm0
+c5 fc 59 83 80 06 00 00       # vmulps ymm0,ymm0,[rbx+680]
+c5 fc 59 c6                   # vmulps ymm0,ymm0,ymm6
+c5 fc 29 85 a0 0d 00 00       # vmovaps [rbp+da0],ymm0
+c4 e2 7d 31 04 25 b0 03 40 00 # vpmovzxbd ymm0,[0x4003b0]
+c5 fc 5b c0                   # vcvtdq2ps ymm0,ymm0
+c5 fc 59 83 80 06 00 00       # vmulps ymm0,ymm0,[rbx+680]
+c5 fc 59 c6                   # vmulps ymm0,ymm0,ymm6
+c5 fc 29 85 c0 0d 00 00       # vmovaps [rbp+dc0],ymm0
+ba 00 0e 40 00                # mov edx,0x400e00
+48 8d bd a0 0a 00 00          # lea rdi,[rbp+aa0]
+b9 09 00 00 00                # mov ecx,9
+41 ff 67 08                   # jmp lfo
+
+# --- scene 2: the pulse field, one pillar per unit cell
+c5 7c 28 c0                   # FN map_field: vmovaps ymm8,ymm0
+c5 7c 28 c9                   # vmovaps ymm9,ymm1
+c5 7c 28 d2                   # vmovaps ymm10,ymm2
+c4 e3 7d 08 e8 01             # vroundps ymm5,ymm0,1
+c4 e3 7d 08 f2 01             # vroundps ymm6,ymm2,1
+c5 fc 5c c5                   # vsubps ymm0,ymm0,ymm5
+c5 ec 5c d6                   # vsubps ymm2,ymm2,ymm6
+c5 fc 5c 43 40                # vsubps ymm0,ymm0,[rbx+40]
+c5 fc 54 03                   # vandps ymm0,ymm0,[rbx]
+c5 ec 5c 53 40                # vsubps ymm2,ymm2,[rbx+40]
+c5 ec 54 13                   # vandps ymm2,ymm2,[rbx]
+c5 fc 28 f8                   # vmovaps ymm7,ymm0
+c5 d4 59 83 80 09 00 00       # vmulps ymm0,ymm5,[rbx+980]
+c4 e2 4d b8 83 a0 09 00 00    # vfmadd231ps ymm0,ymm6,[rbx+9a0]
+c5 fc 58 86 80 0c 00 00       # vaddps ymm0,ymm0,[rsi+c80]
+41 ff 57 88                   # call vsin
+c5 7c 28 d8                   # vmovaps ymm11,ymm0
+c5 d4 59 83 a0 09 00 00       # vmulps ymm0,ymm5,[rbx+9a0]
+c4 e2 4d b8 83 00 0a 00 00    # vfmadd231ps ymm0,ymm6,[rbx+a00]
+c5 fc 58 86 a0 0c 00 00       # vaddps ymm0,ymm0,[rsi+ca0]
+41 ff 57 88                   # call vsin
+c4 c1 7c 58 c3                # vaddps ymm0,ymm0,ymm11
+c5 fc 59 86 c0 0c 00 00       # vmulps ymm0,ymm0,[rsi+cc0]
+c5 fc 58 86 e0 0c 00 00       # vaddps ymm0,ymm0,[rsi+ce0]  pillar height
+c5 f4 5c c8                   # vsubps ymm1,ymm1,ymm0
+c5 f4 58 8b c0 09 00 00       # vaddps ymm1,ymm1,[rbx+9c0]
+c5 c4 5f da                   # vmaxps ymm3,ymm7,ymm2
+c5 c4 5c bb 20 08 00 00       # vsubps ymm7,ymm7,[rbx+820]
+c5 ec 5c 93 20 08 00 00       # vsubps ymm2,ymm2,[rbx+820]
+c5 dc 57 e4                   # vxorps ymm4,ymm4,ymm4
+c5 c4 5f fc                   # vmaxps ymm7,ymm7,ymm4
+c5 ec 5f d4                   # vmaxps ymm2,ymm2,ymm4
+c5 f4 5f cc                   # vmaxps ymm1,ymm1,ymm4
+c5 c4 59 c7                   # vmulps ymm0,ymm7,ymm7
+c4 e2 6d b8 c2                # vfmadd231ps ymm0,ymm2,ymm2
+c4 e2 75 b8 c1                # vfmadd231ps ymm0,ymm1,ymm1
+c5 fc 51 c0                   # vsqrtps ymm0,ymm0
+c5 fc 5c 83 c0 09 00 00       # vsubps ymm0,ymm0,[rbx+9c0]
+c5 fc 28 a3 e0 09 00 00       # vmovaps ymm4,[rbx+9e0]
+c5 dc 5c e3                   # vsubps ymm4,ymm4,ymm3
+c5 b4 5c 8e 00 0d 00 00       # vsubps ymm1,ymm9,[rsi+d00]
+c5 dc 5f e1                   # vmaxps ymm4,ymm4,ymm1
+c5 fc 5d c4                   # vminps ymm0,ymm0,ymm4  never past the cell border
+c5 fc 28 8b 20 02 00 00       # vmovaps ymm1,[rbx+220]
+41 ff 67 60                   # jmp orb
+
+c4 e3 7d 08 85 60 01 00 00 01 # FN shade_field: vroundps ymm0,[rbp+160],1
+c4 e3 7d 08 8d a0 01 00 00 01 # vroundps ymm1,[rbp+1a0],1
+c5 fd 5b c0                   # vcvtps2dq ymm0,ymm0
+c5 fd 5b c9                   # vcvtps2dq ymm1,ymm1
+c4 e2 7d 40 83 60 0a 00 00    # vpmulld ymm0,ymm0,[rbx+a60]
+c4 e2 75 40 8b 80 0a 00 00    # vpmulld ymm1,ymm1,[rbx+a80]
+c5 fd fe c1                   # vpaddd ymm0,ymm0,ymm1
+c5 ed 72 d0 0f                # vpsrld ymm2,ymm0,15
+c5 fd ef c2                   # vpxor ymm0,ymm0,ymm2
+c4 e2 7d 40 83 a0 0a 00 00    # vpmulld ymm0,ymm0,[rbx+aa0]
+c5 c5 72 d0 1d                # vpsrld ymm7,ymm0,29  colour number
+c5 cd 72 f0 03                # vpslld ymm6,ymm0,3
+c5 cd 72 d6 1b                # vpsrld ymm6,ymm6,27  0..31, under 4 = lamp
+c5 fd 6f 9b 40 02 00 00       # vmovdqa ymm3,[rbx+240]
+c5 e5 66 de                   # vpcmpgtd ymm3,ymm3,ymm6
+c5 fd 6f a5 40 01 00 00       # vmovdqa ymm4,[rbp+140]
+c5 dd 76 a3 20 02 00 00       # vpcmpeqd ymm4,ymm4,[rbx+220]
+c5 e5 db dc                   # vpand ymm3,ymm3,ymm4
+c4 e2 4d 16 a6 20 0d 00 00    # vpermps ymm4,ymm6,[rsi+d20]
+c4 e2 45 16 86 40 0d 00 00    # vpermps ymm0,ymm7,[rsi+d40]
+c5 fc 59 c4                   # vmulps ymm0,ymm0,ymm4
+c5 fc 28 8d e0 05 00 00       # vmovaps ymm1,[rbp+5e0]
+c4 e3 75 4a c8 30             # vblendvps ymm1,ymm1,ymm0,ymm3
+c5 fc 29 8d e0 05 00 00       # vmovaps [rbp+5e0],ymm1
+c4 e2 45 16 86 60 0d 00 00    # vpermps ymm0,ymm7,[rsi+d60]
+c5 fc 59 c4                   # vmulps ymm0,ymm0,ymm4
+c5 fc 28 8d 00 06 00 00       # vmovaps ymm1,[rbp+600]
+c4 e3 75 4a c8 30             # vblendvps ymm1,ymm1,ymm0,ymm3
+c5 fc 29 8d 00 06 00 00       # vmovaps [rbp+600],ymm1
+c4 e2 45 16 86 80 0d 00 00    # vpermps ymm0,ymm7,[rsi+d80]
+c5 fc 59 c4                   # vmulps ymm0,ymm0,ymm4
+c5 fc 28 8d 20 06 00 00       # vmovaps ymm1,[rbp+620]
+c4 e3 75 4a c8 30             # vblendvps ymm1,ymm1,ymm0,ymm3
+c5 fc 29 8d 20 06 00 00       # vmovaps [rbp+620],ymm1
+ff 24 25 e0 0b 40 00          # jmp [400be0] shade_orb
+
+ba 48 0e 40 00                # FN setup_field: mov edx,0x400e48
+48 8d bd a0 0a 00 00          # lea rdi,[rbp+aa0]
+b9 09 00 00 00                # mov ecx,9
+41 ff 57 08                   # call lfo
+ba 20 0f 40 00                # mov edx,0x400f20
+48 8d bd 00 0e 00 00          # lea rdi,[rbp+e00]
+b9 06 00 00 00                # mov ecx,6
+41 ff 57 08                   # call lfo (sky)
+c5 fc 28 85 00 0e 00 00       # vmovaps ymm0,[rbp+e00]
+c5 fc 29 85 e0 0b 00 00       # vmovaps [rbp+be0],ymm0  fog colour = horizon
+c5 fc 28 85 20 0e 00 00       # vmovaps ymm0,[rbp+e20]
+c5 fc 29 85 00 0c 00 00       # vmovaps [rbp+c00],ymm0
+c5 fc 28 85 40 0e 00 00       # vmovaps ymm0,[rbp+e40]
+c5 fc 29 85 20 0c 00 00       # vmovaps [rbp+c20],ymm0
+c5 fc 28 83 60 03 00 00       # vmovaps ymm0,[rbx+360]
+c5 fc 29 85 a0 15 00 00       # vmovaps [rbp+15a0],ymm0  no wall
+c5 fc 28 85 40 0c 00 00       # vmovaps ymm0,[rbp+c40]
+c5 fc 59 8b e0 0a 00 00       # vmulps ymm1,ymm0,[rbx+ae0]
+c5 fc 29 8d 80 0c 00 00       # vmovaps [rbp+c80],ymm1
+c5 fc 59 8b 60 08 00 00       # vmulps ymm1,ymm0,[rbx+860]
+c5 fc 29 8d a0 0c 00 00       # vmovaps [rbp+ca0],ymm1
+c4 e3 7d 08 c8 01             # vroundps ymm1,ymm0,1
+c5 fc 5c c1                   # vsubps ymm0,ymm0,ymm1
+c5 fc 28 53 20                # vmovaps ymm2,[rbx+20]
+c5 ec 5c c0                   # vsubps ymm0,ymm2,ymm0
+c5 fc 59 c0                   # vmulps ymm0,ymm0,ymm0  beat pulse 1..0
+c5 fc 29 85 60 0c 00 00       # vmovaps [rbp+c60],ymm0
+c5 fc 59 93 40 08 00 00       # vmulps ymm2,ymm0,[rbx+840]
+c5 ec 58 93 e0 07 00 00       # vaddps ymm2,ymm2,[rbx+7e0]
+c5 fc 29 95 c0 0c 00 00       # vmovaps [rbp+cc0],ymm2  swing
+c5 fc 28 9b c0 00 00 00       # vmovaps ymm3,[rbx+c0]
+c5 fc 29 9d e0 0c 00 00       # vmovaps [rbp+ce0],ymm3  mean height
+c5 ec 58 d2                   # vaddps ymm2,ymm2,ymm2
+c5 ec 58 d3                   # vaddps ymm2,ymm2,ymm3
+c5 fc 29 95 00 0d 00 00       # vmovaps [rbp+d00],ymm2  highest top
+c5 fd 5b c9                   # vcvtps2dq ymm1,ymm1
+c5 f5 fe 0c 25 50 02 40 00    # vpaddd ymm1,ymm1,[0x400250]
+c5 f5 db 8b 20 02 00 00       # vpand ymm1,ymm1,[rbx+220]
+c5 f5 76 8b c0 01 00 00       # vpcmpeqd ymm1,ymm1,[rbx+1c0]
+c5 fc 59 83 60 04 00 00       # vmulps ymm0,ymm0,[rbx+460]
+c5 fc 58 43 20                # vaddps ymm0,ymm0,[rbx+20]
+c5 fc 28 53 40                # vmovaps ymm2,[rbx+40]
+c4 e3 6d 4a d0 10             # vblendvps ymm2,ymm2,ymm0,ymm1
+c5 fc 29 95 20 0d 00 00       # vmovaps [rbp+d20],ymm2  lamp level per group
+c4 e2 7d 31 04 25 b8 03 40 00 # vpmovzxbd ymm0,[0x4003b8]
+c5 fc 5b c0                   # vcvtdq2ps ymm0,ymm0
+c5 fc 59 83 80 06 00 00       # vmulps ymm0,ymm0,[rbx+680]
+c5 fc 29 85 40 0d 00 00       # vmovaps [rbp+d40],ymm0
+c4 e2 7d 31 04 25 c0 03 40 00 # vpmovzxbd ymm0,[0x4003c0]
+c5 fc 5b c0                   # vcvtdq2ps ymm0,ymm0
+c5 fc 59 83 80 06 00 00       # vmulps ymm0,ymm0,[rbx+680]
+c5 fc 29 85 60 0d 00 00       # vmovaps [rbp+d60],ymm0
+c4 e2 7d 31 04 25 c8 03 40 00 # vpmovzxbd ymm0,[0x4003c8]
+c5 fc 5b c0                   # vcvtdq2ps ymm0,ymm0
+c5 fc 59 83 80 06 00 00       # vmulps ymm0,ymm0,[rbx+680]
+c5 fc 29 85 80 0d 00 00       # vmovaps [rbp+d80],ymm0
+c3                            # ret
+
+c5 fc 28 86 20 13 00 00       # FN bound_none: vmovaps ymm0,[rsi+1320]
+c5 fc 29 85 c0 00 00 00       # vmovaps [rbp+c0],ymm0
+c3                            # ret
+
+# --- scene 3: the fractal (repeat every 2 units, turn inside out, seven times)
+c5 7c 28 c0                   # FN map_fractal: vmovaps ymm8,ymm0
+c5 7c 28 c9                   # vmovaps ymm9,ymm1
+c5 7c 28 d2                   # vmovaps ymm10,ymm2
+c5 fc 28 6b 20                # vmovaps ymm5,[rbx+20]  scale
+c5 7c 28 9b 60 03 00 00       # vmovaps ymm11,[rbx+360]  closest approach to the centre
+0f 1f 44 00 00                # nop  (ecx = folds, from the caller)
+c5 fc 59 63 40                # L: vmulps ymm4,ymm0,[rbx+40]
+c4 e3 7d 08 e4 00             # vroundps ymm4,ymm4,0
+c5 dc 58 e4                   # vaddps ymm4,ymm4,ymm4
+c5 fc 5c c4                   # vsubps ymm0,ymm0,ymm4
+c5 f4 59 63 40                # vmulps ymm4,ymm1,[rbx+40]
+c4 e3 7d 08 e4 00             # vroundps ymm4,ymm4,0
+c5 dc 58 e4                   # vaddps ymm4,ymm4,ymm4
+c5 f4 5c cc                   # vsubps ymm1,ymm1,ymm4
+c5 ec 59 63 40                # vmulps ymm4,ymm2,[rbx+40]
+c4 e3 7d 08 e4 00             # vroundps ymm4,ymm4,0
+c5 dc 58 e4                   # vaddps ymm4,ymm4,ymm4
+c5 ec 5c d4                   # vsubps ymm2,ymm2,ymm4
+c5 fc 59 d8                   # vmulps ymm3,ymm0,ymm0
+c4 e2 75 b8 d9                # vfmadd231ps ymm3,ymm1,ymm1
+c4 e2 6d b8 da                # vfmadd231ps ymm3,ymm2,ymm2
+c5 e4 58 9b c0 02 00 00       # vaddps ymm3,ymm3,[rbx+2c0]
+c5 24 5d db                   # vminps ymm11,ymm11,ymm3
+c5 fc 28 a6 80 0c 00 00       # vmovaps ymm4,[rsi+c80]
+c5 dc 5e e3                   # vdivps ymm4,ymm4,ymm3
+c5 fc 59 c4                   # vmulps ymm0,ymm0,ymm4
+c5 f4 59 cc                   # vmulps ymm1,ymm1,ymm4
+c5 ec 59 d4                   # vmulps ymm2,ymm2,ymm4
+c5 d4 59 ec                   # vmulps ymm5,ymm5,ymm4
+ff c9                         # dec ecx
+75 8d                         # jnz L
+c5 7c 29 9e 80 12 00 00       # vmovaps [rsi+1280],ymm11
+c5 f4 54 0b                   # vandps ymm1,ymm1,[rbx]
+c5 f4 59 8b 40 0a 00 00       # vmulps ymm1,ymm1,[rbx+a40]
+c5 f4 5e c5                  # vdivps ymm0,ymm1,ymm5
+c5 fc 28 8b 20 02 00 00       # vmovaps ymm1,[rbx+220]
+41 ff 67 60                   # jmp orb
+
+c5 fc 28 9e 80 12 00 00       # FN shade_fractal: vmovaps ymm3,[rsi+1280]
+c5 e4 5d 5b 20                # vminps ymm3,ymm3,[rbx+20]
+b9 40 00 00 00                # mov ecx,0x40
+c4 e2 7d 18 84 0e 0c 08 00 00 # L: vbroadcastss ymm0,[rsi+rcx+80c]
+c4 e2 7d 18 8c 0e 10 08 00 00 # vbroadcastss ymm1,[rsi+rcx+810]
+c5 f4 5c c8                   # vsubps ymm1,ymm1,ymm0
+c4 e2 65 b8 c1                # vfmadd231ps ymm0,ymm3,ymm1
+c5 fc 29 84 0d 80 05 00 00    # vmovaps [rbp+rcx+580],ymm0
+83 e9 20                      # sub ecx,32
+79 d5                         # jns L
+ff 24 25 e0 0b 40 00          # jmp [400be0] shade_orb
+
+c5 fc 28 86 e0 0b 00 00       # FN sky_fog: vmovaps ymm0,[rsi+be0]
+c5 fc 28 8e 00 0c 00 00       # vmovaps ymm1,[rsi+c00]
+c5 fc 28 96 20 0c 00 00       # vmovaps ymm2,[rsi+c20]
+c3                            # ret
+
+ba 90 0e 40 00                # FN setup_fractal: mov edx,0x400e90
+48 8d bd a0 0a 00 00          # lea rdi,[rbp+aa0]
+b9 09 00 00 00                # mov ecx,9
+41 ff 57 08                   # call lfo
+48 8d bd 80 0c 00 00          # lea rdi,[rbp+c80]
+b9 01 00 00 00                # mov ecx,1
+41 ff 57 08                   # call lfo
+48 8d bd e0 0b 00 00          # lea rdi,[rbp+be0]
+b9 03 00 00 00                # mov ecx,3
+41 ff 67 08                   # jmp lfo
+
+# --- scene 4: the sea at sunset
+c5 7c 28 c0                   # FN map_sea: vmovaps ymm8,ymm0
+c5 7c 28 c9                   # vmovaps ymm9,ymm1
+c5 7c 28 d2                   # vmovaps ymm10,ymm2
+41 ff 57 58                   # call text
+c5 bc 54 1b                   # vandps ymm3,ymm8,[rbx]  two endless rows of chrome balls
+c5 e4 5c 9b 60 04 00 00       # vsubps ymm3,ymm3,[rbx+460]
+c5 b4 5c a6 60 0d 00 00       # vsubps ymm4,ymm9,[rsi+d60]
+c5 ac 59 ab e0 00 00 00       # vmulps ymm5,ymm10,[rbx+e0]
+e8 99 07 00 00                # call ballrow
+66 0f 1f 84 00 00 00 00 00    # nop
+c5 ac 5c ed                   # vsubps ymm5,ymm10,ymm5
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c4 e2 5d b8 dc                # vfmadd231ps ymm3,ymm4,ymm4
+c4 e2 55 b8 dd                # vfmadd231ps ymm3,ymm5,ymm5
+c5 fc 51 db                   # vsqrtps ymm3,ymm3
+c5 e4 5c 9e 80 0d 00 00       # vsubps ymm3,ymm3,[rsi+d80]
+c5 e4 c2 f8 01                # vcmpps ymm7,ymm3,ymm0,1
+c5 e4 5d c0                   # vminps ymm0,ymm3,ymm0
+c4 e3 75 4a 8b 40 02 00 00 70 # vblendvps ymm1,ymm1,[rbx+240],ymm7
+c5 7c 28 d8                   # vmovaps ymm11,ymm0
+c5 bc 59 83 20 09 00 00       # vmulps ymm0,ymm8,[rbx+920]  three waves
+c4 e2 2d b8 83 a0 09 00 00    # vfmadd231ps ymm0,ymm10,[rbx+9a0]
+c5 fc 58 86 a0 0d 00 00       # vaddps ymm0,ymm0,[rsi+da0]
+41 ff 57 88                   # call vsin
+c5 fc 28 e8                   # vmovaps ymm5,ymm0
+c5 bc 59 83 00 0a 00 00       # vmulps ymm0,ymm8,[rbx+a00]
+c4 e2 2d b8 83 e0 00 00 00    # vfmadd231ps ymm0,ymm10,[rbx+e0]
+c5 fc 58 86 c0 0d 00 00       # vaddps ymm0,ymm0,[rsi+dc0]
+c4 e2 55 b8 83 40 08 00 00    # vfmadd231ps ymm0,ymm5,[rbx+840]
+41 ff 57 88                   # call vsin
+c5 d4 58 f0                   # vaddps ymm6,ymm5,ymm0
+c5 fc 59 bb e0 07 00 00       # vmulps ymm7,ymm0,[rbx+7e0]
+c5 bc 59 83 e0 09 00 00       # vmulps ymm0,ymm8,[rbx+9e0]
+c4 e2 2d b8 83 c0 00 00 00    # vfmadd231ps ymm0,ymm10,[rbx+c0]
+c5 fc 58 86 e0 0d 00 00       # vaddps ymm0,ymm0,[rsi+de0]
+c5 fc 58 c7                   # vaddps ymm0,ymm0,ymm7
+41 ff 57 88                   # call vsin
+c4 e2 7d b8 b3 20 08 00 00    # vfmadd231ps ymm6,ymm0,[rbx+820]
+c5 cc 59 b3 c0 09 00 00       # vmulps ymm6,ymm6,[rbx+9c0]
+c5 b4 5c f6                   # vsubps ymm6,ymm9,ymm6
+c5 cc 59 b3 c0 00 00 00       # vmulps ymm6,ymm6,[rbx+c0]
+c4 c1 4c c2 fb 01             # vcmpps ymm7,ymm6,ymm11,1
+c4 c1 4c 5d c3                # vminps ymm0,ymm6,ymm11
+c4 e3 75 4a 8b c0 01 00 00 70 # vblendvps ymm1,ymm1,[rbx+1c0],ymm7
+c3                            # FN shade_none: ret
+
+ba 80 03 40 00                # FN setup_sea: mov edx,0x400380
+ff 14 25 e8 0b 40 00          # call [400be8] textset
+ba 50 0f 40 00                # mov edx,0x400f50
+48 8d bd 00 0e 00 00          # lea rdi,[rbp+e00]
+b9 06 00 00 00                # mov ecx,6
+41 ff 57 08                   # call lfo (sky)
+48 8d bd a0 0a 00 00          # lea rdi,[rbp+aa0]
+b9 09 00 00 00                # mov ecx,9
+41 ff 57 08                   # call lfo (sun)
+48 8d bd 40 0d 00 00          # lea rdi,[rbp+d40]
+b9 03 00 00 00                # mov ecx,3
+41 ff 57 08                   # call lfo (letters, balls)
+c5 fc 28 85 00 0e 00 00       # vmovaps ymm0,[rbp+e00]
+c5 fc 29 85 e0 0b 00 00       # vmovaps [rbp+be0],ymm0  fog colour = horizon
+c5 fc 28 85 20 0e 00 00       # vmovaps ymm0,[rbp+e20]
+c5 fc 29 85 00 0c 00 00       # vmovaps [rbp+c00],ymm0
+c5 fc 28 85 40 0e 00 00       # vmovaps ymm0,[rbp+e40]
+c5 fc 29 85 20 0c 00 00       # vmovaps [rbp+c20],ymm0
+c5 fc 28 85 40 0c 00 00       # vmovaps ymm0,[rbp+c40]
+c5 fc 59 8b 60 08 00 00       # vmulps ymm1,ymm0,[rbx+860]
+c5 fc 29 8d a0 0d 00 00       # vmovaps [rbp+da0],ymm1
+c5 fc 59 8b 40 08 00 00       # vmulps ymm1,ymm0,[rbx+840]
+c5 fc 29 8d c0 0d 00 00       # vmovaps [rbp+dc0],ymm1
+c5 fc 59 8b e0 00 00 00       # vmulps ymm1,ymm0,[rbx+e0]
+c5 fc 29 8d e0 0d 00 00       # vmovaps [rbp+de0],ymm1
+c3                            # ret
+
+# ============================ music: the whole track is made once, before the first picture ============================
+68 c0 9f 00 00                # FN synth: push 0x9fc0
+0f ae 14 24                   # ldmxcsr [rsp]  (denormals to zero)
+58                            # pop rax
+41 bd 00 0c 40 00             # mov r13d,0x400c00 (tracks)
+41 f6 45 12 80                # TR: test byte [r13+18],0x80
+74 05                         # jz +5
+e8 0e 04 00 00                # call duck
+45 31 e4                      # xor r12d,r12d  (sixteenth)
+44 89 e0                      # ST: mov eax,r12d
+c1 e8 04                      # shr eax,4  (bar)
+41 0f a3 45 00                # bt [r13],eax
+73 78                         # jnc NEXT
+44 89 e2                      # mov edx,r12d
+83 e2 0f                      # and edx,15
+41 0f a3 55 04                # bt [r13+4],edx
+73 6b                         # jnc NEXT
+0f b6 b8 a8 0d 40 00          # movzx edi,byte [rax+400da8]
+48 8d 3c fd 80 0d 40 00       # lea rdi,[rdi*8+400d80]  chord
+89 d1                         # mov ecx,edx
+c1 e1 02                      # shl ecx,2
+4d 8b 45 08                   # mov r8,[r13+8]
+49 d3 e8                      # shr r8,cl
+41 f6 45 12 01                # test byte [r13+18],1
+75 2f                         # jnz CHORD
+45 0f be 75 10                # movsx r14d,byte [r13+16]
+41 f6 45 12 02                # test byte [r13+18],2
+75 1c                         # jnz PLAY
+44 89 c0                      # mov eax,r8d
+83 e0 07                      # and eax,7
+0f b6 04 07                   # movzx eax,byte [rdi+rax]
+41 01 c6                      # add r14d,eax
+41 c1 e8 03                   # shr r8d,3
+41 83 e0 01                   # and r8d,1
+45 6b c0 0c                   # imul r8d,r8d,12
+45 01 c6                      # add r14d,r8d
+e8 84 01 00 00                # PLAY: call play
+eb 1a                         # jmp NEXT
+bd 03 00 00 00                # CHORD: mov ebp,3
+45 0f be 75 10                # C: movsx r14d,byte [r13+16]
+0f b6 04 2f                   # movzx eax,byte [rdi+rbp]
+41 01 c6                      # add r14d,eax
+e8 6c 01 00 00                # call play
+ff cd                         # dec ebp
+79 eb                         # jns C
+41 ff c4                      # NEXT: inc r12d
+41 81 fc e0 01 00 00          # cmp r12d,480
+0f 82 6b ff ff ff             # jb ST
+49 83 c5 14                   # add r13,20
+41 83 7d 00 00                # cmp dword [r13],0
+0f 85 4d ff ff ff             # jne TR
+be 00 00 00 04                # mov esi,0x4000000  ping-pong echo on the send bus
+b9 b0 ab 2b 00                # mov ecx,2862000
+c5 fa 7e 06                   # EC: vmovq xmm0,[rsi]
+c5 f9 70 c0 e1                # vpshufd xmm0,xmm0,0xe1
+c5 f8 59 83 40 0c 00 00       # vmulps xmm0,xmm0,[rbx+c40]
+c5 fa 7e 8e 80 32 02 00       # vmovq xmm1,[rsi+144000]
+c5 f8 58 c1                   # vaddps xmm0,xmm0,xmm1
+c5 f8 13 86 80 32 02 00       # vmovlps [rsi+144000],xmm0
+48 83 c6 08                   # add rsi,8
+ff c9                         # dec ecx
+75 d3                         # jnz EC
+31 c9                         # xor ecx,ecx
+bf 00 00 00 06                # mov edi,0x6000000
+c5 dc 57 e4                   # vxorps ymm4,ymm4,ymm4
+89 c8                         # RV: mov eax,ecx  reverb: eight delay lines feeding each other
+c1 e0 03                      # shl eax,3
+c5 f9 6e c0                   # vmovd xmm0,eax
+c4 e2 7d 58 c0                # vpbroadcastd ymm0,xmm0
+c5 fd fa 04 25 e0 0d 40 00    # vpsubd ymm0,ymm0,[0x400de0]
+c5 fd db 83 60 0c 00 00       # vpand ymm0,ymm0,[rbx+c60]
+c5 f5 76 c9                   # vpcmpeqd ymm1,ymm1,ymm1
+c5 ec 57 d2                   # vxorps ymm2,ymm2,ymm2
+c4 e2 75 92 14 85 00 00 10 01 # vgatherdps ymm2,[ymm0*4+0x1100000],ymm1
+c5 ec 5c d4                   # vsubps ymm2,ymm2,ymm4
+c4 e2 6d b8 a3 e0 09 00 00    # vfmadd231ps ymm4,ymm2,[rbx+9e0]
+c5 df 7c c4                   # vhaddps ymm0,ymm4,ymm4
+c5 ff 7c c0                   # vhaddps ymm0,ymm0,ymm0
+c4 e3 7d 19 c1 01             # vextractf128 xmm1,ymm0,1
+c5 f8 14 d1                   # vunpcklps xmm2,xmm0,xmm1  wet left, right
+c5 fa 58 c1                   # vaddss xmm0,xmm0,xmm1
+c5 fa 59 83 e0 00 00 00       # vmulss xmm0,xmm0,[rbx+e0]
+c4 e2 7d 18 c0                # vbroadcastss ymm0,xmm0
+c5 dc 5c c0                   # vsubps ymm0,ymm4,ymm0
+c5 fc 59 83 80 0c 00 00       # vmulps ymm0,ymm0,[rbx+c80]
+c5 fa 7e 1c cd 00 00 00 04    # vmovq xmm3,[rcx*8+0x4000000]
+c5 e0 14 eb                   # vunpcklps xmm5,xmm3,xmm3
+c4 e3 fd 01 ed 50             # vpermpd ymm5,ymm5,0x50
+c5 fc 58 c5                   # vaddps ymm0,ymm0,ymm5
+89 c8                         # mov eax,ecx
+25 ff 1f 00 00                # and eax,8191
+c1 e0 05                      # shl eax,5
+c5 fc 29 80 00 00 10 01       # vmovaps [rax+0x1100000],ymm0
+c5 fa 7e 04 cd 00 00 00 02    # vmovq xmm0,[rcx*8+0x2000000]
+c4 e2 61 b8 43 40             # vfmadd231ps xmm0,xmm3,[rbx+40]
+c4 e2 69 b8 83 a0 0c 00 00    # vfmadd231ps xmm0,xmm2,[rbx+ca0]
+b8 00 f2 2b 00                # mov eax,2880000
+29 c8                         # sub eax,ecx
+c5 f2 2a c8                   # vcvtsi2ss xmm1,xmm1,eax
+c5 f2 59 8b e0 0c 00 00       # vmulss xmm1,xmm1,[rbx+ce0]
+c5 f2 5d 4b 20                # vminss xmm1,xmm1,[rbx+20]
+c4 e2 79 18 c9                # vbroadcastss xmm1,xmm1
+c5 f8 59 c1                   # vmulps xmm0,xmm0,xmm1  fade at the very end
+c5 f8 59 c8                   # vmulps xmm1,xmm0,xmm0
+c5 f0 58 4b 20                # vaddps xmm1,xmm1,[rbx+20]
+c5 f8 52 c9                   # vrsqrtps xmm1,xmm1
+c5 f8 59 c1                   # vmulps xmm0,xmm0,xmm1  soft limit
+c5 f8 59 83 c0 0c 00 00       # vmulps xmm0,xmm0,[rbx+cc0]
+c5 f9 5b c0                   # vcvtps2dq xmm0,xmm0
+c5 f9 6b c0                   # vpackssdw xmm0,xmm0,xmm0
+c5 f9 7e 07                   # vmovd [rdi],xmm0
+48 83 c7 04                   # add rdi,4
+ff c1                         # inc ecx
+81 f9 00 f2 2b 00             # cmp ecx,2880000
+0f 82 fa fe ff ff             # jb RV
+c3                            # ret
+
+# --- play: note r14d at sixteenth r12d with the track's instrument (keeps rbp rdi r12 r13)
+44 89 b3 50 40 00 00          # FN play: mov [rbx+4050],r14d
+db 83 50 40 00 00             # fild [rbx+4050]
+d8 8b c0 04 00 00             # fmul 1/12
+d8 83 00 0c 00 00             # fadd pitch base
+41 ff 57 b8                   # call exp2
+d9 9b 50 40 00 00             # fstp [rbx+4050]  turns per sample
+41 0f b6 45 06                # movzx eax,byte [r13+6]
+c1 e0 06                      # shl eax,6
+48 8d b0 00 06 40 00          # lea rsi,[rax+0x400600]
+31 c9                         # xor ecx,ecx
+c4 e2 7d 18 04 8e             # Q: vbroadcastss ymm0,[rsi+rcx*4]
+89 c8                         # mov eax,ecx
+c1 e0 05                      # shl eax,5
+c5 fc 29 84 03 00 41 00 00    # vmovaps [rbx+rax+4100],ymm0
+ff c1                         # inc ecx
+83 f9 10                      # cmp ecx,16
+72 e5                         # jb Q
+41 69 c4 70 17 00 00          # imul eax,r12d,6000
+4c 8d 04 c5 00 00 00 02       # lea r8,[rax*8+0x2000000]
+41 0f b6 4d 07                # movzx ecx,byte [r13+7]
+69 c9 70 17 00 00             # imul ecx,ecx,6000
+ba 00 f2 2b 00                # mov edx,2880000
+29 c2                         # sub edx,eax
+39 d1                         # cmp ecx,edx
+0f 47 ca                      # cmova ecx,edx
+c4 e2 7d 18 8b 50 40 00 00    # vbroadcastss ymm1,[rbx+4050]
+c5 fc 10 04 25 d0 03 40 00    # vmovups ymm0,[0x4003d0]
+c5 fc 28 d0                   # vmovaps ymm2,ymm0  noise seeds
+c5 fc 59 a3 40 42 00 00       # vmulps ymm4,ymm0,[rbx+4240]
+c4 e2 75 b8 cc                # vfmadd231ps ymm1,ymm1,ymm4  detuned
+c5 fc 59 83 e0 42 00 00       # vmulps ymm0,ymm0,[rbx+42e0]  start phases
+c5 e4 57 db                   # vxorps ymm3,ymm3,ymm3
+c5 dc 57 e4                   # vxorps ymm4,ymm4,ymm4
+c5 fc 28 6b 20                # vmovaps ymm5,[rbx+20]  level
+c5 fc 28 73 20                # vmovaps ymm6,[rbx+20]  filter envelope
+c5 fc 28 7b 20                # vmovaps ymm7,[rbx+20]  pitch envelope
+c4 41 3c 57 c0                # vxorps ymm8,ymm8,ymm8  attack
+c5 32 2a c9                   # vcvtsi2ss xmm9,xmm9,ecx
+c4 42 7d 18 c9                # vbroadcastss ymm9,xmm9
+c5 34 59 8b c0 42 00 00       # vmulps ymm9,ymm9,[rbx+42c0]  release
+41 0f b6 45 11                # movzx eax,byte [r13+17]
+c5 2a 2a d0                   # vcvtsi2ss xmm10,xmm10,eax
+c4 42 7d 18 d2                # vbroadcastss ymm10,xmm10
+c5 2c 59 93 00 41 00 00       # vmulps ymm10,ymm10,[rbx+4100]
+c5 c4 59 bb 80 42 00 00       # L: vmulps ymm7,ymm7,[rbx+4280]
+c5 7c 28 5b 20                # vmovaps ymm11,[rbx+20]
+c4 62 45 b8 9b 60 42 00 00    # vfmadd231ps ymm11,ymm7,[rbx+4260]
+c4 c2 75 b8 c3                # vfmadd231ps ymm0,ymm1,ymm11
+c4 63 7d 08 d8 00             # vroundps ymm11,ymm0,0
+c4 c1 7c 5c c3                # vsubps ymm0,ymm0,ymm11
+c5 7c 58 d8                   # vaddps ymm11,ymm0,ymm0  saw
+c5 24 54 23                   # vandps ymm12,ymm11,[rbx]
+c5 7c 28 6b 20                # vmovaps ymm13,[rbx+20]
+c4 41 14 5c e4                # vsubps ymm12,ymm13,ymm12
+c5 1c 59 a3 60 04 00 00       # vmulps ymm12,ymm12,[rbx+460]
+c4 41 1c 59 e3                # vmulps ymm12,ymm12,ymm11  sine
+c4 41 1c 5c e3                # vsubps ymm12,ymm12,ymm11
+c4 62 1d b8 9b e0 41 00 00    # vfmadd231ps ymm11,ymm12,[rbx+41e0]
+c4 e2 6d 40 93 00 0b 00 00    # vpmulld ymm2,ymm2,[rbx+b00]
+c5 ed fe 93 20 0b 00 00       # vpaddd ymm2,ymm2,[rbx+b20]
+c5 7c 5b e2                   # vcvtdq2ps ymm12,ymm2
+c5 1c 59 a3 40 06 00 00       # vmulps ymm12,ymm12,[rbx+640]  noise
+c4 41 1c 5c e3                # vsubps ymm12,ymm12,ymm11
+c4 62 1d b8 9b 00 42 00 00    # vfmadd231ps ymm11,ymm12,[rbx+4200]
+c5 cc 59 b3 a0 41 00 00       # vmulps ymm6,ymm6,[rbx+41a0]
+c5 7c 28 ab 60 41 00 00       # vmovaps ymm13,[rbx+4160]
+c4 62 4d b8 ab 80 41 00 00    # vfmadd231ps ymm13,ymm6,[rbx+4180]  cutoff
+c4 e2 15 b8 dc                # vfmadd231ps ymm3,ymm13,ymm4  low
+c5 24 5c db                   # vsubps ymm11,ymm11,ymm3
+c4 62 5d bc 9b c0 41 00 00    # vfnmadd231ps ymm11,ymm4,[rbx+41c0]  high
+c4 c2 15 b8 e3                # vfmadd231ps ymm4,ymm13,ymm11  band
+c5 24 5c db                   # vsubps ymm11,ymm11,ymm3
+c4 62 65 98 9b 20 42 00 00    # vfmadd132ps ymm11,ymm3,[rbx+4220]
+c5 d4 59 ab 40 41 00 00       # vmulps ymm5,ymm5,[rbx+4140]
+c5 3c 58 83 20 41 00 00       # vaddps ymm8,ymm8,[rbx+4120]
+c5 34 5c 8b c0 42 00 00       # vsubps ymm9,ymm9,[rbx+42c0]
+c5 3c 5d 63 20                # vminps ymm12,ymm8,[rbx+20]
+c4 41 1c 5d e1                # vminps ymm12,ymm12,ymm9
+c5 1c 59 e5                   # vmulps ymm12,ymm12,ymm5
+c4 41 1c 59 e2                # vmulps ymm12,ymm12,ymm10
+c4 41 1c 59 db                # vmulps ymm11,ymm12,ymm11
+c4 41 27 7c db                # vhaddps ymm11,ymm11,ymm11
+c4 41 27 7c db                # vhaddps ymm11,ymm11,ymm11
+c4 43 7d 19 dc 01             # vextractf128 xmm12,ymm11,1
+c4 41 20 14 dc                # vunpcklps xmm11,xmm11,xmm12
+c4 41 7a 7e 20                # vmovq xmm12,[r8]
+c4 41 18 58 e3                # vaddps xmm12,xmm12,xmm11
+c4 41 78 13 20                # vmovlps [r8],xmm12
+c5 20 59 9b a0 42 00 00       # vmulps xmm11,xmm11,[rbx+42a0]
+c4 41 7a 7e a0 00 00 00 02    # vmovq xmm12,[r8+0x2000000]
+c4 41 18 58 e3                # vaddps xmm12,xmm12,xmm11
+c4 41 78 13 a0 00 00 00 02    # vmovlps [r8+0x2000000],xmm12
+49 83 c0 08                   # add r8,8
+ff c9                         # dec ecx
+0f 85 c6 fe ff ff             # jnz L
+c3                            # ret
+
+# --- duck: everything so far dips on each beat of the kick's bars
+45 31 c0                      # FN duck: xor r8d,r8d
+44 89 c0                      # D: mov eax,r8d
+c1 e8 02                      # shr eax,2
+0f a3 04 25 c8 0d 40 00       # bt [0x400dc8],eax
+73 51                         # jnc N
+41 69 c0 00 ee 02 00          # imul eax,r8d,192000
+48 8d 90 00 00 00 02          # lea rdx,[rax+0x2000000]
+c4 e2 7d 18 83 40 0a 00 00    # vbroadcastss ymm0,[rbx+a40]
+b9 c0 5d 00 00                # mov ecx,24000
+c5 f8 58 83 20 0c 00 00       # E: vaddps xmm0,xmm0,[rbx+c20]
+c5 f8 5d 4b 20                # vminps xmm1,xmm0,[rbx+20]
+c5 fa 7e 12                   # vmovq xmm2,[rdx]
+c5 e8 59 d1                   # vmulps xmm2,xmm2,xmm1
+c5 f8 13 12                   # vmovlps [rdx],xmm2
+c5 fa 7e 92 00 00 00 02       # vmovq xmm2,[rdx+0x2000000]
+c5 e8 59 d1                   # vmulps xmm2,xmm2,xmm1
+c5 f8 13 92 00 00 00 02       # vmovlps [rdx+0x2000000],xmm2
+48 83 c2 08                   # add rdx,8
+ff c9                         # dec ecx
+75 cb                         # jnz E
+41 ff c0                      # N: inc r8d
+41 83 f8 78                   # cmp r8d,120
+72 96                         # jb D
+c3                            # ret
+
+# --- despeckle: every pixel stays between its darkest and brightest neighbour; unit normals; then the filter
+48 8d bd 80 c0 10 00          # FN despeckle: lea rdi,[rbp+10c080]
+41 b8 03 00 00 00             # mov r8d,3
+41 b9 b4 00 00 00             # P: mov r9d,180
+b9 28 00 00 00                # Y: mov ecx,40
+c5 fc 10 47 fc                # X: vmovups ymm0,[rdi-4]
+c5 fc 10 57 04                # vmovups ymm2,[rdi+4]
+c5 fc 5f ca                   # vmaxps ymm1,ymm0,ymm2
+c5 fc 5d c2                   # vminps ymm0,ymm0,ymm2
+c5 fc 28 97 00 fa ff ff       # vmovaps ymm2,[rdi-600]
+c5 f4 5f ca                   # vmaxps ymm1,ymm1,ymm2
+c5 fc 5d c2                   # vminps ymm0,ymm0,ymm2
+c5 fc 28 97 00 06 00 00       # vmovaps ymm2,[rdi+600]
+c5 f4 5f ca                   # vmaxps ymm1,ymm1,ymm2
+c5 fc 5d c2                   # vminps ymm0,ymm0,ymm2
+c5 f4 5d 0f                   # vminps ymm1,ymm1,[rdi]
+c5 fc 5f c1                   # vmaxps ymm0,ymm0,ymm1
+c5 fc 29 07                   # vmovaps [rdi],ymm0
+48 83 c7 20                   # add rdi,32
+ff c9                         # dec ecx
+75 ba                         # jnz X
+48 81 c7 00 01 00 00          # add rdi,256
+41 ff c9                      # dec r9d
+75 a9                         # jnz Y
+48 81 c7 00 c8 01 00          # add rdi,0x1c800
+41 ff c8                      # dec r8d
+75 97                         # jnz P
+48 8d bd 00 00 58 00          # lea rdi,[rbp+580000] normals (a pixel on an edge has a mean of two)
+b9 00 30 00 00                # mov ecx,0x3000
+c5 fc 28 07                   # N: vmovaps ymm0,[rdi]
+c5 fc 28 8f 00 00 06 00       # vmovaps ymm1,[rdi+60000]
+c5 fc 28 97 00 00 0c 00       # vmovaps ymm2,[rdi+c0000]
+41 ff 57 e0                   # call norm3
+c5 fc 29 07                   # vmovaps [rdi],ymm0
+c5 fc 29 8f 00 00 06 00       # vmovaps [rdi+60000],ymm1
+c5 fc 29 97 00 00 0c 00       # vmovaps [rdi+c0000],ymm2
+48 83 c7 20                   # add rdi,32
+e2 ce                         # loop N
+ff 24 25 f0 0b 40 00          # jmp [400bf0] denoise
+
+# --- open scenes (fractal, sea): no flat walls, so the wall limit [1300] is 0 and the reach is in [1320]
+c5 fc 28 85 80 00 00 00       # FN bound_sea: vmovaps ymm0,[rbp+80]  nothing stands higher than y=2
+c5 fc 28 4b 60                # vmovaps ymm1,[rbx+60]
+c5 f4 5c 4d 20                # vsubps ymm1,ymm1,[rbp+20]
+c5 f4 5e c8                   # vdivps ymm1,ymm1,ymm0
+c5 fc 28 96 20 13 00 00       # vmovaps ymm2,[rsi+1320]
+c5 f4 5d ca                   # vminps ymm1,ymm1,ymm2
+c4 e3 75 4a ca 00             # vblendvps ymm1,ymm1,ymm2,ymm0
+c5 fc 29 8d c0 00 00 00       # vmovaps [rbp+c0],ymm1
+c3                            # ret
+
+c5 fc 28 85 00 13 00 00       # FN open: vmovaps ymm0,[rbp+1300]
+c5 fc 29 85 20 13 00 00       # vmovaps [rbp+1320],ymm0
+c5 fc 57 c0                   # vxorps ymm0,ymm0,ymm0
+c5 fc 29 85 00 13 00 00       # vmovaps [rbp+1300],ymm0
+c3                            # ret
+
+e8 de ff ff ff                # FN open_sea: call open
+e9 ab f9 ff ff                # jmp setup_sea
+e8 d4 ff ff ff                # FN open_fractal: call open
+e9 56 f8 ff ff                # jmp setup_fractal
+
+8b 8e 1c 14 00 00             # FN march_fractal: mov ecx,[rsi+141c]  6 folds for the first march, 4 later
+83 c1 10                      # add ecx,16
+c1 e9 04                      # shr ecx,4
+e9 33 f7 ff ff                # jmp map_fractal
+b9 06 00 00 00                # FN full_fractal: mov ecx,6
+e9 29 f7 ff ff                # jmp map_fractal
+
+c5 fc 28 9d 80 00 00 00       # FN sky_box: vmovaps ymm3,[rbp+80]  a night-blue glow, black during the card
+c5 e4 54 1b                   # vandps ymm3,ymm3,[rbx]
+c5 fc 28 63 20                # vmovaps ymm4,[rbx+20]
+c5 dc 5c db                   # vsubps ymm3,ymm4,ymm3
+c5 e4 59 db                   # vmulps ymm3,ymm3,ymm3
+c5 e4 59 9e 60 0c 00 00       # vmulps ymm3,ymm3,[rsi+c60]
+c5 e4 59 83 c0 09 00 00       # vmulps ymm0,ymm3,[rbx+9c0]
+c5 e4 59 8b 60 08 00 00       # vmulps ymm1,ymm3,[rbx+860]
+c5 e4 59 93 e0 07 00 00       # vmulps ymm2,ymm3,[rbx+7e0]
+c3                            # ret
+
+c4 e3 7d 08 ed 00             # FN ballrow: vroundps ymm5,ymm5,0  z of the nearest chrome ball: 0, -4, -8 ...
+c5 c4 57 ff                   # vxorps ymm7,ymm7,ymm7
+c5 d4 5d ef                   # vminps ymm5,ymm5,ymm7  (none behind the letters)
+c5 d4 59 ab 60 04 00 00       # vmulps ymm5,ymm5,[rbx+460]
+c3                            # ret
+
+48 8d bd 00 00 10 00          # FN clean: lea rdi,[rbp+100000]  fill the border first, or despeckle sees the last frame's
+41 ff 57 18                   # call pad
+48 81 c7 00 00 06 00          # add rdi,0x60000
+41 ff 57 18                   # call pad
+48 81 c7 00 00 06 00          # add rdi,0x60000
+41 ff 57 18                   # call pad
+e9 51 fe ff ff                # jmp despeckle
+
+c5 fc 57 c0                   # FN open_box: vxorps ymm0,ymm0,ymm0  the third ball always starts from 0,0,0
+c5 fc 29 85 80 0d 00 00       # vmovaps [rbp+d80],ymm0
+c5 fc 29 85 a0 0d 00 00       # vmovaps [rbp+da0],ymm0
+c5 fc 29 85 c0 0d 00 00       # vmovaps [rbp+dc0],ymm0
+e9 f2 e1 ff ff                # jmp setup_box

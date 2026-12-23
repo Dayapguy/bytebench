@@ -76,7 +76,8 @@ def cmd_film(args):
         with open(args.card, "rb") as handle:
             card = struct.unpack("<12f", handle.read(48))
     report = film.film(data, args.out, card=card, start=args.start, step=max(1, args.step),
-                       frames=args.frames, timeout=args.timeout, raw_path=args.raw)
+                       frames=args.frames, timeout=args.timeout, raw_path=args.raw,
+                       sound_only=args.sound)
     print(film.describe(report))
     return 0 if report["passed"] else 1
 
@@ -520,6 +521,8 @@ def main(argv=None):
     p.add_argument("--card", default="public", help="public, or a file of 12 float32")
     p.add_argument("--timeout", type=float, default=600.0)
     p.add_argument("--raw", help="also write the raw RGB video here")
+    p.add_argument("--sound", action="store_true",
+                   help="ask for sound only (top bit of step): fast, if the program supports it")
     p.set_defaults(func=cmd_film)
     p = sub.add_parser("lint", help="static checks: stack, syscalls, alignment, memory")
     p.add_argument("program")
