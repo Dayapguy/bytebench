@@ -50,6 +50,9 @@ def compare_gray(frame, reference, width, height, tolerance=12):
     A pixel counts as right when it matches the reference within `tolerance`,
     or when, at an edge, both images agree with some neighbour of each other.
     """
+    if isinstance(frame, (bytes, bytearray)) and tolerance >= 0 and frame == reference:
+        lit = len(frame) - frame.count(0)
+        return {"score": 1.0 if lit else 0.0, "wrong_pixels": 0, "lit": lit, "bad": {}}
     total, right, bad = 0, 0, {}
     for i, (g, r) in enumerate(zip(frame, reference)):
         if not g and not r:
