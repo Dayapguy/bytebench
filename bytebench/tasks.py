@@ -103,13 +103,36 @@ def visible_faces(f, frames=64, size=128):
     return seen
 
 
-def _inside(polygon, x, y):
-    signs = set()
-    for (x0, y0), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1]):
-        cross = (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)
-        if cross:
-            signs.add(cross > 0)
-    return len(signs) < 2
+def _fill_face(frame, size, polygon, value):
+    """Intersect the convex face's inclusive edge half-planes on each row."""
+    xs, ys = zip(*polygon)
+    left = max(0, math.floor(min(xs)))
+    right = min(size - 1, math.ceil(max(xs)))
+    edges = [(x, y, x1 - x, y1 - y)
+             for (x, y), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1])]
+    pixel = bytes([value])
+    for py in range(max(0, math.floor(min(ys))), min(size, math.ceil(max(ys)) + 1)):
+        for sign in (-1, 1):  # Accept either winding, including points on edges.
+            lo, hi = left, right
+            for x, y, dx, dy in edges:
+                term = dx * (py - y)
+                if dy == 0:
+                    if sign * term < 0:
+                        break
+                    continue
+                # Division can round across an integer. Test the nearest pixel
+                # with the original cross product to decide which side owns it.
+                px = round(x + term / dy)
+                outside = sign * (term - dy * (px - x)) < 0
+                if sign * dy > 0:
+                    hi = min(hi, px - outside)
+                else:
+                    lo = max(lo, px + outside)
+                if lo > hi:
+                    break
+            else:
+                if lo <= hi:
+                    frame[py * size + lo:py * size + hi + 1] = pixel * (hi - lo + 1)
 
 
 def shaded_reference(frames=64, size=128):
@@ -117,11 +140,7 @@ def shaded_reference(frames=64, size=128):
     for f in range(frames):
         frame = bytearray(size * size)
         for value, polygon in visible_faces(f, frames, size):
-            xs, ys = [p[0] for p in polygon], [p[1] for p in polygon]
-            for py in range(max(0, math.floor(min(ys))), min(size, math.ceil(max(ys)) + 1)):
-                for px in range(max(0, math.floor(min(xs))), min(size, math.ceil(max(xs)) + 1)):
-                    if _inside(polygon, px, py):
-                        frame[py * size + px] = value
+            _fill_face(frame, size, polygon, value)
         out.append(bytes(frame))
     return out
 
