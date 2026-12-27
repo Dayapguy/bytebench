@@ -4,6 +4,7 @@ The film runner is fed by small scripts that stand for programs. The renderer
 itself is calibrated with tests/film_standin.rs (experiments/film_calibrate.py).
 """
 
+import io
 import math
 import os
 import random
@@ -62,6 +63,22 @@ class Film(unittest.TestCase):
         self.assertIn("a sound-only run", report["problems"])
         self.assertFalse(os.path.exists(os.path.join(self.out, "sheet.png")))
         self.assertTrue(os.path.exists(os.path.join(self.out, "spectrogram.png")))
+
+    def test_fragmented_stream_keeps_only_requested_frames(self):
+        black, white = bytes(film.VIDEO), b"\xff" * film.VIDEO
+        audio = struct.pack("<h", 123) * 4000
+        data = black + audio + white + audio + b"tail"
+        for sound_only in (True, False):
+            raw = io.BytesIO()
+            stream = film._Stream(5, 2, raw, sound_only=sound_only)
+            stream.feed(data[:57])
+            stream.feed(data[57:])
+            self.assertEqual(raw.getvalue(), black + white)
+            self.assertEqual(stream.audio.tobytes(), audio * 2)
+            self.assertEqual(stream.pending, b"tail")
+            self.assertEqual([row[:2] for row in stream.stats], [(0, 0), (255, 255)])
+            self.assertEqual(stream.first_frame, None if sound_only else black)
+            self.assertEqual(stream.kept, [] if sound_only else [(0, 5, black), (1, 7, white)])
 
     def test_a_note_cut_off_is_a_step_and_noise_is_not(self):
         rate = 48_000
