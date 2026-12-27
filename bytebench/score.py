@@ -4,6 +4,7 @@ Each compare function returns {"score": 0..1, ..., "bad": {pixel index: kind}}
 where kind is "missing" (reference has it, program not / too dark) or "extra".
 """
 
+import re
 import struct
 import zlib
 
@@ -27,8 +28,53 @@ def _dilate(frame, width, height):
     return lit
 
 
+_LIT = b"\0" + b"\1" * 255
+
+
+def _pixel_indices(mask, size):
+    if mask:
+        for match in re.finditer(b"\1", mask.to_bytes(size, "little")):
+            yield match.start()
+
+
 def compare_lines(frame, reference, width, height):
     """Precision, recall and F1 of lit pixels with a one-pixel tolerance."""
+    size = width * height
+    if (type(frame) not in (bytes, bytearray) or type(reference) not in (bytes, bytearray)
+            or len(frame) != size or len(reference) != size or width <= 0):
+        return _compare_lines_scalar(frame, reference, width, height)
+
+    # One low bit per byte keeps pixel indices equal to byte offsets.
+    got = int.from_bytes(frame.translate(_LIT), "little")
+    want = int.from_bytes(reference.translate(_LIT), "little")
+    lit = got.bit_count()
+    if not got or not want:
+        return {"score": 0.0, "precision": 0.0, "recall": 0.0, "lit": lit,
+                "bad": {i: "missing" for i in _pixel_indices(want, size)}}
+
+    stride = 8 * width
+    first = int.from_bytes((b"\1" + bytes(width - 1)) * height, "little")
+    last = first << (stride - 8)
+
+    def dilate(mask):
+        # Stop horizontal shifts at row edges. The intersection below
+        # discards any bits shifted past the bottom of the frame.
+        row = mask | ((mask & ~last) << 8) | ((mask & ~first) >> 8)
+        return row | (row << stride) | (row >> stride)
+
+    extra = got & ~dilate(want)
+    missing = want & ~dilate(got)
+    bad = {i: "extra" for i in _pixel_indices(extra, size)}
+    for i in _pixel_indices(missing, size):
+        bad[i] = "missing"
+    precision = (lit - extra.bit_count()) / lit
+    total = want.bit_count()
+    recall = (total - missing.bit_count()) / total
+    f1 = 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
+    return {"score": f1, "precision": precision, "recall": recall, "lit": lit, "bad": bad}
+
+
+def _compare_lines_scalar(frame, reference, width, height):
     got = [i for i, v in enumerate(frame) if v]
     want = [i for i, v in enumerate(reference) if v]
     if not got or not want:
