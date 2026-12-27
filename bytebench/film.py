@@ -143,7 +143,8 @@ def sheet(path, thumbs, columns=6):
 class _Stream:
     """Cuts the program's output into chunks and keeps what the report needs."""
 
-    def __init__(self, start, step, raw, scale=1):
+    def __init__(self, start, step, raw, scale=1, sound_only=False):
+        self.sound_only = sound_only
         self.start, self.step, self.raw = start, step, raw
         self.video = VIDEO * scale * scale
         self.keep_every = 1             # doubles whenever more than 36 frames are held
@@ -161,34 +162,36 @@ class _Stream:
         self.pending += block
         size = self.video + AUDIO
         while len(self.pending) >= size:
-            chunk = bytes(self.pending[:size])
+            self._chunk()
             del self.pending[:size]
-            self._chunk(chunk)
 
-    def _chunk(self, chunk):
+    def _chunk(self):
         index = self.chunks
         frame_number = self.start + index * self.step
         self.chunks += 1
         if self.chunks > MAX_FRAMES:
             return
-        video = chunk[:self.video]
-        if index == 0:
-            self.first_frame = video
-        sample = video[::97]
+        # Sample directly from the first chunk, even when more are buffered.
+        sample = self.pending[:self.video:97]
         brightness = sum(sample) / len(sample)
         movement = (sum(map(abs, map(int.__sub__, sample, self.previous))) / len(sample)
                     if self.previous else 0.0)
         self.previous = sample
         sound = array.array("h")
-        sound.frombytes(chunk[self.video:])
+        sound.frombytes(self.pending[self.video:self.video + AUDIO])
         self.audio.extend(sound)
         rms = math.sqrt(sum(v * v for v in sound) / len(sound))
         peak = max(max(sound), -min(sound))
         clipped = sum(1 for v in sound if v >= 32767 or v <= -32768)
         self.stats.append((brightness, movement, rms, peak, clipped))
         if self.raw:
-            self.raw.write(video)
-        if index % self.keep_every == 0:
+            with memoryview(self.pending)[:self.video] as pixels:
+                self.raw.write(pixels)
+        if not self.sound_only and index % self.keep_every == 0:
+            # Only frames used for the card or contact sheet outlive the buffer.
+            video = bytes(memoryview(self.pending)[:self.video])
+            if index == 0:
+                self.first_frame = video
             self.kept.append((index, frame_number, video))
             if len(self.kept) > 36:
                 self.keep_every *= 2
@@ -335,7 +338,7 @@ def film(data, outdir, card="public", start=0, step=1, frames=None, timeout=None
         handle.write(stdin)
     encoder = _Encoder(video_path, scale) if video_path else None
     raw = encoder or (open(raw_path, "wb") if raw_path else None)
-    stream = _Stream(start, step, raw, scale)
+    stream = _Stream(start, step, raw, scale, sound_only=sound_only)
     try:
         status, ok, wall, errors = execute(data, stdin, timeout, stream, max_chunks=frames)
     finally:
